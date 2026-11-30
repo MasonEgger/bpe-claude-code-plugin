@@ -43,7 +43,8 @@ Kinds.
 
 Exit codes:
     0  The artifact was rendered to stdout.
-    1  The plan or the JSON input was unreadable, a required key was missing, or goal.md ran over the cap.
+    1  The plan or the JSON input was unreadable, a required key was missing, goal.md ran over the cap,
+       or an issue had a missing or unknown section, an empty section body, or a title that is not one line.
 """
 
 from __future__ import annotations
@@ -248,7 +249,8 @@ def render_issue(stream_text: str) -> str:
         The title line, then each present section in issue-format.md order.
 
     Raises:
-        RenderError: The JSON is bad, a required section is missing, or a heading is not in the format.
+        RenderError: The JSON is bad, a required section is missing, a heading is not in the format,
+            a section body is empty, or the title is not a non-empty single line.
     """
     data = load_json_object(stream_text, ("title", "sections"))
     sections = data["sections"]

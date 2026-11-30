@@ -287,7 +287,7 @@ The `## Spec Slice` is captured before the Archive routine's fold-in rewrites `#
 ```
 
 Populate "What Got Done" from todo.md's checked top-level items and the plan's commit subjects (`git log --oneline` over the plan's branch).
-Use "Deferred or Dropped" and "Notable Decisions" sparingly; an empty section may be omitted, matching the lessons.md rule for empty categories.
+Use "Deferred or Dropped" and "Notable Decisions" sparingly; `render-artifact.py` always writes both headings and renders an absent list as `- none`.
 
 ## Spec Section Order (spec.md)
 

@@ -109,7 +109,7 @@ spec.md is permanent and edited in place, so drift accumulates between phases; r
 4. Ask only about contradictions, one question at a time: a goal the code has plainly delivered or abandoned, an invariant the code no longer honors, a tool that no longer applies.
    Do not re-run the blindspot pass or the full Q&A; resync confirms reality, it does not re-plan intent.
    The one exception is the migration of a phase-shaped spec (Structure Migration step 4), which may re-open the Q&A topics the old file cannot answer.
-5. Write the reconciled spec to `<scratch-dir>/spec.md` (the checker reads the artifact type from the filename), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` on it (fix any hard failure before going on), show `diff -u spec.md <scratch>` with the checker's warnings listed beside it, and move it over spec.md only after the user confirms.
+5. Write the reconciled spec to `<scratch-dir>/spec.md` (the checker reads the artifact type from the filename), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` on it (fix any hard failure before going on), show `diff -u spec.md <scratch-dir>/spec.md` with the checker's warnings listed beside it, and move it over spec.md only after the user confirms.
    Superseded text is rewritten in place, never appended.
 6. If `.claude/rules/vendored/` exists, refresh it: for each vendored file, obtain the current source text per brainstorm's Vendoring step 3, write it to the scratch directory, and show `diff -u` against the vendored copy.
    Replace only the files the user confirms.

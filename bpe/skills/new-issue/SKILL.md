@@ -22,7 +22,7 @@ It never posts without confirmation.
 4. Build one JSON object with a `title` string and a `sections` map of exact heading to body, and render it:
    Write the JSON to a `mktemp` path outside the repo, so it never shows up as an untracked file, then run:
    `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py issue < <json-file>`
-   A nonzero exit names the missing or unknown section; fix the input and render again.
+   A nonzero exit names the problem (a missing or unknown section, an empty section body, or a title that is not one line); fix the input and render again.
 5. Show the full rendered draft, title included, and ask whether to post it.
 6. On an explicit yes:
    - Make two temp paths with `mktemp -u`, outside the repo.
