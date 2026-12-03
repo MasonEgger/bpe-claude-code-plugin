@@ -10,11 +10,13 @@ This plugin packages the BPE loop - a structured workflow for building software 
 
 | Command | Purpose |
 |---|---|
-| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the next phase into it (phase-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state, runs a shortened Q&A on the gaps; pass `--resync` to reconcile an existing spec to the code (and refresh vendored rules), or `--replace` to overwrite it |
-| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to preserve it under `.ai-sessions/` before regenerating, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records the retired plan under the spec's `Shipped:` list |
+| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (and refresh vendored rules), or `--replace` to overwrite it |
+| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to preserve it under `.ai-sessions/` before regenerating, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records the retired plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
-| `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan |
+| `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
+| `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format (imperative title, What Is Wanted, What We Already Know, Acceptance Criteria required) and post it only after confirmation |
+| `/bpe:init` | Interview for a model profile (`bpe.local.md`, from the newest tier map in `references/model-profiles.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:session-summary` | Generate session recap and capture lessons learned |
 | `/bpe:handoff` | Compact the current conversation into an ephemeral handoff document for a fresh agent |
@@ -47,7 +49,7 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 ## The Spec
 
 `spec.md` is permanent.
-It describes what the project should be right now, is edited in place as the project evolves, and is never replaced per phase; plans and todos are the per-phase artifacts, archived under `.ai-sessions/<slug>/` when a phase ends.
+It describes the project as it behaves today and what is planned, is edited in place as the project evolves, and is never replaced per phase; plans and todos are the per-phase artifacts, archived under `.ai-sessions/<slug>/` when a phase ends.
 `/bpe:brainstorm` and `/bpe:retrofit` write the same nine sections in the same order, so `/bpe:plan` consumes either:
 
 | Section | Holds |
@@ -56,18 +58,21 @@ It describes what the project should be right now, is edited in place as the pro
 | `## Project overview` | What the project is and where it is going |
 | `## Invariants` | Rules that hold across every phase. Checkable ones carry a key prefix the validator enforces mechanically: `- deps: frozen` (no dependency changes without a spec change) and `- paths: src/**` (changes stay inside these paths). Everything else is prose a reader judges |
 | `## Available tooling` | The MCPs, skills, and verification command the validator and executor use |
-| `## Roadmap / phase log` | `Shipped:` (one line per archived plan, appended by `/bpe:plan --archive`), `Upcoming:` (planned phases), `Deferred:` (work deliberately not done now but worth revisiting) |
-| `## Goals` | The requirements, edited in place |
+| `## Roadmap / phase log` | `Shipped:` (one line per archived plan, appended by `/bpe:plan --archive`), `Upcoming:` (named work items, added by brainstorm, retrofit, the plan route of `/bpe:gh-issue`, or by hand), `Deferred:` (work deliberately not done now but worth revisiting) |
+| `## Goals` | The project as it behaves today, indexed by feature (never by phase, release, or issue). Opens with a `### Feature Status` table (Feature, State, Open Work, Docs, Code), then `### Rules Every Feature Follows`, then one entry per feature holding its surface, contract, options, and decided rules. A sentence starting `Planned (ITEM):` is behavior the named `Upcoming:` item will build and has not built yet; one starting `Known gap:` is a place the code or docs fall short |
 | `## Non-goals` | What the project never does |
-| `## Component boundaries` | Independently implementable components |
-| `## Success criteria` | How you will know it is done |
+| `## Component boundaries` | The independently implementable components, as they stand |
+| `## Success criteria` | How a reader tells the project works, as a standing description |
 
 Work the project is not doing sorts by commitment: never goes in Non-goals, not now goes in Deferred, now goes in Goals.
 Brainstorm proposes the sort for the features an eager agent would otherwise bolt on (password reset next to login, rate limiting next to an endpoint), defaulting to Deferred, and you confirm in one question.
 Non-goals plus Deferred is the scope fence for every phase: the plan writer drafts inside it, the executor checks its diff against it before marking a step done, and the validator checks it again in autonomous runs.
 
-When a spec already exists, `/bpe:brainstorm` runs in merge mode: Q&A for the new phase only, the merged spec written to a scratch file and shown as a diff, saved in place on confirm.
-When the code has drifted from the spec, `/bpe:retrofit --resync` reads the repo again and reconciles the spec to it.
+When a spec already exists, `/bpe:brainstorm` runs in merge mode: Q&A for the change only, which edits or adds feature entries and marks the new behavior `Planned (ITEM):` under an `Upcoming:` item, the merged spec written to a scratch file and shown as a diff, saved in place on confirm.
+`/bpe:plan` plans the named item's `Planned` sentences.
+When a plan converges, `/bpe:plan --archive` folds that item into Goals: the `Planned` prefixes come off, the entries are corrected to what was built, and the status table and `Upcoming:` are updated, shown as a diff before anything is written.
+A spec whose Goals has no `### Feature Status` table keeps the earlier behavior.
+When the code has drifted from the spec, or Goals is still in the phase-named form, `/bpe:retrofit --resync` reads the repo again, reconciles the spec to it, and offers to rebuild Goals into entries.
 
 ## Vendored Rules
 
@@ -100,7 +105,7 @@ Requires Claude Code v2.1.139+.
 
 `/bpe:goal` wraps the BPE loop in Claude Code's `/goal` autonomous-execution primitive.
 The parent session orchestrates; the work is delegated to the `bpe:step-executor` subagent, one batch per invocation (a batch of one is a step).
-A batch is the consecutive unchecked `todo.md` steps that share one `**Batch:**` name in `plan.md`; a plan with no Batch lines runs every section as `single`.
+A batch is the consecutive unchecked `todo.md` steps that share one `**Batch:**` name in `plan.md`; `/bpe:goal` refuses a plan with no Batch lines.
 The executor stays warm across a batch's modes: the parent starts it with an Agent call for `implement`, then sends `fix` and `finalize` to the same agent with SendMessage.
 The validator is dispatched cold every time.
 The parent's transcript stays small, and `/goal`'s evaluator watches it to decide when the run is complete.
@@ -169,13 +174,31 @@ Skills and agents ship with fixed `model:` tiers in their frontmatter.
 A `.claude/bpe.local.md` settings file overrides those defaults per skill and per agent, grouped into named profiles you switch per machine, per project, or per shell.
 The canonical schema and lookup precedence live in [references/model-profiles.md](references/model-profiles.md).
 
-Quick start:
+Quick start: run `/bpe:init`.
+It interviews you one role group at a time, offers the newest Recommended Tier Map as the default answers (with the frontmatter defaults and an alias-only setup as alternatives), asks whether the file is user-global (`~/.claude/bpe.local.md`) or per-project (`.claude/bpe.local.md`, which shadows the user-global file key by key), and shows a diff before it replaces an existing file.
+Re-run it after a model generation ships to see where your profile differs from the map.
 
-1. Copy [`.claude/bpe.local.md.example`](../.claude/bpe.local.md.example) from this repo's root to `~/.claude/bpe.local.md` (user-global) or to `.claude/bpe.local.md` in a project (per-project; shadows the user-global file key by key).
-2. Set `active_profile` to the profile you want live.
-3. Add per-skill or per-agent overrides under that profile. Values are family aliases (`opus`, `sonnet`, `haiku`) or a pinned model ID like `claude-fable-5-2`. Anything you leave out falls back to the frontmatter default, so list only what differs.
+The file is plain frontmatter, so you can also write or edit it by hand:
 
-The dated, maintained recommendation for which model belongs in which role lives in [references/model-profiles.md](references/model-profiles.md) under "Recommended Tier Map"; the example file mirrors it.
+```markdown
+---
+active_profile: personal
+profiles:
+  personal:
+    skills:
+      brainstorm: claude-fable-5-2
+    agents:
+      final-validator: claude-fable-5-2
+  work:
+    skills:
+      brainstorm: opus
+---
+```
+
+Values are family aliases (`opus`, `sonnet`, `haiku`) or a pinned model ID.
+Anything you leave out falls back to the frontmatter default, so list only what differs.
+
+The dated, maintained recommendation for which model belongs in which role lives in [references/model-profiles.md](references/model-profiles.md) under "Recommended Tier Map"; its YAML block is what `/bpe:init` reads.
 
 The `BPE_PROFILE` environment variable switches profiles per shell: `BPE_PROFILE=work claude` selects the `work` profile for that session regardless of what the files say.
 

@@ -6,10 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A single-plugin Claude Code marketplace.
 `.claude-plugin/marketplace.json` at the root registers one plugin, `bpe`, whose source is the `bpe/` directory, so the install target is `bpe@bpe`.
-Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`) is development material and does not ship.
+Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`, `.github/ISSUE_TEMPLATE/`) is development material and does not ship.
 
 Most of the plugin is Markdown that instructs an agent: skills, agent prompts, and reference files.
-The only executable code is three Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
+The only executable code is five Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
 
 ## Commands
 
@@ -17,11 +17,13 @@ The only executable code is three Python scripts in `bpe/scripts/` and two hooks
 just check                      # the gate: ruff check, ruff format --check, mypy --strict, pytest
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
+just test-all                   # pytest on Python 3.11 through 3.14
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
 
 CI (`.github/workflows/ci.yml`) runs `just check` on pushes to `main` and on pull requests.
+Bare `pytest` is not on PATH; run it through `uv run` or `just`.
 
 The scripts have hyphenated filenames (`review-server.py`), so tests load them by path with `importlib` instead of importing them by name.
 Skills reference those paths, so do not rename a script to make it importable.
@@ -39,11 +41,21 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 
 ### Layout Under `bpe/`
 
-- `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, and the rest).
+- `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires two Python hooks; each has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
+
+### Fixed Shapes Come From Scripts
+
+A skill does not write a fixed-shape artifact freehand.
+It builds the input (a `plan.md`, or a JSON object on stdin), calls `render-artifact.py <kind>`, then runs `check-artifacts.py` on the result and repairs until it exits 0.
+Skills that edit `spec.md` write the new version to a scratch directory, check it there, show a diff, and move it into place only after the user confirms.
+`check-artifacts.py` reads the artifact type from the filename, so a scratch copy must still be named `spec.md`, `plan.md`, or `todo.md`.
+`render-artifact.py issue` reads its section order and required sections from `references/issue-format.md` at run time, so that file changes the renderer's behavior.
+The scripts are stdlib-only with PEP 723 headers; `pyyaml` is a dev dependency used by one test, and nothing under `bpe/` may import it.
 
 ### References Are the Source of Truth
 
@@ -52,6 +64,7 @@ A rule that more than one skill or agent depends on lives in exactly one referen
 - `session-management.md`: formats for everything in `.ai-sessions/`, plus the spec.md section order and the plan-archive layout.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes.
+- `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
 - `model-profiles.md`: the per-user model profile schema and the dated Recommended Tier Map.
 
 When a change alters a contract, grep for the old wording across `skills/`, `agents/`, `references/`, and both READMEs.
@@ -69,6 +82,8 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 
 `/bpe:goal` writes `goal.md`, a short block the user runs with `/goal @goal.md`.
 `goal.md` holds only the completion condition, an instruction to re-read the Orchestrator Playbook every turn, and the hard rules; the procedure itself lives in `validator-protocol.md`, so changing it needs no regeneration.
+The playbook path in `goal.md` is the absolute plugin root, filled in by the renderer, because the `/goal` orchestrator cannot resolve `${CLAUDE_PLUGIN_ROOT}`.
+`/bpe:goal` refuses a plan whose sections lack a `**Tools:**` or `**Batch:**` line (`check-artifacts.py plan.md todo.md` must exit 0 first); a section with `**Tools:** none` gets no per-batch validator pass and is covered only by the final sweep.
 The parent session is the orchestrator and makes exactly one dispatch per turn.
 
 Per batch: the executor implements (uncommitted), the read-only validator reviews the diff and returns a findings block, the executor fixes and the validator re-checks until clean or the iteration cap, then the executor finalizes with one commit that must include a new session summary.
@@ -79,7 +94,7 @@ At the end of a full or section run, `final-validator` sweeps the whole branch d
 
 Shipped frontmatter uses family aliases only (`opus`, `sonnet`, `haiku`).
 A pinned model ID reaches a seat only through a user's `bpe.local.md` profile, which the `profile-check` hook surfaces on each `/bpe:<name>` invocation.
-`.claude/bpe.local.md.example` mirrors the newest dated tier map in `model-profiles.md`; update both together.
+`/bpe:init` reads the newest YAML block in `model-profiles.md`.
 
 ## Repo Conventions
 
