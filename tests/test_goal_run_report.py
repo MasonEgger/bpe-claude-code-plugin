@@ -4,6 +4,7 @@
 
 import importlib.util
 import json
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,6 +31,8 @@ def report() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {REPORT_PATH}")
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules, so register before executing.
+    sys.modules["goal_run_report"] = module
     spec.loader.exec_module(module)
     return module
 

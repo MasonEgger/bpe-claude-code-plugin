@@ -4,6 +4,7 @@
 
 import importlib.util
 import socket
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -26,6 +27,8 @@ def review_server() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {REVIEW_SERVER_PATH}")
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules, so register before executing.
+    sys.modules["review_server"] = module
     spec.loader.exec_module(module)
     return module
 

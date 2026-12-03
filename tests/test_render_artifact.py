@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import re
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
@@ -82,6 +83,8 @@ def load_script(path: Path, name: str) -> ModuleType:
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules, so register before executing.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 

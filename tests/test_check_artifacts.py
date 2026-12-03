@@ -4,6 +4,7 @@
 
 import importlib.util
 import re
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -72,6 +73,8 @@ def checker() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {CHECKER_PATH}")
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules, so register before executing.
+    sys.modules["check_artifacts"] = module
     spec.loader.exec_module(module)
     return module
 
