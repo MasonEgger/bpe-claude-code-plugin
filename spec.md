@@ -999,7 +999,6 @@ Phase 1 is items 1 and 2; it is small, and it gives a before-picture on this rep
      It covers the open-bug stop, a malformed findings block, a Validator-Failure, an executor Failure, a failed finalize verification, a tree-check violation, the 50-completion cap, CHECKPOINT, and a denied reset.
    - The playbook and `skills/goal/SKILL.md` say what the orchestrator does when the `/goal` stop hook rejects a stop, for every stop and not only CHECKPOINT.
      The plan's first step tests what the stop hook accepts in a scratch repo; the wording follows what the test shows.
-   - Where the session has a push-notification tool, a stop calls it with the batch name and the reason.
 2. **Measurement.**
    - `scripts/goal-run-report.py` reports, per batch: validator passes, whether pass 3 was reached, the stop reason, subagent minutes and tokens, idle time between dispatches, and context compactions.
      Test-first, with a fixture transcript.
@@ -1068,7 +1067,7 @@ Phase 1 is items 1 and 2; it is small, and it gives a before-picture on this rep
    - When a pass-1 `block` is still open at confirm, the validator may leave a proven patch file; the executor applies it, owns it, and it is reviewed in pass 3 like any fix.
    - **Second confirm (pass 3)** is scoped to what was open at pass 2 and the second fix delta.
      Clean or confined nits: finalize.
-     A reproduced bug still open: stop and notify.
+     A reproduced bug still open: stop, with the RESUME block as today.
    - A test the validator asked for that fails before the fix turns the round into a `block` round.
    - Finalize-red recovery is rewritten in rounds in the playbook, `skills/goal/SKILL.md`, and `templates/goal.md.tmpl`.
    - `mode=finalize` carries the last validated findings block, and the executor refuses to commit over an open `block`.
@@ -1120,8 +1119,9 @@ Mason delegated the open choices on 2026-12-04 with one instruction: pick whatev
 - Decision: pass 1 hunts; confirm reads the probes, the guards, and the delta.
   Why: a fresh hunt each pass finds something new each time.
   Accepted cost: defects in original code that pass 1 misses wait for the final sweep, and the report counts them.
-- Decision: a reproduced, reachable bug open at pass 3 stops the run and notifies (Mason, 2026-12-03, over parking it).
+- Decision: a reproduced, reachable bug open at pass 3 stops the run (Mason, 2026-12-03, over parking it).
   Why: later steps should not be built on a known defect.
+  The stop is the loop's ordinary stop; it adds no notification step, because a stopped session already surfaces to Mason (2026-12-04).
 - Decision: every stop has a row in one table, and the stop-hook behavior is tested before it is written down.
   Why: the first draft said "one case only" and added five more; the stop hook has rejected stops 13 and about 45 times in two runs.
 - Decision: one validator per pass in 0.7.5; the focused trio is 0.7.6 (reverses Mason's 2026-12-03 choice to scale with the diff; taken under the delegation).
@@ -1138,8 +1138,8 @@ Mason delegated the open choices on 2026-12-04 with one instruction: pick whatev
 
 ### Open Questions
 
-- Whether a `/goal` session can send a push notification, and what the stop hook accepts as a stop.
-  Both are tested in Phase 1.
+- What the `/goal` stop hook accepts as a stop.
+  Phase 1 tests it.
 - The line bound for a confined delta.
 - Which package tools rewrite a lockfile or leave untracked files when a probe runs, which decides how often the tree check repairs.
 
@@ -1184,7 +1184,7 @@ Run by hand before the PR, because they cost tokens or need a live loop:
 
 - The three fixtures, several runs each, with the pass rate recorded.
 - A goal run on a scratch project with `--plugin-dir ./bpe`, read with the new report and set beside the baseline note.
-- The stop-hook and notification tests from Phase 1, with what they showed.
+- The stop-hook test from Phase 1, with what it showed.
 
 ### Non-goals for This Package
 
