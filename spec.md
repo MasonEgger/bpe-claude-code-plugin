@@ -926,3 +926,266 @@ The manual pass before the PR, run in one interactive session with `--plugin-dir
 - The validator reading Starting context "to weight findings", which `session-management.md` claims and `agents/validator.md` never says.
 - `/bpe:init` writing CLAUDE.md or starting a brainstorm.
 - `/bpe:gh-issue` reformatting an existing issue to conform.
+
+## 0.7.5 Review Loop (2026-12-03, requested)
+
+The fourth patch release of the 0.7 line, and a change to the order triaged on 2026-11-03.
+It covers the review-loop half of #61 (validators never execute the code under review) and the four small defects in #63.
+The plan-format half of #61 (acceptance cases written at plan time, and a `Probes:` line) is 0.7.6.
+The review renderer (#17) moves from 0.7.5 to the release after 0.7.6, and this repo's `/bpe:retrofit --resync` moves with it to the end of the line.
+
+The aim, in Mason's words from the 2026-12-03 design session: treat the validator as the senior engineer and the step executor as the junior one; an ideal batch takes one validation pass, two or three when it is hard; the loop finds real bugs and never sits waiting on permission to keep going.
+
+### Evidence
+
+The design rests on two measured runs, not on the issue text alone.
+
+**A 9-step goal run in another repo (2026-12-03, installed 0.7.3), read with `goal-run-report.py`:**
+
+- Steps 2 to 9 took 3, 3, 4, 4, 5, 3, 7, and 3 validation rounds: 27 dispatched rounds for 8 steps, where the design target is 1 or 2.
+- About half of the 589 subagent minutes went to validating and fixing.
+- One step sat idle for 6 hours 18 minutes at the cap, waiting on permission to fix a single test warning.
+- The validators were already running the code.
+  The orchestrator's dispatch prompts allowed it ("You may run the engine CLIs ... with hostile inputs in a temp directory OUTSIDE the repo"), overriding the plugin's rule, and each pass ran between 2 and 25 probe commands.
+  So execution was present in every round and the rounds still multiplied.
+- The 28 block and warn findings raised after pass 1, classified by reading each one:
+  - about 12 were another instance of a defect class pass 1 had already flagged (one rule, that malformed input must be refused by name, was flagged in seven of the eight steps);
+  - about 7 were created by a fix (a new rule that refused valid output, fix-round narration left in test comments);
+  - about 6 were things pass 1 missed (help text and contract docs not updated, one edge case);
+  - 3 or 4 were taste (comment style, a fixture name).
+- Five rounds existed only to re-review a one-line comment or test fix.
+- Of 12 re-checks that followed a warn-only verdict, 7 came back clean, 4 found more warns, and 1 found a block.
+  Several of those "warns" were crashes on bad input, which this package regrades as bugs.
+- The last step was run differently by hand: three validators in parallel, each with one focus, returned 5 blocks and 10 warns in one round, and the step closed after two small re-checks.
+  That step also had a stronger executor model, so the two effects cannot be separated.
+
+**The 0.7.4 run in this repo (2026-11-22):**
+
+- Stale wording after a contract change caused a fix round in every validated batch.
+  That is work the executor should have done at implement time.
+- Pass 2 of one batch raised a stale README row that was present in pass 1 and that no fix had touched: a reviewer miss turned into an extra round.
+- The final sweep's notes show it ran the new scripts ("check-artifacts exits 0; todo renders identically"), against the rule, and it was the sweep that caught the one block of the release.
+- Every pass came back clean while the suite was broken on the Python version CI uses.
+  Nothing in the loop runs anything except the executor, against tests the executor wrote.
+
+**What the evidence says.**
+Letting the validator run code is necessary and does not by itself reduce the number of rounds.
+The rounds come from the loop rules: the validator hunts again on every pass, the executor fixes the named instance and not the class, every warn forces a full round, and the cap ends in a wait.
+
+### Goal
+
+Nine work items.
+
+1. **Validators run the code.**
+   - `agents/validator.md`, `agents/final-validator.md`, and `references/validator-protocol.md` drop "never runs tests" and "linters are the only subprocesses".
+     The bans on `Edit`, `Write`, `git add`, `git commit`, `git push`, and dispatching agents stay.
+   - A validator may run the code under review: entry points, CLIs, single tests, and scratch scripts that import it, against inputs it writes itself.
+   - Probes run against the working tree in place, so installed dependencies are used.
+     Every input, output, and script the validator writes lives in a `mktemp -d` directory outside the repo.
+   - To try a fix, the validator snapshots the dirty tree to a tree object with a temporary index (the technique "Validator passes" already uses for the fix delta), checks that snapshot out as a detached worktree in scratch, and works there.
+     It removes the worktree before it reports.
+   - The validator never cleans up the working tree with git.
+     The batch under review is uncommitted, so `git checkout`, `git restore`, `git clean`, `git stash`, and `git reset` on the working tree are banned for validators.
+   - The orchestrator records the working tree's id (the same temporary-index snapshot) before each validator dispatch and compares it after.
+     A difference is a rule violation: the orchestrator reports which paths changed and treats the dispatch as a Failure.
+   - The verification command at finalize stays the executor's gate.
+     The validator may run tests as evidence; it does not own the suite.
+2. **Severity by evidence, and three outcomes.**
+   `references/validator-protocol.md` "Severity guidance" is rewritten around three questions that apply to any project:
+   - `block` (a bug): behavior is wrong and the validator can show it with a command and its output, or a spec fence or an acceptance case from the plan is broken.
+     It is fixed and then confirmed.
+   - `warn` (a nit): something written is wrong while behavior is right: docs, help text, comments, names, test quality, a rule cited from a declared skill, MCP, or linter.
+     It is fixed and not re-reviewed.
+     A suspected bug the validator could not reproduce is reported as a nit that asks for a test of the named case; the test settles it.
+   - `info` (a follow-up): real but outside what the step promised, or a preference with no cited rule.
+     It is recorded and never causes a fix round.
+   - A finding with no reproduction and no cited rule cannot be graded above `info`.
+   - The project supplies the specifics: the spec's invariants, the plan's step text and acceptance cases, and the declared tools are the rubric for that repo.
+     The plugin ships no catalog of what counts as a bug.
+3. **Findings schema.**
+   - Three optional keys join the canonical schema and `scripts/validate-findings.py`, test-first:
+     - `evidence`: the command and the observed output, capped like `message`;
+     - `patch`: a unified diff the validator proved in its scratch worktree;
+     - `scope`: `instance` (the default) or `class`.
+   - A `block` graded on behavior must carry `evidence`; the script enforces it when `rule` does not name a spec fence.
+4. **Class findings get a guard, not a list.**
+   - When the same rule applies at more than one site in the diff, or the property is open-ended (every field, every input shape), the validator reports one finding with `scope: class` and a `suggested_fix` that names a mechanical guard: a test that enumerates the sites, a fuzz or property test, or a linter rule.
+   - The executor's fix for a class finding enumerates every site, fixes them all, adds the guard, and lists the sites in its Fix-Report.
+   - The orchestrator carries every class rule flagged in the run into each later `mode=implement` dispatch, as a `Known classes:` field, so the next batch is written against it.
+     The field survives a CHECKPOINT because each batch's session summary records the classes its validator flagged.
+5. **Rounds: review, confirm, patch.**
+   This replaces "Iteration cap" (base 3 passes, convergence extension, ceiling 5).
+   - **Review (pass 1)** is the only hunt.
+     The validator reads the whole diff, probes it, and reports everything in one pass.
+   - Verdict `clean`: finalize.
+   - Verdict `warn` (nits only): one `mode=fix` round, then finalize with no validator pass.
+     The verification command and the declared linters must pass, and the final sweep reads these fixes.
+   - Verdict `block`: one `mode=fix` round, then **confirm (pass 2)**.
+     The executor reruns each finding's `evidence` command and reports the result before the confirm pass is dispatched.
+   - **Confirm** reruns the pass-1 probes, checks that each class finding has its guard, and reads the fix delta.
+     It raises new findings only on the fix delta or on a finding that is still open.
+     Anything else it notices is `info`, unless it is a reproduced bug, which is always a `block`.
+   - Confirm `clean` or `warn`: nits get one fix round, then finalize.
+   - Confirm `block`: **patch (pass 3)**.
+     The validator writes the fix itself in its scratch worktree, proves it there against its probes and the verification command, and returns it as `patch`.
+     The executor applies it verbatim, reruns the probes, and reports.
+   - Probes pass after the patch: finalize.
+     Probes still fail, or the validator could not produce a proven patch: stop (item 7).
+   - No path waits on permission to continue, and no path runs a fourth validator pass on a batch.
+   - `info` findings are carried to finalize as today, written to the commit body, and also written to a `## Follow-Ups` section of the batch's session summary, defined in `references/session-management.md`.
+     One-line corrections among them are applied in the fix round and not parked.
+6. **Focused validators on large batches.**
+   - Pass 1 of a small batch is one validator.
+     Pass 1 of a large batch is three validators dispatched in parallel, each with one focus: contract and acceptance (does it do what the spec and plan say), hostile input and failure paths, and consistency (docs, help text, references, and cross-file claims).
+   - The orchestrator picks from the diff: the line count and the number of entry points the batch adds or changes.
+     The threshold is set at plan time for this package from the measured run's diffs.
+   - Validators do not write to the tree, so the "one dispatch per turn" rule is narrowed to writers: one `step-executor` dispatch per turn, and validator dispatches for the same pass may go out together.
+     `templates/goal.md.tmpl`, the playbook, and both READMEs carry the new wording, and the rendered `goal.md` stays under 4,000 characters.
+   - Each findings block is validated separately; the fix dispatch receives all of them.
+   - Confirm and patch are always one validator.
+7. **The executor does its homework.**
+   Mason's direction: stale words in a README should be handled at implement time, and catching them every round is a misuse of the validator.
+   - Before an Implement-Report, the executor runs a self-check defined in `references/step-executor-protocol.md`:
+     - the verification command passes;
+     - every declared `Linters:` command passes (today only the validator runs them);
+     - a grep of docs, READMEs, frontmatter descriptions, help text, and comments for wording its change made stale;
+     - each acceptance case the step lists has a test;
+     - nothing in the diff narrates how the code got there ("fix round 2").
+   - The Implement-Report names what the self-check ran.
+   - The fix contract: fix the class and not the named line, rerun each `evidence` command, and report each result.
+8. **Stops, the final sweep, and #63.**
+   - A batch stops the run in one case only: a reproduced bug still open after the patch round.
+     The stop message carries the open finding, its `evidence`, the resume commands, and the `/goal clear` note, in one message.
+     Where the session has a push-notification tool, the orchestrator calls it with the batch name and the open finding's rule.
+   - The final sweep is a whole-branch attack pass: the three focused validators, running code, over `git diff $(git merge-base main HEAD)`.
+     It reads every `## Follow-Ups` section written during the run and every nit fix that had no re-review.
+     It follows the same review, confirm, patch rounds.
+   - The four defects in #63 land here: the Archive routine writes no `**Shipped:**` line for a plan with unchecked items; `just check` and CI run the same Python versions; the playbook and the goal skill say what happens when the stop hook rejects a CHECKPOINT stop; the playbook names `git stash push -u` as the fallback for a denied reset.
+   - The repo-plan tests read the archived 0.7.4 pair and the root pair when one exists, so archiving a plan no longer breaks `just check` (found while archiving 0.7.4; fixed on this branch before the plan).
+9. **Measurement, docs, and version.**
+   - `scripts/goal-run-report.py` reports validation rounds per batch and idle time between dispatches, test-first with a fixture transcript.
+   - A seeded-defect fixture under `tests/`: a small project and a diff that carries known defects (two instances of one class, one behavior bug, one stale doc line, and one bait that must grade as a follow-up), with an answer key.
+     A `just` recipe runs the repo copy of `bpe:validator` against it headless and compares the findings to the key.
+     It costs tokens, so it is not part of `just check`; it is run whenever a validator prompt changes.
+   - `references/model-profiles.md` states the tier principle: the reviewer's tier is at least the author's.
+     The shipped frontmatter already has it (`opus` validator, `sonnet` executor).
+   - `CLAUDE.md`, both READMEs, and `plugin.json` at 0.7.5.
+
+### Design Decisions (2026-12-03 Session)
+
+Each decision carries its reason, because several reverse an earlier ruling.
+
+- Decision: validators run code.
+  Why: #61's failed run, the 0.7.4 sweep that was better for breaking the rule, and an orchestrator that had to override the rule by hand all point the same way.
+  "Read-only" was meant as "does not change the tree" and had grown into "runs nothing".
+- Decision: the release is about the loop rules as much as the capability.
+  Why: the measured run had execution in every pass and still averaged 3.4 rounds a step.
+  Mason's first hypothesis was that the validator was artificially limited; the transcripts showed the limit had already been lifted there, and the rounds came from re-hunting, instance-level fixes, and nits that forced full rounds.
+- Decision: the validator never tidies the tree with git; it works in scratch, and the orchestrator checks the tree id.
+  Why: the batch under review is uncommitted, so a validator's `git clean` or `git checkout` can destroy the work it is reviewing.
+  Mason's requirement was hard rules that nothing the validator writes lands in the tree; a mechanical check is harder than a promise.
+- Decision: the validator suggests fixes and may prove them with scratch scripts and a trial patch, and it never applies anything.
+  Why: one writer per tree keeps the one-commit-per-batch rule and keeps the review independent of the fix.
+- Decision: severity is graded by evidence and consequence, with no content rubric.
+  Why: Mason's question was how to make a rubric generic enough for every project without letting real problems through; a rubric of contents is unbounded.
+  Three questions (can you show it, does a written rule say so, what breaks if it ships) apply anywhere, and the project's own spec and plan supply the specifics.
+  Severity no longer decides whether something is fixed; it decides how much proof the fix needs.
+- Decision: a nits-only batch finalizes after its fix round with no second validator pass (Mason, 2026-12-03, over a delta check on every fix).
+  Why: five rounds in the measured run re-reviewed a comment or a test literal.
+  The guard is the verification command, the linters, and the final sweep, which reads every such fix.
+  The 1-in-12 block found after a warn-only verdict in the old data was a crash graded as a warn; under the new grading it is a bug and gets a confirm pass.
+- Decision: pass 1 is the only hunt; confirm is scoped to the probes, the guards, and the fix delta.
+  Why: a fresh hunt on every pass finds something new every time, which is where the missed-in-pass-1 rounds came from.
+  A senior reviewer reviews once and then checks that the comments were addressed.
+- Decision: a recurring defect becomes a class finding that demands a guard test.
+  Why: the largest group of later-pass findings was the same class, one instance at a time.
+  An open-ended property cannot be closed by sampling; it is closed by a test that enumerates it.
+- Decision: a third round on a batch is the validator's own patch, not another review (proposed by the design; not yet confirmed by Mason).
+  Why: a second failed fix says the executor is misreading the problem, and the reviewer writing the patch is what a senior engineer does at that point.
+- Decision: a batch with a reproduced bug still open after the last round stops the run and notifies (Mason, 2026-12-03, over parking the bug and continuing).
+  Why: later steps should not be built on a known defect.
+  The stop is now rare, because nits and round counts no longer cause one, and the notification keeps it from sitting unseen.
+- Decision: pass 1 scales with the diff, one validator or three focused ones (Mason, 2026-12-03, over always three and over a plan-time choice).
+  Why: three parallel validators closed the hand-run step in one round, and three on every small batch would triple validator tokens for nothing.
+- Decision: the executor owns stale docs, the linters, and a self-check before it hands back.
+  Why: Mason's direction, and the 0.7.4 run, where telling the executor to grep for old wording cut a batch to one round.
+- Decision: two releases (Mason, 2026-12-03).
+  0.7.5 is the loop rules and #63; 0.7.6 is plan-time acceptance cases and the `Probes:` line.
+  Why: the measured run's plan already had hand-written acceptance cases and still took 27 rounds, so the loop rules are what cut the rounds, and the plan-format change is better built with the new loop.
+- Decision: #17 and the resync move after 0.7.6.
+  Why: the review loop is the bottleneck on every goal run, and the renderer is not.
+- Decision: the release is measured.
+  Why: the diagnosis changed twice during the design session once the transcripts were read.
+  The baseline is 3.4 rounds per step and 6 hours 18 minutes idle; the target is 2 or fewer rounds per batch and no idle time outside a real stop.
+
+### Open Questions
+
+To settle in spec review, before the plan.
+
+- The patch round is the design's proposal and Mason has not confirmed it.
+  Without it, the stop comes straight after a failed confirm.
+- The size threshold for three validators needs a number.
+- Whether a `/goal` session can send a push notification is not verified.
+  If it cannot, the stop falls back to the message alone.
+- The hand-run step that closed in one round also had a stronger executor model, so the gain from three validators is not isolated.
+- Whether the tree-id check should restore the tree from the snapshot on a violation, or only report it.
+  Auto mode has denied destructive git commands in this loop before.
+
+### Constraints
+
+- `deps: frozen`: the scripts and hooks stay stdlib-only; no dependency changes.
+- `paths: bpe/**, tests/**, CLAUDE.md, README.md, justfile, .github/workflows/**`
+- The loop never edits this repo's `spec.md`, which stays in the pre-0.7 layout.
+- `agents/step-executor.md`, `agents/validator.md`, and `agents/final-validator.md` each stay under 10,000 characters; procedure goes in the protocol references.
+- A rendered `goal.md` stays under 4,000 characters.
+- One commit per batch, SHA verification, and one writer in the tree at a time all hold.
+- A validator never edits, stages, commits, pushes, or cleans the working tree.
+- Shipped frontmatter stays alias-only.
+- Python behavior changes are test-first under `just check`.
+- Python: per the python:python skill. Prose: per the user's writing hard rules.
+
+### Tools
+
+**Skills:** plugin-dev:agent-development, plugin-dev:skill-development, python:python
+
+**MCPs:** none
+
+**Verification command:** `just check`
+
+### Verification
+
+The goal loop's gate, checkable by reading files or running commands:
+
+- `just check` passes on every Python version CI runs, including new tests for the three schema keys, the evidence rule for a behavior `block`, and the rounds and idle-time columns in `goal-run-report.py`.
+- `grep -rn -i "never runs tests\|only subprocesses" bpe` matches nothing.
+- `references/validator-protocol.md` has no "Iteration cap" section and no convergence extension; it defines review, confirm, and patch, the nits-only path, the single stop case, the tree-id check, and the banned git commands for validators.
+- "Severity guidance" states the three questions and that an unreproduced, uncited finding is `info`.
+- `references/step-executor-protocol.md` defines the self-check, the class fix contract, and the `Known classes:` field.
+- `references/session-management.md` defines `## Follow-Ups`.
+- `templates/goal.md.tmpl` narrows the one-dispatch rule to writers, and `render-artifact.py goal` output is under 4,000 characters.
+- `wc -c` on the three agent files reports under 10,000 for each.
+- The Archive routine's Shipped step is conditional on convergence.
+- `plugin.json` version is 0.7.5.
+
+Run by hand before the PR, because they cost tokens or need a live loop:
+
+- The seeded-defect recipe: the validator reports both seeded bugs in pass 1 with `evidence`, reports the repeated defect once with `scope: class`, grades the stale doc line `warn`, grades the bait `info`, and leaves the fixture tree's id unchanged.
+- This release's own goal run, read with the new report: rounds per batch and idle time, set beside the baseline in `.ai-sessions/research/`.
+  This repo is mostly Markdown, so its run exercises the rounds and the nits-only path more than the probes; the seeded fixture is the test of the probes.
+
+### Non-goals for This Package
+
+- No plan-format change: acceptance cases and the `Probes:` line are 0.7.6.
+- No parking of an open bug to continue the run.
+- No validator that edits the tree, and no second writer.
+- No catalog of defect types or per-language rules in the plugin.
+- No change to the checkpoint thresholds.
+- No change to the review renderer (#17).
+
+### Deferred
+
+- 0.7.6: `/bpe:plan` asks for or derives hard acceptance cases for each step that builds logic, the executor turns each into a test, and the validator checks each has one; a `Probes:` line in the Tools block names a section's entry points.
+- Parking an open bug as an unchecked todo item and closing it in the sweep; revisit if stops are still common after 0.7.5.
+- A quick delta check after a nits-only fix; revisit if the sweep keeps finding bad nit fixes.
+- Raising the executor's default tier; the measured run suggests it matters, with one data point.
+- The review renderer (#17), then this repo's `/bpe:retrofit --resync`.

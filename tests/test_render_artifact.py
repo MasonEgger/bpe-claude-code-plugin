@@ -118,6 +118,17 @@ def run_with_stdin(
     return code, captured.out, captured.err
 
 
+def repo_plan_dirs() -> list[Path]:
+    """Directories holding a real plan.md and todo.md pair written for this repo.
+
+    The archived 0.7.4 pair is always present; the root pair exists only while a plan is in flight.
+    """
+    dirs = [REPO_ROOT / ".ai-sessions" / "setup-0.7.4"]
+    if (REPO_ROOT / "plan.md").is_file():
+        dirs.append(REPO_ROOT)
+    return dirs
+
+
 class TestTodo:
     def test_two_section_plan_renders_exact_text(
         self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -160,18 +171,20 @@ class TestTodo:
         assert code == 0
         assert todo.read_text() == EXPECTED_TODO.replace("- [ ] Step 1: Ship it", "- [x] Step 1: Ship it")
 
+    @pytest.mark.parametrize("plan_dir", repo_plan_dirs(), ids=lambda path: path.name)
     def test_repo_plan_reproduces_repo_todo_byte_for_byte(
-        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str]
+        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str], plan_dir: Path
     ) -> None:
-        code, out = run_todo(renderer, REPO_ROOT / "plan.md", capsys)
+        code, out = run_todo(renderer, plan_dir / "plan.md", capsys)
 
         assert code == 0
-        assert out == (REPO_ROOT / "todo.md").read_text()
+        assert out == (plan_dir / "todo.md").read_text()
 
+    @pytest.mark.parametrize("plan_dir", repo_plan_dirs(), ids=lambda path: path.name)
     def test_step_list_agrees_with_the_checker_on_the_repo_plan(
-        self, renderer: ModuleType, checker: ModuleType
+        self, renderer: ModuleType, checker: ModuleType, plan_dir: Path
     ) -> None:
-        plan_path = REPO_ROOT / "plan.md"
+        plan_path = plan_dir / "plan.md"
         text = plan_path.read_text()
 
         _, rendered_steps = renderer.plan_steps(text)
