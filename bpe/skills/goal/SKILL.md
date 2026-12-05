@@ -109,7 +109,7 @@ Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; 
 The renderer enforces it: `render-artifact.py goal` exits 1 and prints the length when the assembled text runs over, and writes no output.
 If it exits 1, shorten the `condition` value (the only free-form input) and render again; NEVER trim the safety contracts or the verification rules in the template, and NEVER write over-cap content to `goal.md`.
 The condition leads (the evaluator focuses on its AND clauses); the orchestrator prose follows in the same message.
-The procedure itself lives in `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` "## Orchestrator Playbook", which the orchestrator reads at the start of every turn.
+The procedure itself lives in `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` "## Orchestrator Playbook", which the orchestrator reads before its first dispatch and again only when it is no longer in context.
 The template (`${CLAUDE_PLUGIN_ROOT}/templates/goal.md.tmpl`) keeps only the condition, the read instruction, and the hard rules, so a procedure change no longer needs goal.md regeneration.
 
 The user will run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so `goal.md` must contain ONLY the argument body. **The file MUST NOT start with `/goal `** or the expansion would produce `/goal /goal …`.
@@ -173,14 +173,14 @@ If the stop hook re-prompts after such a stop, the orchestrator re-echoes the sa
      Do not rely on an exception for a context that still holds the batch's agent id; commit first.
 4. **Update `todo.md`.** Any step you completed manually needs its checkbox flipped to `- [x]` so the loop skips it on resume.
 5. **Re-run.** The tree must be clean first (see step 3). `/goal @goal.md` picks up from the first `- [ ]` in `todo.md`.
-   The condition, mode, test command, and branch are baked into `goal.md`, and the playbook is read fresh each turn, so the resume is a single invocation.
+   The condition, mode, test command, and branch are baked into `goal.md`, and a fresh context reads the playbook before its first dispatch, so the resume is a single invocation.
 
 ### Resuming from a CHECKPOINT
 
 When the playbook ends a turn with a `CHECKPOINT:` block, the context is nearly full and nothing is wrong.
 The `/goal` condition's clause is meant to accept the CHECKPOINT: block as a stop (untested as of 0.7.5), and `/goal @goal.md` resumes.
 Run `/clear`, then `/goal @goal.md`.
-No regeneration is needed: goal.md carries the condition and the playbook is read fresh each turn.
+No regeneration is needed: goal.md carries the condition, and a fresh context reads the playbook before its first dispatch.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
 The next run starts at the first `- [ ]`.
 A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.

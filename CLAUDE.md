@@ -84,7 +84,7 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 ### The Goal Loop
 
 `/bpe:goal` writes `goal.md`, a short block the user runs with `/goal @goal.md`.
-`goal.md` holds only the completion condition, an instruction to re-read the Orchestrator Playbook every turn, and the hard rules; the procedure itself lives in `validator-protocol.md`, so changing it needs no regeneration.
+`goal.md` holds only the completion condition, an instruction to read the Orchestrator Playbook once per context, and the hard rules; the procedure itself lives in `validator-protocol.md`, so changing it needs no regeneration.
 The playbook path in `goal.md` is the absolute plugin root, filled in by the renderer, because the `/goal` orchestrator cannot resolve `${CLAUDE_PLUGIN_ROOT}`.
 `/bpe:goal` refuses a plan whose sections lack a `**Tools:**` or `**Batch:**` line (`check-artifacts.py plan.md todo.md` must exit 0 first); a section with `**Tools:** none` gets no per-batch validator pass and is covered only by the final sweep.
 The parent session is the orchestrator and makes exactly one dispatch per turn.

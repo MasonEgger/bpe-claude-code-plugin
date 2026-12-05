@@ -57,7 +57,9 @@ A cold dispatch that returns any `Failure:` follows the normal Failure rules.
 
 ## Orchestrator Playbook
 
-The orchestrator reads this section at the start of every turn.
+The orchestrator reads this section before its first dispatch, and again whenever the Per Turn steps are no longer in its context (after `/clear` or a compaction).
+It follows the section on every turn.
+A read on a turn where the section is already in context adds a duplicate copy and nothing else.
 goal.md carries only the condition, the read instruction, and the hard rules, so this section is the procedure.
 
 ### Per Turn

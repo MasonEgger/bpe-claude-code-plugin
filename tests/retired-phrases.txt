@@ -7,3 +7,4 @@ validator-only
 iteration cap
 convergence extension
 cap not reached
+at the start of every turn
