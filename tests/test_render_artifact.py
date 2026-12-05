@@ -202,6 +202,12 @@ class TestTodo:
         assert out == ""
 
 
+STOP_CLAUSE = (
+    "This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; "
+    "the user resumes the run with /goal @goal.md."
+)
+
+
 class TestGoal:
     GOAL_INPUT = {
         "condition": "Every item is checked off.",
@@ -216,12 +222,23 @@ class TestGoal:
         code, out, _ = run_with_stdin(renderer, "goal", self.GOAL_INPUT, monkeypatch, capsys)
 
         assert code == 0
-        assert out.startswith("Every item is checked off.\n\nYou're the orchestrator")
+        assert out.startswith("Every item is checked off.\n" + STOP_CLAUSE + "\n\nYou're the orchestrator")
         assert "Mode: full. Test: pytest -q. Branch: release-0.7.4." in out
         plugin_root = RENDERER_PATH.resolve().parent.parent
         assert f"READ {plugin_root}/references/validator-protocol.md" in out
         assert "${CLAUDE_PLUGIN_ROOT}" not in out
         assert not re.search(r"\$(condition|mode|test_cmd|branch)", out)
+
+    def test_stop_clause_follows_the_condition_and_a_long_condition_stays_under_the_cap(
+        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        payload = {**self.GOAL_INPUT, "condition": "x" * 600}
+
+        code, out, _ = run_with_stdin(renderer, "goal", payload, monkeypatch, capsys)
+
+        assert code == 0
+        assert out.startswith("x" * 600 + "\n" + STOP_CLAUSE + "\n")
+        assert len(out) < 4000
 
     def test_over_the_cap_exits_1_with_the_length_and_empty_stdout(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

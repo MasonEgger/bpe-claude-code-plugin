@@ -4,10 +4,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: #63 Fixes and the Stops Table
 
-- [ ] Step 1: Record What the /goal Stop Hook Accepts
-- [ ] Step 2: Add the Stops Table and the Stop Rules
-- [ ] Step 3: Write No Shipped Line for an Unconverged Plan
-- [ ] Step 4: Run the Same Python Versions Locally and in CI
+- [x] Step 1: Record What the /goal Stop Hook Accepts
+- [x] Step 2: Add the Stops Table and the Stop Rules
+- [x] Step 3: Write No Shipped Line for an Unconverged Plan
+- [x] Step 4: Run the Same Python Versions Locally and in CI
 
 ## Section 2: Measurement
 

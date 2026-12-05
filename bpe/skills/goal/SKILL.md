@@ -149,6 +149,8 @@ A continuation `Failure: context exhausted` also does not halt; it takes the col
 A `CHECKPOINT:` block is a pause, not a failure: the orchestrator echoes it and STOPs; see "Resuming from a CHECKPOINT" below.
 The orchestrator playbook (`validator-protocol.md` "## Orchestrator Playbook") instructs the parent to echo its `### RESUME` block verbatim before stopping.
 That block is the recovery cheat-sheet; the paths below cover the common failure modes in more detail.
+goal.md's condition carries a clause meant to count a closing CHECKPOINT: or RESUME block as met (untested as of 0.7.5); `/goal @goal.md` resumes the run.
+If the stop hook re-prompts after such a stop, the orchestrator re-echoes the same block and stops again with no dispatch.
 
 ### Resume steps
 
@@ -156,6 +158,7 @@ That block is the recovery cheat-sheet; the paths below cover the common failure
 2. **Fix the root cause.** Common cases:
    - Usage-limit pause, crash, or kill mid-dispatch: nothing to fix.
      The playbook's interruption check (playbook step 2 in `validator-protocol.md`) resets the tree with `git reset --hard && git clean -fd` and redoes the item from `mode=implement` when the loop resumes.
+     If auto mode denies the reset, the orchestrator stashes the tree as `goal-resume: <batch> <date>` instead; drop or apply that stash entry on purpose.
      Half-finished dispatch work must never survive into the next dispatch; the commit is the only durable unit.
    - Tests red at implement-time: fix the code or the test.
    - Validator still reports block or warn at the iteration cap: adjust the section's `**Tools:**` block in `plan.md`, or change the code the validator objected to.
@@ -175,6 +178,7 @@ That block is the recovery cheat-sheet; the paths below cover the common failure
 ### Resuming from a CHECKPOINT
 
 When the playbook ends a turn with a `CHECKPOINT:` block, the context is nearly full and nothing is wrong.
+The `/goal` condition's clause is meant to accept the CHECKPOINT: block as a stop (untested as of 0.7.5), and `/goal @goal.md` resumes.
 Run `/clear`, then `/goal @goal.md`.
 No regeneration is needed: goal.md carries the condition and the playbook is read fresh each turn.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.

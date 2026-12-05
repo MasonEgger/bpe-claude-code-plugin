@@ -60,13 +60,15 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 
 ### Per Turn
 
-1. `git rev-parse --abbrev-ref HEAD`; abort if main/master.
+1. `git rev-parse --abbrev-ref HEAD`; abort if main/master: echo the RESUME block and STOP.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
    Tree is untrusted: `git reset --hard && git clean -fd`; reset iter; redo the batch from mode=implement.
+   When the reset is denied, run `git stash push -u -m "goal-resume: <batch> <date>"`, say so, and continue; no executor or validator ever touches the stash.
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
    FRESH-CONTEXT RESET: this context holds no recorded agent id (no implement dispatch for the current batch, and no sweep fix dispatch) and `git status --short` is non-empty at turn start?
    Then the tree belongs to a batch this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
    Reset as above (`git reset --hard && git clean -fd`, uncheck the batch's steps, redo from mode=implement).
+   If the reset is denied, run `git stash push -u -m "goal-resume: <batch> <date>"`, say so, and continue; no executor or validator ever touches the stash.
    This never fires mid-batch, because the implement dispatch records its agent id in this context; a clean tree with no agent id is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
    None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, echo `git log origin/<branch>..HEAD`, stop.
@@ -146,6 +148,8 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - Mark todo.md `[x]` for any step you completed manually.
 - Commit manual work and any plan.md or plugin-file edits first, or discard them on purpose: a fresh `/goal @goal.md` treats any dirty tree as an interrupted batch and resets it.
 - Re-run: `/goal @goal.md` (picks up from first `- [ ]`).
+- The stop is meant to be accepted by the clause that goal.md appends to the condition (untested as of 0.7.5): the goal is also met when the last message ends with a CHECKPOINT: or RESUME block, and `/goal @goal.md` resumes.
+  If the stop hook re-prompts after such a stop, re-echo the same block and stop again with no dispatch.
 
 ### Hard Rules
 
@@ -153,7 +157,7 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - Never /clear or /compact except on CHECKPOINT (the user runs `/clear` after the block; the orchestrator itself never does).
 - On CHECKPOINT, echo the block and STOP.
 - Never commit on the subagent's behalf, even on Failure.
-- Stop after 50 successful step completions with "dispatch cap reached".
+- Stop after 50 successful step completions with "dispatch cap reached", then echo the RESUME block.
 
 ## Interrupted dispatches (usage limits, crashes)
 
@@ -166,6 +170,7 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
 
 1. `git reset --hard && git clean -fd`.
    This drops all uncommitted work, tracked and untracked, back to the last commit.
+   If auto mode denies the reset, run `git stash push -u -m "goal-resume: <batch> <date>"` instead, say so, and continue; no executor or validator ever touches the stash.
    It is safe when the tree started the run clean (`/bpe:goal` pre-flight refuses a dirty tree) and the user committed any manual work before re-running.
    A `/goal @goal.md` re-run skips pre-flight, so the user-facing rule is commit first or discard on purpose; in a fresh context any uncommitted work is taken to belong to the interrupted batch.
    The batch's base commit is HEAD until finalize, so the reset drops the whole batch.
@@ -175,6 +180,28 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
    Validator findings from before the interruption are stale; do not carry them forward.
 
 The commit is the only durable unit. Anything short of a verified finalize commit is disposable and gets rebuilt from the plan.
+
+## Stops
+
+Every path that ends a batch or a run, and who acts next.
+
+| Trigger | Retry | What the Owner Does |
+|---|---|---|
+| The iteration cap stops a batch (see "Iteration cap") | none | Read the unresolved findings in the Failure block, fix the code or the plan's Tools block, then resume with `/goal @goal.md`. |
+| A findings block fails `validate-findings.py` (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
+| The validator returns `Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
+| The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
+| A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
+| A failed finalize verification (playbook step 7) | none | Read the `BPE rule violation:` details, repair the commit or the todo state, then resume. |
+| A finalize test failure at `iter` 3 or more (playbook step 7b) | none | Read the failing test output, fix the code or the test, commit by hand if needed, then resume. |
+| The final sweep's iteration cap | none | Read the unresolved findings in the Failure block, fix them, then resume. |
+| The 50-completion cap | none | Resume with `/goal @goal.md` to start a fresh count. |
+| CHECKPOINT (a pause, not a failure) | none | Run `/clear`, then `/goal @goal.md`. |
+| A denied reset (not a stop: the run continues) | one stash fallback (`git stash push -u`) | Read the stash entry named `goal-resume: <batch> <date>`, drop or apply it on purpose. |
+| The branch is `main` or `master` | none | Switch to a feature branch, then resume. |
+
+Every failure and checkpoint stop ends the message with its CHECKPOINT: or RESUME block, and nothing follows the block.
+Normal completion (no `- [ ]` left, sweep clean) is not a stop in this table: it echoes `git log origin/<branch>..HEAD` and ends.
 
 ## Iteration cap
 

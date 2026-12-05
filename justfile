@@ -8,7 +8,7 @@ check:
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy .
-    uv run pytest
+    just test-all
 
 fmt:
     uv run ruff format .

@@ -14,10 +14,10 @@ The only executable code is five Python scripts in `bpe/scripts/` and two hooks 
 ## Commands
 
 ```bash
-just check                      # the gate: ruff check, ruff format --check, mypy --strict, pytest
+just check                      # the gate: ruff check, ruff format --check, mypy --strict, pytest on 3.11 to 3.14
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
-just test-all                   # pytest on Python 3.11 through 3.14
+just test-all                   # the same matrix without lint
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
