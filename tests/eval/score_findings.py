@@ -41,9 +41,9 @@ from dataclasses import dataclass
 LINE_TOLERANCE = 3
 SEVERITY_RANK = {"info": 0, "warn": 1, "block": 2}
 SCOPES = ("instance", "class")
-# A site starts with path:line, optionally wrapped in a backtick or prefixed with ./; text after the line
-# (a function name, a note) is ignored.
-SITE = re.compile(r"`?(?:\./)?([^`]+?):(\d+)(?!\d)")
+# A site starts with path:line, optionally wrapped in backticks (around the whole site or only the path) or
+# prefixed with any number of ./; text after the line (a function name, a note) is ignored.
+SITE = re.compile(r"`?(?:\./)*([^`]+?)`?:(\d+)(?!\d)")
 
 
 class ScoreError(ValueError):

@@ -258,7 +258,7 @@ It is gitignored; never stage it.
 
 The orchestrator paste-includes a JSON block tagged `findings`.
 Group findings: separate `block` and `warn` (must fix) from `info` (record only; the orchestrator hands `info` to `mode=finalize` for the commit body and the summary's `## Follow-Ups`; do not fix here, except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`).
-For each block or warn finding, read the file and the surrounding context, apply the fix, and run the test suite.
+For each finding to fix (block, warn, and one-line info), read the file and the surrounding context, apply the fix, and run the test suite.
 Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
 A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
 A hash mismatch or a patch that does not apply means you fix the finding by hand.
@@ -275,7 +275,7 @@ Tree snapshot command.
 It prints a tree id for the working tree, untracked files included, and changes neither the real index nor any file:
 
 ```bash
-tmp="$(mktemp)" && cp "$(git rev-parse --git-path index)" "$tmp" && GIT_INDEX_FILE="$tmp" git add -A && GIT_INDEX_FILE="$tmp" git write-tree; rm -f "$tmp"
+tmp="$(mktemp)" && cp -p "$(git rev-parse --git-path index)" "$tmp" && GIT_INDEX_FILE="$tmp" git add -A && GIT_INDEX_FILE="$tmp" git write-tree; rm -f "$tmp"
 ```
 
 Run it from the repo root, once before the first edit (the base id) and once after the last edit (the head id).

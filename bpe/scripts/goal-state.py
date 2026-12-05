@@ -156,7 +156,7 @@ def temp_index_tree(repo: Path, *, add_all: bool) -> str:
         copy = Path(scratch) / "index"
         real = real_index_path(repo)
         if real.exists():
-            shutil.copyfile(real, copy)
+            shutil.copy2(real, copy)
         env = {"GIT_INDEX_FILE": str(copy)}
         if add_all:
             git(repo, "add", "-A", env=env)

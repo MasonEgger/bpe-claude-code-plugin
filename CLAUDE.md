@@ -52,7 +52,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Tests and the Validator Eval
 
 Everything here lives outside `bpe/` and does not ship.
-`tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each has a `change.patch`, the setup patches its `key.json` names, and the answer key) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+`tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
 `just validator-eval` is the only recipe that calls a model, so it stays out of `just check`.
 Neither agent-selection path of `run_validator_eval.py` has run against a live model yet, and it is untested whether the `--plugin-dir` copy loads in a `claude -p` session once `--settings` disables the installed copy.
 

@@ -35,6 +35,7 @@ Populate every required section. Pull content from this conversation:
 - Prompt inventory (table of user prompts → actions → outcomes)
 - Efficiency insights, process improvements, observations
 - Suggested skills for next session (which skills the next `/bpe:execute-plan` should invoke at its hardened skill-loading step; see "Suggested Skills Populating Rule" in the reference)
+- Follow-Ups (only when the dispatch carried `Info findings:`)
 
 If `.ai-sessions/implementation-notes.md` exists and contains a `## Step <N>` section for the step this summary covers, extract its bullets and add a `## Deviations from Plan` section to the session summary with them.
 Then remove that `## Step N` section from `implementation-notes.md`: keep the file if other sections remain, else delete the file.

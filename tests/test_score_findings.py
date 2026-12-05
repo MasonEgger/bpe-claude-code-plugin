@@ -225,7 +225,9 @@ class TestBadInput:
         key = make_key([expected_item(id="cls", scope="class", sites=["app.py:10", "app.py:20"])])
         assert sf.score(block, key).matched == ["cls"]
 
-    @pytest.mark.parametrize("site", ["./app.py:10", "`app.py:10`", "`./app.py:10` (parse)"])
+    @pytest.mark.parametrize(
+        "site", ["./app.py:10", "`app.py:10`", "`./app.py:10` (parse)", "././app.py:10", "`app.py`:10"]
+    )
     def test_a_site_with_a_leading_dot_slash_or_backticks_still_matches(self, sf: ModuleType, site: str) -> None:
         block = make_block(finding(scope="class", sites=[site, "app.py:20"]))
         key = make_key([expected_item(id="cls", scope="class", sites=["app.py:10", "app.py:20"])])

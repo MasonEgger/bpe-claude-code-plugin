@@ -119,7 +119,7 @@ flowchart TD
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
     G -->|yes| H["Agent(bpe:validator), cold<br/>never edits, may run code in scratch,<br/>consults declared skills/MCPs/linters<br/>+ the spec's fences; tree checked around it"]
-    H -->|"block/warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
+    H -->|"block before pass 3, or warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
     I -->|"not confined: confirm pass, at most two"| H
     I -->|"confined fix, or a warn at pass 3"| J
     H -->|"block at pass 3"| X["Failure: echo evidence and RESUME, STOP"]
@@ -154,6 +154,7 @@ A fix after a warn-only verdict that touches only the files the findings name or
 Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
 A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
 A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
+In step mode every fix before the last round gets a confirm, since there is no final sweep.
 The playbook's `## Stops` table lists every path that ends a batch or a run, with the retry it allows and what the owner does next.
 
 Validators may run the code they review, in a probes directory and a scratch copy of the tree, and never edit the repo.

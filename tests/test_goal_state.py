@@ -4,6 +4,7 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -134,6 +135,21 @@ class TestTree:
         gs.tree_id(repo)
         gs.snapshot_tuple(repo)
         assert index.read_bytes() == before
+
+    def test_same_size_edit_in_the_index_timestamp_is_still_seen(self, gs: ModuleType, repo: Path) -> None:
+        # Force git's racy-clean case: the entry mtime equals the index file mtime and the edit keeps
+        # the size and the mtime. Only a copy that keeps the index mtime lets git hash the file.
+        git(repo, "config", "core.trustctime", "false")
+        git(repo, "config", "core.checkStat", "minimal")
+        stamp_ns = 1_700_000_000_000_000_000
+        tracked = repo / "a.txt"
+        os.utime(tracked, ns=(stamp_ns, stamp_ns))
+        git(repo, "update-index", "--refresh")
+        os.utime(repo / ".git" / "index", ns=(stamp_ns, stamp_ns))
+        before = gs.tree_id(repo)
+        tracked.write_text("two\n")
+        os.utime(tracked, ns=(stamp_ns, stamp_ns))
+        assert gs.tree_id(repo) != before
 
     def test_tree_subcommand_prints_the_id(
         self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]

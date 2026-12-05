@@ -55,10 +55,10 @@ Contract: dirty tree in and out (a final sweep fix may start clean), no commit, 
 
 Procedure:
 
-1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Any nonzero exit => `Failure: orchestrator passed malformed findings` and stop. A `Self-check return:` line carries no findings: clear the failing command, then skip to step 4 (protocol "Per-mode additions", Self-check return).
+1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Any nonzero exit => `Failure: orchestrator passed malformed findings` and stop. A `Self-check return:` or `Restore:`-only dispatch carries no findings: do what protocol "Per-mode additions" says (clear the failing command, or run the restore), then skip to step 4.
    Then run the tree snapshot command (see below) before your first edit and keep the id.
-2. Group findings: `block` and `warn` are must-fix; `info` is fixed only with a one-line `suggested_fix` (the orchestrator hands all info to finalize).
-3. Apply fixes one at a time, per "Fix Detail". For each block or warn finding:
+2. Group findings: `block` and `warn` are must-fix; `info` is fixed only with a one-line `suggested_fix`.
+3. Apply fixes one at a time, per "Fix Detail". For each finding to fix:
    - Apply the fix, preferring `suggested_fix` when present and correct. Cite the finding's `rule`.
    - Fix the listed sites of a class finding and no others. Run the test suite. If red, fix forward; after a handful of failed attempts, record the finding as deferred and continue.
 4. Final test run. Tests MUST be green; if not, return `Failure:` with the test output.
@@ -85,7 +85,7 @@ Procedure:
 4. Lessons (optional, conservative). For a novel, durable lesson, apply the "Capturing Lessons" rules in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` inline.
 5. Commit message. Read `${CLAUDE_PLUGIN_ROOT}/skills/commit-message/SKILL.md` and execute its procedure inline. The output is `commit-msg.md` at the repo root.
    The subject names the batch; the body lists each step's title on its own line.
-   ALWAYS overwrite any existing `commit-msg.md`. If the dispatch contained an `Info findings:` block, append each info finding's rule and message to the body, one per line, and list them under the summary's `## Follow-Ups`.
+   ALWAYS overwrite any existing `commit-msg.md`. If the dispatch contained an `Info findings:` block, append each info finding's rule and message to the body, one per line, and list all but `<base>..<head>` pairs in `## Follow-Ups`.
 6. Commit. Stage exactly these files; enumerate them, do not use `git add -A`:
    - (a) Every code/test file modified or created during the batch.
    - (b) `todo.md`.

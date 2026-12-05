@@ -70,15 +70,17 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Record each agent id and each probes directory as it arrives: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), `append validator_ids <id>`, `append probes_dir <path>` (a list; its last entry is the `Probes dir:` for the next confirm), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
    Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, dispatch the validator again alone, with no reset and the same iter.
-   Otherwise the tree is untrusted: `git reset --hard && git clean -fd`; `goal-state.py start-batch <name>` resets `iter` and the batch's keys; redo the batch from mode=implement.
-   When the reset is denied, run `git stash push -u -m "goal-resume: <batch> <date>"`, say so, and continue; no executor or validator ever touches the stash.
+   Sweep case (full and section modes; step mode has no sweep, so there a dirty tree is a batch case), for this check and for the FRESH-CONTEXT RESET below, when the Exception above did not redispatch a validator: the tree is dirty and HEAD's todo.md (`git show HEAD:todo.md`) has no unchecked item in scope, so every batch is committed and the dirty tree is uncommitted final-sweep work.
+   However the orchestrator got there (a sweep fix or finalize dispatch with no report, a final-validator dispatch with no report whose `compare` is not `same`, a CHECKPOINT resume, a crash before or during the sweep commit), the one outcome is the Recovery of "## Interrupted dispatches" with `start-batch sweep`, nothing unchecked and no implement: the final sweep reruns from iteration 1 (step 3).
+   Sweep dispatches are always cold (the sweep has no warm agent), so a report-less one is an interruption and never a SendMessage fallback.
+   A clean tree with nothing unchecked is the normal sweep start, a rerun after a landed sweep commit included: the sweep runs from iteration 1 and, with no fix pass, makes no second commit.
+   Otherwise (a batch) the tree is untrusted: reset it per the Recovery of "## Interrupted dispatches" (`start-batch <name>`, redo the batch from mode=implement).
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
    FRESH-CONTEXT RESET: this context made no implement dispatch for the current batch and no sweep fix dispatch (judge by this context's own memory, whatever `executor_id` the state file holds) and `git status --short` is non-empty at turn start?
-   Then the tree belongs to a batch this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
-   Read the state first: when its `batch` is the first unchecked batch in HEAD's todo.md (`git show HEAD:todo.md`, because the dirty tree already has the batch checked off) and `goal-state.py compare` reports `same`, the tree is the one a validator reviewed.
+   Then the tree belongs to work this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
+   The sweep case above applies first; for a batch, read the state first: when its `batch` is the first unchecked batch in HEAD's todo.md (`git show HEAD:todo.md`, because the dirty tree already has the batch checked off) and `goal-state.py compare` reports `same`, the tree is the one a validator reviewed.
    Continue from the recorded `iter` with cold dispatches: re-read the saved block for that `iter` and carry on from Per Turn step 6, or dispatch that pass's validator cold when no saved block exists.
-   Otherwise reset as above (`git reset --hard && git clean -fd`, uncheck the batch's steps, `start-batch`, redo from mode=implement).
-   If the reset is denied, run `git stash push -u -m "goal-resume: <batch> <date>"`, say so, and continue; no executor or validator ever touches the stash.
+   Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
    This never fires mid-batch, because this context's own implement dispatch is what it checks for; a clean tree with no dispatch yet is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
    None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, echo `git log origin/<branch>..HEAD`, stop.
@@ -103,7 +105,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    If none or absent, skip validator and dispatch executor mode=finalize next turn.
    Otherwise pass the section name and its Skills, MCPs, and Linters verbatim to bpe:validator with Iteration=iter and Diff source=`git diff HEAD`.
    On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (unless the latest Fix-Report says `Delta: none`), `Probes dir:`, and `Class sites:`; see "Rounds".
-   After a finalize-red fix (step 7b) the pass before was clean, so `Previous findings:` is the synthesized finalize-test-failure block.
+   After a finalize-red fix (step 7b) the batch had reached finalize, so `Previous findings:` is the synthesized finalize-test-failure block.
    Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
    Exit 1 (structure) => Failure (malformed output), stop.
    Exit 3 (length caps only) is not a malformed block, and it does not break the one-dispatch-per-turn rule: the cap resend is the next turn's one dispatch.
@@ -122,7 +124,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    `batch-files`: the pass is void; send mode=fix with a `Restore:` line carrying the paths and the recorded tree id and no findings block, and the executor runs `git restore --source=<recorded tree> --worktree -- <paths>`.
    Then dispatch the validator again once, with the same iter; its block replaces the voided pass's block.
    `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
-   Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json`, then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
+   Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
    Exit 2 (stale: the block's `tree` is not the snapshot's) means the block is dropped, and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
    Record the block's `probes_dir` (`append probes_dir <path>`); later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
@@ -142,8 +144,8 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
       A `Step: sweep` finalize skips this check (see "Final Sweep").
    Any check fails => echo "BPE rule violation: <details>", echo RESUME, STOP.
    All checks pass => remove the batch's probes directories (every path in `probes_dir`) and its saved findings files (`$(git rev-parse --git-dir)/bpe/findings-<batch>-*.json`); they sit outside the working tree, so this needs no git command.
-7b. Finalize Failure with test output before pass 3, that is `iter` 0, 1, or 2 (`iter` 0 is a `Tools: none` batch, where no validator ran; a continuation `Failure: context exhausted` is not this case; it takes the step 4 cold fallback): build a finalize-test-failure block that takes pass number iter+1 (see "Finalize-red recovery"), validate, dispatch mode=fix, `goal-state.py set iter=<n+1>`, resume.
-   A `Tools: none` batch takes one fix round and no confirm: set `iter=3` instead of `<n+1>` (so a second red finalize stops), then finalize with `Last verdict: none` (step 6).
+7b. Finalize Failure with test output before pass 3, that is `iter` 0, 1, or 2 (`iter` 0 is a `Tools: none` batch, where no validator ran; a continuation `Failure: context exhausted` is not this case; it takes the step 4 cold fallback): build a finalize-test-failure block that takes pass number iter+1, or 3 in a `Tools: none` batch (see "Finalize-red recovery"), validate, dispatch mode=fix, `goal-state.py set iter=<n+1>`, resume.
+   A `Tools: none` batch takes one fix round and no confirm: set `iter=3` instead of `<n+1>` (so a second red finalize stops), which is also the pass number the synthesized block takes, then finalize with `Last verdict: none` (step 6).
    A red finalize after pass 3, or a non-test failure => RESUME, STOP.
 8. Echo `git log -1 --format="%h %s"` and `git status --short`.
 9. Checkpoint read: apply "### Checkpoint" to the latest `Context:` reading.
@@ -178,7 +180,7 @@ Resume is the existing path: `/clear`, then `/goal @goal.md`, which starts at th
 The resume reads the state first (Per Turn steps 1b and 2) and continues cold from the recorded `iter` when the tree matches it, else starts the batch over from `mode=implement`.
 A checkpoint at 95 percent after a non-finalize dispatch leaves a dirty tree.
 The fresh context made no implement dispatch, so the FRESH-CONTEXT RESET in Per Turn step 2 fires on that observable state (no dispatch of its own for the batch, non-empty `git status --short`), and nothing half-applied survives unless the state file vouches for the tree.
-A checkpoint during the final sweep after a sweep fix pass leaves the fixes uncommitted; the same reset drops them and the sweep reruns from iteration 1.
+A checkpoint during the final sweep after a sweep fix pass leaves the fixes uncommitted; the sweep case of Per Turn step 2 drops them and the sweep reruns from iteration 1.
 A checkpoint after a verified finalize leaves a clean tree and loses nothing.
 After the last todo item, a checkpoint resumes into the final sweep, because no `- [ ]` remains (Per Turn step 3).
 The 50-completion cap counts completions in the current context; a resume restarts the count.
@@ -213,6 +215,7 @@ A cold Agent dispatch (including a cold fallback) that ends without its report b
 The tree it leaves behind is untrusted; a half-applied edit is worse than no edit, because the next dispatch builds on it without knowing it is partial.
 A SendMessage continuation with no report block is not an interruption; it takes the cold fallback in the same mode first, with no reset.
 A dirty tree with no implement dispatch made in the current context is treated as an interrupted dispatch and reset, unless the state file vouches for the tree (Per Turn step 2), because it is what a CHECKPOINT resume leaves behind (see "### Checkpoint").
+A dirty tree found when HEAD's todo.md has no unchecked item in scope is uncommitted sweep work: unless the validator rule in the next sentence applies, recover it with `start-batch sweep`, uncheck nothing, and rerun the final sweep from iteration 1 (the sweep case of Per Turn step 2).
 A validator dispatch with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter; the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
 
 Recovery, run by the orchestrator at the start of the next turn, before anything else:
@@ -223,9 +226,9 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
    It is safe when the tree started the run clean (`/bpe:goal` pre-flight refuses a dirty tree) and the user committed any manual work before re-running.
    A `/goal @goal.md` re-run skips pre-flight, so the user-facing rule is commit first or discard on purpose; in a fresh context any uncommitted work is taken to belong to the interrupted batch.
    The batch's base commit is HEAD until finalize, so the reset drops the whole batch.
-   Uncheck the batch's steps in `todo.md`.
-2. Reset the per-batch state with `goal-state.py start-batch <name>`: `iter`, the agent ids, `probes_dir`, and `class_sites` go, and `unconfirmed_deltas` stays.
-3. Redo the current batch from `mode=implement`, regardless of how far the state machine had progressed.
+   Uncheck the batch's steps in `todo.md` (a sweep has none to uncheck).
+2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, and `class_sites` go, and `unconfirmed_deltas` stays.
+3. Redo the current batch from `mode=implement`, regardless of how far the state machine had progressed; the final sweep reruns from iteration 1 instead.
    Validator findings from before the interruption are stale; do not carry them forward.
 
 The commit is the only durable unit. Anything short of a verified finalize commit is disposable and gets rebuilt from the plan.
@@ -333,7 +336,7 @@ The bundled flow has no orchestrator and no verdict, so the guard does not apply
 
 ### Finalize-Red and Info Findings
 
-After a finalize-red fix, the validator pass before it was clean, so `Previous findings:` holds the synthesized `finalize-test-failure` block (see "## Finalize-red recovery").
+After a finalize-red fix, the batch had reached finalize, so `Previous findings:` holds the synthesized `finalize-test-failure` block (see "## Finalize-red recovery").
 The validator may rerun the failing test under the probe rules in "## Probes and the Scratch Copy" to confirm the finding is resolved; the executor's finalize run stays the gate.
 
 `info` findings never trigger a fix loop.
@@ -344,6 +347,7 @@ The block holds the `info` findings of every validator pass of the batch, so one
 An `info` finding whose `suggested_fix` is a one-line correction is applied in the batch's fix round when there is one, not parked.
 It rides in the fix dispatch inside the validated findings block, and the executor applies it with the block and warn findings.
 The orchestrator still carries every `info` finding into the `Info findings:` block, applied or not, because the Fix-Report gives only a count; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
+In step mode no sweep runs, so such a bullet stays in the summary as a record.
 When the batch has no fix round (a clean or info-only verdict, or a `Tools: none` batch), nothing is applied and the findings are carried as above.
 The final sweep's `info` findings follow the same rule in a sweep fix round (see "## Final Sweep").
 
@@ -361,7 +365,7 @@ The ban, for both validators:
 The temporary-index commands, with `<probes>` the validator's probes directory:
 
 ```bash
-cp "$(git rev-parse --git-dir)/index" <probes>/index
+cp -p "$(git rev-parse --git-dir)/index" <probes>/index
 GIT_INDEX_FILE=<probes>/index git add -A
 GIT_INDEX_FILE=<probes>/index git write-tree
 GIT_INDEX_FILE=<probes>/index git checkout-index -a --prefix=<probes>/tree/
@@ -393,7 +397,7 @@ The orchestrator synthesizes a findings block holding a single finding:
 The orchestrator builds the block, pipes it through `scripts/validate-findings.py` (on exit 3 the orchestrator shortens `message` itself and runs the script again, since no validator exists to resend to), sends `step-executor mode=fix` with it to the implement agent (SendMessage, cold fallback per playbook step 4), and then continues the normal validator -> finalize path.
 The synthesized block takes the next pass number, `iter`+1, and a `block` is never confined, so it gets a fix round and then a confirm while that confirm is pass 3 or lower (a `Tools: none` batch excepted, below).
 When the finalize followed pass 1, the confirm is pass 3 at most: the validator confirms the fix (Previous findings: the synthesized block), then finalize runs again.
-When the batch is `Tools: none` (`iter` 0), no validator can confirm, so the one fix round is the last: its delta goes on `unconfirmed_deltas` (not in step mode), finalize runs again with `Last verdict: none`, and a second red finalize stops.
+When the batch is `Tools: none` (`iter` 0), no validator can confirm, so the one fix round is the last: the synthesized block takes pass 3, the `iter` set for it (so a second red finalize stops), its delta goes on `unconfirmed_deltas` (not in step mode), and finalize runs again with `Last verdict: none`.
 When the finalize followed pass 2, the fix round is the last: its delta goes on `unconfirmed_deltas` (not in step mode), and finalize runs again with `Last verdict: warn`, because the executor's own test run is the gate for a test failure.
 Halt the loop with RESUME when the red finalize comes after pass 3, or when the finalize `Failure:` is not a test failure (a commit rejection, a push rejection, a missing session summary, or `open block, not committing`); those cases halt immediately.
 A continuation `Failure: context exhausted` is neither case; it takes the playbook step 4 cold fallback.
@@ -436,16 +440,20 @@ Verdict handling:
   The dispatch is cold, because no warm agent spans the whole branch.
   A sweep fix's Fix-Report follows the Self-check return rule of Per Turn step 4, and the return is a cold dispatch too.
   Then dispatch `bpe:final-validator` again with the iteration incremented and the confirm fields (see "Rounds").
-- Clean after one or more fix passes: dispatch one `mode=finalize` with `Step: sweep`.
+- Clean after one or more fix passes: dispatch one cold `mode=finalize` with `Step: sweep`.
   The subject is "Apply final sweep fixes" and `TodoDelta` is `none`.
   Carry any `info` findings into that dispatch as an `Info findings:` block.
   The orchestrator verifies that commit with playbook checks 7a to 7c.
   Check 7d is skipped, because the sweep checks off no todo items.
-  The sweep is over once it ends clean with no fix pass, or once its commit passes those checks.
-  The orchestrator then empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
-  A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
 - A `block` at pass 3: Failure with the finding and its evidence, then RESUME.
   A `warn` at pass 3 gets one fix round, then the sweep commit.
+
+The sweep is over once it ends clean with no fix pass, or once its commit passes those checks.
+The orchestrator then removes the sweep's probes directories and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
+A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
+
+A rerun of a sweep whose commit already landed starts clean, ends clean with no fix pass, and so makes no second commit.
+The sweep runs under the batch key `sweep`: the orchestrator runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
 
 The sweep follows "## Rounds" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm, and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).
 
