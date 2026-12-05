@@ -20,8 +20,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [ ] Step 1: Make Room in the Agent Prompts
 - [ ] Step 2: Add goal-state.py with the Tree Tuple
 - [ ] Step 3: Add State, Stale-Block, and Confined-Delta Commands
-- [ ] Step 4: Let Validators Run Code Under the Probe Rules
-- [ ] Step 5: Guard Retired Phrases
+- [ ] Step 4: Write the Probe Rules and Lift the Ban
+- [ ] Step 5: Check the Tree Around Every Validator Dispatch
+- [ ] Step 6: Guard Retired Phrases
 
 ## Section 4: Severity and the Findings Schema
 
@@ -37,9 +38,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: Review, Confirm, Confirm, Stop
 
-- [ ] Step 1: Replace the Iteration Cap with Rounds
-- [ ] Step 2: Rewrite Finalize-Red in Rounds and Guard the Commit
-- [ ] Step 3: Keep Loop State in the State File
+- [ ] Step 1: Write the Rounds into the Protocol
+- [ ] Step 2: Retire the Cap Everywhere Else
+- [ ] Step 3: Rewrite Finalize-Red in Rounds and Guard the Commit
+- [ ] Step 4: Keep Loop State in the State File
 
 ## Section 7: Follow-Ups and the Final Sweep
 

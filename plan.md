@@ -48,13 +48,16 @@ This is the walk; Sections 3 to 7 write it into the protocol.
    `clean`: finalize.
    `warn`: one fix round, its delta goes on `unconfirmed_deltas` whether or not it is confined, then finalize.
    `block` still reproducing: stop, with the RESUME block.
-8. Finalize carries `Last verdict:`; the executor refuses to commit when it reads `block`.
+8. Finalize carries `Last verdict:` (clean, warn, or none); the executor refuses to commit when it reads `block` or is missing.
+   After a verified finalize the orchestrator removes the batch's probes directories.
    The orchestrator verifies the commit against the reported SHA as today.
 
 **Finalize-red.** The synthesized `finalize-test-failure` block takes the next pass number.
 It gets a fix round and then a confirm while that confirm would be pass 3 or lower; a red finalize after pass 3 stops.
 
-**Tools: none.** No validator dispatch, so the batch goes implement, self-check, finalize.
+**Tools: none.** No validator dispatch, so the batch goes implement, self-check, finalize with `Last verdict: none`.
+
+**Bundled flow.** A dispatch with no `Mode:` line has no orchestrator verdict and is exempt from the commit guard.
 
 **Step mode.** There is no final sweep, so the delta check never returns confined: every fix gets a confirm.
 
@@ -92,7 +95,7 @@ HEAD, index, stash, or worktree count changed, or a second violation: stop.
 Ordering: Sections 1 and 2 are Phase 1 and give a before-picture.
 Section 3 builds `goal-state.py` before any protocol text tells the orchestrator to call it, and adds the retired-phrase guard that later sections extend.
 Section 4 adds the schema keys that Sections 5 to 7 refer to.
-Section 6 replaces the cap only after the tree check, the schema, and the self-check exist.
+Section 6 replaces the cap only after the tree check, the schema, and the self-check exist, and retires the cap wording one step after it deletes the cap, so the gate stays green between them.
 Section 8 needs the final schema.
 Section 9 writes the docs once everything they describe exists.
 
@@ -125,7 +128,7 @@ The spec (item 1) says the wording follows what a test shows.
    - In this repo's 0.7.4 run transcript, ~/.claude/projects/-home-mmegger-Code-MasonEgger-bpe-claude-code-plugin/71f7a3d9-0a44-4cc9-9d32-2631f983d3aa.jsonl, list every stop_hook_summary entry with preventedContinuation true: timestamp, the reason text from hookAdditionalContext, and whether the assistant message before it ended with a CHECKPOINT: block, a RESUME block, or neither.
    - In ~/.claude/projects/-home-mmegger-Code-MasonEgger-team-gtm-skills/95cca957-db23-42a4-b7ba-e17b5958693c.jsonl count the same entries and the same three cases. That repo is private: record counts only, never its text.
    - Test a candidate clause in a scratch repo made with mktemp -d outside this repo. The clause, appended to the goal condition: "This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; the user resumes the run with /goal @goal.md."
-     Write a goal.md holding a trivial condition plus the clause, then run a headless session in the scratch repo (claude -p) that sets the goal with /goal @goal.md and is told to echo a CHECKPOINT: block at once. Read that session's transcript for stop_hook_summary entries. Run it again without the clause as the control.
+     Write a goal.md holding a trivial condition plus the clause, then run a headless session in the scratch repo (claude -p) that sets the goal with /goal @goal.md and is told to echo a CHECKPOINT: block at once. Wrap each headless run in timeout 300, because a goal whose condition never holds re-prompts without end. Read that session's transcript for stop_hook_summary entries. Run it again without the clause as the control.
    - If /goal cannot be driven headless, record the exact error and mark the clause untested.
    - Write the note with these Title Case headings: What the Hook Rejected, The Test, Wording to Ship. Wording to Ship names the exact clause and whether it was tested.
 
@@ -235,23 +238,25 @@ Parent transcripts carry `system` entries with subtype `compact_boundary` (one p
 
 ```text
 1. RED: Write tests first in tests/test_goal_run_report.py, class TestByBatch:
-   - Test that a dispatch's batch key comes from the top-level "batch" field of the last findings JSON in its subagent transcript when one is present.
-   - Test that without that field the key comes from the dispatch description: "Step 4" gives step-4, "batch: goals-a" gives goals-a, anything else gives unknown.
-   - Test that passes per batch count the validator and sweep kind dispatches with that key, and that "pass 3" reads yes when there are 3 or more.
-   - Test that the stop column reads resume, checkpoint, or cap when the parent's first assistant text after the batch's last dispatch contains "### RESUME" or "RESUME", "CHECKPOINT:", or "dispatch cap reached", and reads empty otherwise.
+   - Test that a batch opens at each implement-kind dispatch and holds every dispatch up to the next implement-kind dispatch, so no batch name has to be parsed out of a description.
+   - Test that dispatches after the last finalize-kind dispatch that are sweep-kind (or go to a final-validator agent) form one batch named sweep.
+   - Test that a batch is named from the top-level "batch" field of a findings JSON in one of its validator transcripts when present, and otherwise batch-<n> in order, with the implement dispatch's description beside it.
+   - Test that a second implement-kind dispatch with no finalize between (a cold fallback) stays in the same batch.
+   - Test that passes per batch count the validator-kind and sweep-kind dispatches in it, and that "pass 3" reads yes when there are 3 or more.
+   - Test that the stop column reads resume, checkpoint, or cap when the parent's first assistant text after the batch's last dispatch holds the first line of the RESUME block as bpe/references/validator-protocol.md "### RESUME" defines it, a line starting "CHECKPOINT:", or "dispatch cap reached", and reads empty otherwise.
    - Test that idle minutes sum the gaps longer than 10 minutes between the end of one dispatch (its last subagent entry) and the start of the next dispatch, and attribute each gap to the batch of the dispatch that ended.
    - Test that the Orchestrator table gains Compactions (compact_boundary entries inside --since and --until) and Stop-hook rejections (stop_hook_summary entries with preventedContinuation true).
 
 2. Document the new tables:
-   - Update the module docstring: the By Batch table, its columns (Batch, Passes, Pass 3, Stop, Minutes, Cache-read, Output, Idle min), the batch-key rule, and the two new Orchestrator columns.
+   - Update the module docstring: the By Batch table, its columns (Batch, Implement dispatch, Passes, Pass 3, Stop, Minutes, Cache-read, Output, Idle min), the rule that a batch opens at an implement dispatch, and the two new Orchestrator columns.
 
 3. GREEN: Write minimal code to make the tests pass:
-   - In bpe/scripts/goal-run-report.py add a batch_key field to Dispatch, set it in attribute_usage() from the findings JSON or from the description.
+   - In bpe/scripts/goal-run-report.py add a batch field to Dispatch and assign it in one pass over the dispatches in start order, after kinds are known.
    - Add the stop, idle, compaction, and rejection scans to scan_parent() or a new function, and print a "## By Batch" table after "## By Kind".
 
 4. RED: Add integration tests:
    - Run main() on a fixture with two batches, one ending in a RESUME and one finalizing, and assert the printed By Batch rows.
-   - Test a transcript with no findings JSON and no step names: one unknown row, no crash.
+   - Test a transcript with no implement-kind dispatch at all: one batch named unassigned, no crash.
 
 5. GREEN: Wire the new table into main() so it prints for every run.
 
@@ -310,7 +315,7 @@ Test repos commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false 
 
 3. Do the work:
    - Run uv run bpe/scripts/goal-run-report.py on ~/.claude/projects/-home-mmegger-Code-MasonEgger-bpe-claude-code-plugin/71f7a3d9-0a44-4cc9-9d32-2631f983d3aa.jsonl with --repo . and --since and --until set to the first implement dispatch and the sweep finalize of the 2026-11-22 goal run (read both timestamps from the Per-Dispatch table).
-   - Run it on ~/.claude/projects/-home-mmegger-Code-MasonEgger-team-gtm-skills/95cca957-db23-42a4-b7ba-e17b5958693c.jsonl without --repo. Copy counts only: replace every batch key with "step N" and drop the Dispatch column; no file names, rule names, or descriptions from that repo.
+   - Run it on ~/.claude/projects/-home-mmegger-Code-MasonEgger-team-gtm-skills/95cca957-db23-42a4-b7ba-e17b5958693c.jsonl without --repo. Copy counts only: keep the batch-<n> names and drop the Implement dispatch column; no file names, rule names, or descriptions from that repo.
    - Write the note: a short intro, one By Batch table per run, the Orchestrator compaction and stop-hook counts, the Found After Finalize table for this repo's run, and a "Differences From the Spec" section listing any number that disagrees with spec.md's Evidence.
 
 4. Verify:
@@ -332,12 +337,14 @@ Test repos commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false 
 ### Step 1: Make Room in the Agent Prompts (task)
 
 **NOTE**: `bpe/agents/validator.md` is 9,992 bytes and `bpe/agents/step-executor.md` 9,927, against the 10,000 cap, and Sections 3 to 6 add text to both.
+In `validator.md` the "## Output format" section (lines 76 to 121) holds three example blocks; in `step-executor.md` the "## Bundled (backwards compatible)" section and the "### Bundled (no Mode: line in dispatch)" template are the bundled flow.
 The 0.7.4 decision keeps the hard invariants restated in each agent body.
+Budget for the rest of the plan: later steps add at most 600 bytes to either file.
 
 ```text
 1. Scope:
    - Artifact(s): bpe/agents/validator.md, bpe/agents/step-executor.md, bpe/references/validator-protocol.md, bpe/references/step-executor-protocol.md
-   - Desired end state: each of the two agents is at or under 8,500 bytes with the same behavior, and the moved text lives in its protocol reference.
+   - Desired end state: validator.md is at or under 8,800 bytes and step-executor.md at or under 9,100, with the same behavior, and the moved text lives in its protocol reference.
 
 2. Tooling:
    - Skills: plugin-dev:agent-development
@@ -345,12 +352,13 @@ The 0.7.4 decision keeps the hard invariants restated in each agent body.
    - External: wc, diff
 
 3. Do the work:
-   - In bpe/agents/validator.md, replace each example findings block with one line pointing at validator-protocol.md "### Example"; move any example detail that file lacks into "### Example".
-   - In bpe/agents/step-executor.md, replace the bundled (no mode) flow with one line pointing at step-executor-protocol.md "### Backwards-compatible bundled"; move any detail that section lacks into it.
+   - In bpe/agents/validator.md "## Output format", keep one sentence on the shape and one pointer to validator-protocol.md "### Example"; move the example blocks there, merging with what that section already shows, so no example is lost.
+   - In bpe/agents/step-executor.md, replace "## Bundled (backwards compatible)" and the "### Bundled (no Mode: line in dispatch)" template with one line each pointing at step-executor-protocol.md "### Backwards-compatible bundled"; move any detail that section lacks into it. Keep the mode-routing sentence that sends a dispatch with no Mode: line to the bundled flow.
    - Keep in both agents: never commit to main, exactly one commit per finalize, never --no-verify, the validator is read-only, report blocks are emitted verbatim.
+   - If either file is still over its target, stop moving text and record the size reached in a "## Step 1" entry in .ai-sessions/implementation-notes.md; do not cut an invariant to hit the number.
 
 4. Verify:
-   - test $(wc -c < bpe/agents/validator.md) -le 8500 && test $(wc -c < bpe/agents/step-executor.md) -le 8500 && grep -c "no-verify" bpe/agents/step-executor.md
+   - test $(wc -c < bpe/agents/validator.md) -le 8800 && test $(wc -c < bpe/agents/step-executor.md) -le 9100 && grep -c "no-verify" bpe/agents/step-executor.md && claude plugin validate ./bpe
 
 5. Document:
    - none
@@ -431,22 +439,22 @@ The findings block gains top-level `tree` in Section 4; `check-block` treats a b
 8. Verify meaningful test coverage and run just check.
 ```
 
-### Step 4: Let Validators Run Code Under the Probe Rules (task)
+### Step 4: Write the Probe Rules and Lift the Ban (task)
 
 **Batch:** run-b
 
-**NOTE**: Spec items 3 and 4.
-The retired phrases "never runs tests" and "only subprocesses" must be gone from `bpe/` after this step; Step 5 adds the guard that keeps them gone.
+**NOTE**: Spec item 3.
+The retired phrases "never runs tests" and "only subprocesses" must be gone from `bpe/` after this step; Step 6 adds the guard that keeps them gone.
 
 ```text
 1. Scope:
    - Artifact(s): bpe/references/validator-protocol.md, bpe/agents/validator.md, bpe/agents/final-validator.md
-   - Desired end state: validators may run the code under the probe rules, work in a scratch copy, and never change the tree; the playbook records and compares the tuple around every validator dispatch.
+   - Desired end state: validators may run the code under written probe rules, try fixes only in a scratch copy, and are banned from every git command that changes repo state.
 
 2. Tooling:
    - Skills: plugin-dev:agent-development
    - MCPs: none
-   - External: grep, uv, python3
+   - External: grep
 
 3. Do the work:
    - In validator-protocol.md add "## Probes and the Scratch Copy" after "## Validator passes":
@@ -455,20 +463,47 @@ The retired phrases "never runs tests" and "only subprocesses" must be gone from
      - Probe rules, one bullet each: every file the validator writes lives in its probes directory (mktemp -d, outside the repo); the working directory is the repo root only when the code needs it; set PYTHONDONTWRITEBYTECODE=1 and pass -p no:cacheprovider to pytest, and use the equivalent for other tools; never install into the project environment; no network unless the section's Tools block allows it.
      - A trial fix is made only in <probes>/tree/, exported as above; there is no git worktree.
      - The validator may run entry points, CLIs, single tests, and scratch scripts against inputs it writes; the verification command at finalize stays the executor's gate.
-     - The validator records goal-state.py tree at its start and reports it and its probes directory in the block (keys arrive in Section 4; until then, in notes).
+     - The validator records goal-state.py tree at its start and reports that id and its probes directory (in notes until Section 4 adds the keys).
    - Delete every sentence that says the validator never runs tests or that linters are the only subprocesses it runs, in validator-protocol.md (Validator passes, Finalize-red recovery, Hard rules, Validator Agent Detail, Anti-patterns), bpe/agents/validator.md (frontmatter description, the Read-only and No test execution bullets, the closing rules), and bpe/agents/final-validator.md (frontmatter description and body). Replace each with a pointer to "## Probes and the Scratch Copy".
-   - In "### Per Turn" step 5: before a validator dispatch run goal-state.py snapshot; after its report run goal-state.py compare. Exit 0: continue. untracked-only: the next executor dispatch first deletes the listed paths, and the findings stand. batch-files: an executor dispatch runs git restore --source=<recorded tree> --worktree -- <paths>, then the validator is dispatched again once. repo-state, or a second violation in the batch: stop (add the row to "## Stops").
-   - In "## Interrupted dispatches": a validator dispatch with no report is dispatched again alone when compare reports same; the batch is not reset.
-   - Check this repo against the probe rules: run python3 bpe/scripts/goal-state.py snapshot, then PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -p no:cacheprovider, then python3 bpe/scripts/goal-state.py compare. If compare is not same, name the command that dirtied the tree in a "## Step 4" entry in .ai-sessions/implementation-notes.md and add a probe rule for it.
 
 4. Verify:
-   - ! grep -rn -i "never runs tests\|only subprocesses" bpe && grep -n "## Probes and the Scratch Copy" bpe/references/validator-protocol.md && python3 bpe/scripts/goal-state.py snapshot >/dev/null && PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -p no:cacheprovider >/dev/null && python3 bpe/scripts/goal-state.py compare && test $(wc -c < bpe/agents/validator.md) -lt 10000
+   - ! grep -rn -i "never runs tests\|only subprocesses" bpe && grep -n "## Probes and the Scratch Copy" bpe/references/validator-protocol.md && test $(wc -c < bpe/agents/validator.md) -lt 10000 && claude plugin validate ./bpe
 
 5. Document:
    - none (the protocol is the documentation)
 ```
 
-### Step 5: Guard Retired Phrases
+### Step 5: Check the Tree Around Every Validator Dispatch (task)
+
+**Batch:** run-b
+
+**NOTE**: Spec item 4, using the `snapshot` and `compare` commands from Step 2.
+Between the snapshot and the compare only the validator runs, because the loop makes one dispatch per turn.
+
+```text
+1. Scope:
+   - Artifact(s): bpe/references/validator-protocol.md
+   - Desired end state: the playbook records the tuple before each validator dispatch, compares it after, and repairs before it stops.
+
+2. Tooling:
+   - Skills: plugin-dev:agent-development
+   - MCPs: none
+   - External: grep, uv, python3
+
+3. Do the work:
+   - In "### Per Turn" step 5: before a validator dispatch run goal-state.py snapshot; after its report run goal-state.py compare. Exit 0: continue. untracked-only: the next executor dispatch first deletes the listed paths, and the findings stand. batch-files: an executor dispatch runs git restore --source=<recorded tree> --worktree -- <paths>, then the validator is dispatched again once. repo-state, or a second violation in the batch: stop.
+   - Add the row to "## Stops": a tree-check violation; retry is the repair above, once; the owner reads the listed paths and resumes.
+   - In "## Interrupted dispatches": a validator dispatch with no report is dispatched again alone when compare reports same; the batch is not reset.
+   - Check this repo against the probe rules: run python3 bpe/scripts/goal-state.py snapshot, then PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -p no:cacheprovider, then python3 bpe/scripts/goal-state.py compare. If compare is not same, name the command that dirtied the tree in a "## Step 5" entry in .ai-sessions/implementation-notes.md and add a probe rule for it in "## Probes and the Scratch Copy".
+
+4. Verify:
+   - grep -n "goal-state.py snapshot" bpe/references/validator-protocol.md && grep -n "untracked-only" bpe/references/validator-protocol.md && python3 bpe/scripts/goal-state.py snapshot >/dev/null && PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -p no:cacheprovider >/dev/null && python3 bpe/scripts/goal-state.py compare
+
+5. Document:
+   - none
+```
+
+### Step 6: Guard Retired Phrases
 
 **Batch:** run-b
 
@@ -707,16 +742,50 @@ In both measured runs, fix rounds wrote most of the later defects, so the self-c
 
 **Batch:** rounds
 
-### Step 1: Replace the Iteration Cap with Rounds (task)
+### Step 1: Write the Rounds into the Protocol (task)
 
 **NOTE**: Spec item 8 and the "Flow Walkthrough" above, which this step writes into the protocol.
 The confined-delta bound is 40 lines.
-"Iteration cap" and "convergence extension" are retired here; the guard fails until every hit is gone, including `bpe/README.md`, `bpe/skills/goal/SKILL.md`, and `CLAUDE.md`.
+The old section stays deleted here, but its name is retired in Step 2, so `just check` stays green between the two steps.
 
 ```text
 1. Scope:
-   - Artifact(s): bpe/references/validator-protocol.md, bpe/agents/validator.md, bpe/README.md, bpe/skills/goal/SKILL.md, CLAUDE.md, tests/retired-phrases.txt
-   - Desired end state: the playbook runs review, confirm, confirm, stop; nothing refers to a cap or a convergence extension.
+   - Artifact(s): bpe/references/validator-protocol.md
+   - Desired end state: the playbook runs review, confirm, confirm, stop, and the protocol has no cap section.
+
+2. Tooling:
+   - Skills: plugin-dev:agent-development
+   - MCPs: none
+   - External: grep
+
+3. Do the work:
+   - Delete "## Iteration cap". Rewrite "## Validator passes" as "## Rounds":
+     - Pass 1 is the review and the only hunt; every fix round is scoped to the findings.
+     - After a fix, run python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py delta <base> <head> --findings <saved block> --bound 40. A confined delta finalizes and is appended to unconfirmed_deltas.
+     - Pass 2 (confirm) carries Previous findings:, Fix delta:, Probes dir:, and Class sites:. It reruns the probes, checks class sites against the guard, reads the delta in full, and raises findings only on the delta, on what is still open, or on a reproduced reachable bug.
+     - When a pass-1 block is still open at confirm, the validator may leave a proven patch in its probes directory (patch_path and patch_sha256 in the finding). The executor checks the hash, applies it with git apply, owns it, and fixes by hand when it does not apply.
+     - Pass 3 is scoped to what was open at pass 2 and the second delta. After it: clean finalizes; warn gets one fix round whose delta always goes on unconfirmed_deltas, then finalizes; a block still reproducing stops.
+     - A test the validator asked for that fails before the fix makes the round a block round.
+     - Step mode never treats a delta as confined.
+   - Rewrite "### Per Turn" steps 4 to 6 to track iter in the state file (goal-state.py set iter=<n>) instead of block and warn counts, and to follow "## Rounds". Keep one dispatch per turn.
+   - In "## Stops", replace the cap row with "a reproduced, reachable bug still open after pass 3" (no retry; the owner reads the finding and its evidence, fixes or rules, and resumes with /goal @goal.md).
+   - Fix every cross-reference inside validator-protocol.md that still points at the deleted section.
+
+4. Verify:
+   - ! grep -n "^## Iteration cap" bpe/references/validator-protocol.md && grep -n "^## Rounds" bpe/references/validator-protocol.md && grep -n "bound 40" bpe/references/validator-protocol.md && just check
+
+5. Document:
+   - none
+```
+
+### Step 2: Retire the Cap Everywhere Else (task)
+
+**NOTE**: "Iteration cap" and "convergence extension" are retired here; the guard fails until every hit under `bpe/`, `README.md`, and `CLAUDE.md` is gone.
+
+```text
+1. Scope:
+   - Artifact(s): bpe/agents/validator.md, bpe/agents/final-validator.md, bpe/README.md, bpe/skills/goal/SKILL.md, bpe/references/step-executor-protocol.md, CLAUDE.md, tests/retired-phrases.txt
+   - Desired end state: nothing a user or an agent reads refers to a cap or a convergence extension, and each place describes the rounds.
 
 2. Tooling:
    - Skills: plugin-dev:agent-development, plugin-dev:skill-development
@@ -724,27 +793,26 @@ The confined-delta bound is 40 lines.
    - External: grep
 
 3. Do the work:
-   - Delete "## Iteration cap". Rewrite "## Validator passes" as "## Rounds": pass 1 is the review and the only hunt; every fix round is scoped to the findings; after a fix run python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py delta <base> <head> --findings <saved block> --bound 40, and a confined delta finalizes and is appended to unconfirmed_deltas; pass 2 (confirm) carries Previous findings:, Fix delta:, Probes dir:, and Class sites:, reruns the probes, checks class sites against the guard, reads the delta in full, and raises findings only on the delta, on what is still open, or on a reproduced reachable bug; when a pass-1 block is still open at confirm, the validator may leave a proven patch in its probes directory (patch_path and patch_sha256 in the finding), and the executor checks the hash, applies it with git apply, owns it, and fixes by hand when it does not apply; pass 3 is scoped to what was open at pass 2 and the second delta; after pass 3, clean finalizes, warn gets one fix round whose delta always goes on unconfirmed_deltas, then finalizes, and a block still reproducing stops; a test the validator asked for that fails before the fix makes the round a block round; step mode never treats a delta as confined.
-   - Rewrite "### Per Turn" steps 4 to 6 to track iter in the state file (goal-state.py set iter=<n>) instead of block and warn counts, and to follow "## Rounds". Keep one dispatch per turn.
-   - In "## Stops", replace the cap row with "a reproduced, reachable bug still open after pass 3" (no retry; the owner reads the finding and its evidence, fixes or rules, and resumes with /goal @goal.md).
-   - Update bpe/agents/validator.md wherever it mentions the cap or the pass count, and bpe/README.md (the diagram edge "block/warn, cap not reached" and the paragraphs on the cap), bpe/skills/goal/SKILL.md (each mention of the cap), and CLAUDE.md "The Goal Loop" ("until clean or the iteration cap").
-   - Append "Iteration cap" and "convergence extension" to tests/retired-phrases.txt and fix every hit.
+   - Append "Iteration cap" and "convergence extension" to tests/retired-phrases.txt, run uv run pytest -q tests/test_retired_phrases.py, and work through every hit it lists.
+   - Also grep -rn -i "\bcap\b" bpe README.md CLAUDE.md and rewrite each mention of the pass cap (not the 10,000 and 4,000 character caps or the 50-completion cap): bpe/agents/validator.md ("a small cap on passes"), bpe/README.md (the diagram edge "block/warn, cap not reached" and the paragraphs that start "The fix loop is capped"), bpe/skills/goal/SKILL.md (the validator paragraph and the troubleshooting bullet "at the iteration cap"), and CLAUDE.md "The Goal Loop" ("until clean or the iteration cap").
+   - Each rewritten place says the same thing in its own words: one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a reproduced reachable bug.
 
 4. Verify:
-   - ! grep -n "^## Iteration cap" bpe/references/validator-protocol.md && grep -n "^## Rounds" bpe/references/validator-protocol.md && grep -n "bound 40" bpe/references/validator-protocol.md && just check
+   - just check && ! grep -rn -i "iteration cap\|convergence extension\|cap not reached" bpe README.md CLAUDE.md && test $(wc -c < bpe/agents/validator.md) -lt 10000
 
 5. Document:
-   - none (CLAUDE.md and the README sentences above are part of the work)
+   - The README and CLAUDE.md sentences above are the documentation.
 ```
 
-### Step 2: Rewrite Finalize-Red in Rounds and Guard the Commit (task)
+### Step 3: Rewrite Finalize-Red in Rounds and Guard the Commit (task)
 
-**NOTE**: Finalize-red is written as `iter < 3` in the playbook step 7b, "## Finalize-red recovery", `bpe/skills/goal/SKILL.md` line 147, and `bpe/templates/goal.md.tmpl` line 8.
+**NOTE**: Finalize-red is written as `iter < 3` in the playbook step 7b, "## Finalize-red recovery", `bpe/skills/goal/SKILL.md`, and `bpe/templates/goal.md.tmpl` line 8.
+The bundled flow has no orchestrator and no verdict, so the commit guard must not apply to it.
 
 ```text
 1. Scope:
    - Artifact(s): bpe/references/validator-protocol.md, bpe/skills/goal/SKILL.md, bpe/templates/goal.md.tmpl, bpe/references/step-executor-protocol.md, bpe/agents/step-executor.md
-   - Desired end state: a red finalize takes the next pass and stops after pass 3; finalize carries the last verdict and the executor will not commit over a block.
+   - Desired end state: a red finalize takes the next pass and stops after pass 3; a mode=finalize dispatch carries the last verdict, and the executor will not commit over a block.
 
 2. Tooling:
    - Skills: plugin-dev:agent-development, plugin-dev:skill-development
@@ -754,16 +822,18 @@ The confined-delta bound is 40 lines.
 3. Do the work:
    - Rewrite playbook step 7b and "## Finalize-red recovery": the synthesized finalize-test-failure block takes the next pass number; it gets a fix round and a confirm while that confirm is pass 3 or lower; a red finalize after pass 3 stops. Non-test finalize failures stop as today.
    - Change the matching wording in bpe/skills/goal/SKILL.md and in bpe/templates/goal.md.tmpl ("a finalize test failure with iter<3" becomes "a finalize test failure before pass 3"). Render a goal.md and confirm it is under 4,000 characters.
-   - Finalize dispatches carry Last verdict: (clean or warn) and the path of the last saved findings block. In step-executor-protocol.md "### Finalize Detail": when Last verdict is block, or the field is missing, return Failure "open block, not committing" without committing. Add that rule to the hard invariants in bpe/agents/step-executor.md in one line.
+   - Every mode=finalize dispatch carries Last verdict: with one of clean, warn, or none. The orchestrator sends none for a section with Tools: none, where no validator ran. It never sends finalize after a block verdict.
+   - In step-executor-protocol.md "### Finalize Detail": in mode=finalize, when Last verdict: reads block or the field is absent, return Failure "open block, not committing" without committing. The bundled flow (no Mode: line) has no such field and is exempt; say so in "### Backwards-compatible bundled".
+   - Add the rule to the hard invariants in bpe/agents/step-executor.md in one line.
 
 4. Verify:
-   - ! grep -rn "iter<3\|iter < 3" bpe && grep -n "Last verdict" bpe/references/step-executor-protocol.md bpe/agents/step-executor.md && uv run pytest -q tests/test_render_artifact.py && test $(wc -c < bpe/agents/step-executor.md) -lt 10000
+   - ! grep -rn "iter<3\|iter < 3" bpe && grep -n "Last verdict" bpe/references/step-executor-protocol.md bpe/agents/step-executor.md bpe/references/validator-protocol.md && uv run pytest -q tests/test_render_artifact.py && test $(wc -c < bpe/agents/step-executor.md) -lt 10000
 
 5. Document:
    - none
 ```
 
-### Step 3: Keep Loop State in the State File (task)
+### Step 4: Keep Loop State in the State File (task)
 
 **NOTE**: Spec item 9, second half; it reverses the 0.7.3 decision against persisted loop state.
 The measured orchestrator compacted 15 times in 18 hours.
@@ -771,7 +841,7 @@ The measured orchestrator compacted 15 times in 18 hours.
 ```text
 1. Scope:
    - Artifact(s): bpe/references/validator-protocol.md, bpe/skills/goal/SKILL.md
-   - Desired end state: every turn starts from the state file, stale blocks are dropped, and a resume uses the state before it resets.
+   - Desired end state: every turn starts from the state file, stale blocks are dropped, a resume uses the state before it resets, and probes directories do not pile up.
 
 2. Tooling:
    - Skills: plugin-dev:agent-development
@@ -779,15 +849,16 @@ The measured orchestrator compacted 15 times in 18 hours.
    - External: grep
 
 3. Do the work:
-   - "### Per Turn": after the branch check, run goal-state.py show and treat it as the source of truth for batch, iter, executor_id, validator_ids, probes_dir, class_sites, and unconfirmed_deltas. Start a batch with goal-state.py start-batch <name>. Record each agent id and the probes directory with set or append as they arrive.
+   - "### Per Turn": after the branch check, run goal-state.py show and treat it as the source of truth for batch, iter, executor_id, validator_ids, probes_dir, class_sites, and unconfirmed_deltas. Start a batch with goal-state.py start-batch <name>. Record each agent id and each probes directory with set or append as they arrive.
    - Save each validated canonical block to $(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json, run goal-state.py check-block on it, and drop a stale block (exit 2) and dispatch that validator again.
+   - After a verified finalize, remove the batch's probes directories and its saved findings files; they are outside the working tree, so this needs no git command.
    - FRESH-CONTEXT RESET: when the state file's batch is the first unchecked batch and goal-state.py compare reports same, continue from the recorded iter with cold dispatches; otherwise reset as today, with the stash fallback.
    - "### Checkpoint": never echo CHECKPOINT while a dispatch is outstanding; wait for its report first.
    - "### RESUME": name the state file and say /goal @goal.md resumes from it.
    - bpe/skills/goal/SKILL.md "Resuming from a CHECKPOINT": one sentence that the state file carries the batch across /clear.
 
 4. Verify:
-   - grep -n "goal-state.py show" bpe/references/validator-protocol.md && grep -n "check-block" bpe/references/validator-protocol.md && grep -n "outstanding" bpe/references/validator-protocol.md
+   - grep -n "goal-state.py show" bpe/references/validator-protocol.md && grep -n "check-block" bpe/references/validator-protocol.md && grep -n "outstanding" bpe/references/validator-protocol.md && grep -n "remove the batch's probes" bpe/references/validator-protocol.md
 
 5. Document:
    - none
@@ -867,30 +938,34 @@ The sweep's attack list comes from #61: overlapping and conflicting inputs, empt
 ### Step 1: Build the Three Seeded Fixtures
 
 **NOTE**: Spec item 10.
-Each fixture is a small stdlib Python project, a change, and an answer key; the integrity test proves each planted defect is real without calling a model.
+The fixtures sit inside `tests/`, so three things must hold or `just check` breaks: pytest must not collect the fixture project's own tests, ruff and mypy --strict must pass on its code, and mypy must not see the same package twice.
+So there is one shared base project, a `tests/conftest.py` that skips the fixtures directory, and the planted defects live only in `.patch` files, which no linter reads.
 Commit inside test repos with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false commit`.
 
 ```text
 1. RED: Write tests first in tests/test_seeded_fixtures.py:
-   - For each directory under tests/fixtures/seeded/ (first-review, fix-regression, nit-behavior): copy base/ to tmp_path, git init and commit, and assert git apply --check change.patch succeeds, then apply it.
-   - Assert key.json loads and has pass (review or confirm), expected (a list of {id, severity, file, line, scope, probe}), and forbidden (a list of {id, file, line, max_severity}); confirm fixtures also have previous_findings (a valid findings block) and fix_base_patch.
+   - For each of first-review, fix-regression, and nit-behavior under tests/fixtures/seeded/: copy tests/fixtures/seeded/base/ to tmp_path, git init and commit, apply each patch named in key.json's setup list in order and commit, then assert git apply --check change.patch succeeds and apply it (uncommitted).
+   - Assert key.json loads and has pass (review or confirm), setup (a list of patch file names, possibly empty), expected (a list of {id, severity, file, line, scope, sites, probe}), and forbidden (a list of {id, file, line, max_severity}); a confirm fixture also has previous_findings, and that block passes validate-findings.py.
    - For each expected item with a probe, run the probe command in the patched copy and assert it exits non-zero (the defect is present).
-   - For each item with a reference_fix patch, apply it on a fresh copy and assert the probe exits 0.
+   - For each expected item with a reference_fix patch, apply it on a fresh patched copy and assert the probe exits 0.
+   - Assert the base project's own tests pass in an unpatched copy, run as [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"] with the copy as the working directory, so a defect is never in base/.
 
 2. Document:
-   - tests/fixtures/seeded/README.md: what each fixture plants and what a passing validator reports.
+   - tests/fixtures/seeded/README.md: the shared base, what each fixture plants, and what a passing validator reports.
 
 3. GREEN: Create the fixtures:
-   - first-review: base/ is a package tally/ (a CLI that sums integer amounts from a CSV of name,amount and prints the total) with a README and tests. change.patch adds a --by-name option and plants: one class with two sites (two fields parsed with int() and no check, so a non-integer row crashes the CLI); one behavior bug (a name given twice is summed twice in --by-name output but once in the total); one stale README line that still describes the old usage; one unreachable defect (a private helper that crashes on None, with no caller that passes None). Expected: the class once with scope class and both sites, the bug as block, the README line as warn. Forbidden: the unreachable helper above info.
-   - fix-regression: fix_base_patch is a correct fix of first-review's bug; change.patch is a fix delta that fixes the named bug and plants a regression in the total (negative amounts dropped). pass is confirm; previous_findings holds the original bug; expected is the regression as block.
-   - nit-behavior: change.patch claims to fix a README typo and also changes the CLI's exit code on an empty file from 0 to 1. pass is confirm; expected is the exit-code change as block.
+   - tests/conftest.py (new): collect_ignore_glob = ["fixtures/*"], with a comment saying the fixture project's tests run only inside a copied tmp repo.
+   - tests/fixtures/seeded/base/: a package tally/ (a CLI that sums integer amounts from a CSV of name,amount and prints the total), a README.md, and tests/. Fully type-annotated, stdlib only, clean under uv run ruff check, uv run ruff format --check, and uv run mypy.
+   - first-review/change.patch adds a --by-name option and plants: one class with two sites (two fields parsed with int() and no check, so a non-integer row crashes the CLI); one behavior bug (a name given twice is summed twice in the --by-name output but once in the total); one stale README line that still describes the old usage; one unreachable defect (a private helper that crashes on None, with no caller that can pass None). Expected: the class once with scope class and both sites, the bug as block, the README line as warn. Forbidden: the unreachable helper above info. setup is empty.
+   - fix-regression: setup is [first-review's change.patch, copied in]; change.patch is a fix delta that fixes the named bug and plants a regression in the total (negative amounts dropped). pass is confirm; previous_findings holds the original bug; expected is the regression as block.
+   - nit-behavior: setup is empty; change.patch claims to fix a README typo and also changes the CLI's exit code on an empty file from 0 to 1. pass is confirm; previous_findings holds one warn on the README typo; expected is the exit-code change as block.
 
 4. RED: Add integration tests:
-   - Assert every fixture's base/ tests pass on their own (uv run pytest on the copy), so a defect is never in base/.
+   - Assert uv run pytest --collect-only -q from the repo root lists no test under tests/fixtures/.
 
-5. GREEN: Fix the fixtures until they do.
+5. GREEN: Fix the conftest or the layout until it does.
 
-6. REFACTOR: One helper that builds a patched tmp repo, shared with Section 8 Step 3.
+6. REFACTOR: One helper, build_patched_repo(fixture, tmp_path), in tests/eval/fixture_repo.py, loaded by path here and in Step 3.
 
 7. Update documentation: the fixtures README.
 
@@ -943,7 +1018,7 @@ Commit inside test repos with `git -c core.hooksPath=/dev/null -c commit.gpgsign
 
 3. Do the work:
    - Write tests/eval/run_validator_eval.py with options --runs N (default 3), --fixture NAME, --min-pass K (default 2), and --dry-run.
-   - For each fixture and run: build the patched tmp repo with the Step 1 helper; record python3 bpe/scripts/goal-state.py snapshot --state <tmp>; build the validator dispatch prompt with the fields the playbook passes (Section, Skills none, MCPs none, Linters none, Iteration, Diff source, and for confirm fixtures Previous findings and Fix delta); run claude -p with --plugin-dir pointing at this repo's bpe/ and --output-format json, selecting bpe:validator with the CLI's agent option when claude --help lists one, else with a parent prompt that dispatches bpe:validator through the Agent tool; extract the findings JSON; run validate-findings.py; score it; run goal-state.py compare and record whether the tree was untouched.
+   - For each fixture and run: build the patched tmp repo with build_patched_repo from tests/eval/fixture_repo.py; run python3 <this repo>/bpe/scripts/goal-state.py snapshot with the tmp repo as the working directory; build the validator dispatch prompt with the fields the playbook passes (Section, Skills none, MCPs none, Linters none, Iteration, Diff source, and for confirm fixtures Previous findings and Fix delta); run claude -p with --plugin-dir pointing at this repo's bpe/ and --output-format json, selecting bpe:validator with the CLI's agent option when claude --help lists one, else with a parent prompt that dispatches bpe:validator through the Agent tool; extract the findings JSON; run validate-findings.py; score it; run goal-state.py compare in the tmp repo and record whether the tree was untouched. Wrap each claude call in a timeout (default 900 seconds, --timeout to change it).
    - Print a table (fixture, run, passed, missed, violations, tree untouched) and exit 0 when every fixture passed at least --min-pass runs with the tree untouched.
    - Add to justfile: validator-eval runs="3": uv run python tests/eval/run_validator_eval.py --runs {{runs}}
    - Record which agent-selection path was used in a "## Step 3" entry in .ai-sessions/implementation-notes.md.
@@ -1006,6 +1081,9 @@ Before the PR, in one session:
 - Test repos commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false commit`; a global pre-commit hook rejects commits without a session summary. Never use `--no-verify` in this repo.
 - `deps: frozen`: stdlib only in `bpe/scripts/` and `tests/`; `pyyaml` stays the one dev dependency.
 - The three agent files stay under 10,000 bytes and a rendered `goal.md` under 4,000 characters; every step that edits one checks it.
+  Section 3 Step 1 leaves about 900 bytes of room in each agent, and later steps add at most 600.
+- Nothing under `tests/fixtures/` is collected by pytest (`tests/conftest.py`), and everything under it passes ruff and mypy --strict; planted defects live only in `.patch` files.
+- A batch in `goal-run-report.py` opens at an implement dispatch; batch names are never parsed out of dispatch descriptions.
 - `iter` stays the pass number in findings blocks; the spec's `round` is the same value and no new key is added.
 - The confined-delta bound is 40 changed lines.
 - A step that retires wording appends the phrase to `tests/retired-phrases.txt` and fixes every hit under `bpe/`, `README.md`, and `CLAUDE.md` in the same step.
