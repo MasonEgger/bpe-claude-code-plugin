@@ -64,6 +64,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
    Do not invent rules.
    - Report every finding in this pass: review the whole diff before assembling the block, and do not hold a `block` or `warn` back for a later pass.
    - Walk each new procedure, state machine, contract, or protocol from trigger to every exit, and report each place two files state the same rule differently.
+   - When one rule applies at several sites, report one `scope: class` finding with the complete site list: protocol "## Class Findings".
    - Hold the severity bar: a preference with no behavioral consequence is `info` at most, per "## Severity guidance" in the protocol.
    - Detail: protocol "Validator Agent Detail (Moved from the Agent)", "Thorough Passes".
    - Re-check (when `Previous findings:` is present). Confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), review the fix delta as new work, then review the rest of the diff. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail", "Re-Check".

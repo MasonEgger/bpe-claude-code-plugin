@@ -2,6 +2,7 @@
 
 ## Recent
 <!-- 10 most recent lessons, newest first -->
+- `tests/test_goal_state.py` snapshot/compare round-trip tests failed intermittently: 3 of 5 full `just check` runs in Section 5, passing on rerun, with no change to goal-state.py. Rerun the single test before treating a red there as a regression, and find the cause (the snapshot likely races a same-tick file edit) before the next plan step depends on it. (2026-12-05)
 - A subagent's final report is not in its own transcript. In a parent transcript it arrives as a `user` entry whose string content holds an `<agent-message from="<agentId>">` frame with every report line indented two spaces, so a script that wants findings blocks or `Commit:` SHAs must read the parent, not `subagents/agent-<id>.jsonl`. Check the real transcript shape before writing the parser; the fixtures will otherwise encode a guess. (2026-12-04)
 - Headless `claude -p "/goal @goal.md"` does not expand `@goal.md`: the condition becomes the literal text plus the rest of the prompt, so a headless run cannot test a stop-hook clause. Test the clause in an interactive session and read the `goal_status` attachment (met true or false); `stop_hook_summary` entries carry no rejection reason (2026-12-04).
 - A skill's `model:` frontmatter switches the session model for the turn that invokes it: `/bpe:plan` (`model: opus`) ran on Opus 5.5 in a Fable session, and `/bpe:session-summary` and `/bpe:commit-message` (`model: sonnet`) ran on Sonnet. The profile-check hook only prints a note, so a profile that names Fable for `plan` does not put the plan on Fable. When the model changes after a slash command, read that skill's frontmatter before telling the user the session switched. (2026-12-04)
@@ -11,7 +12,6 @@
 - `just check` runs on uv's default interpreter, which was Python 3.15 locally while CI installs 3.14, so 52 test errors on 3.14 first showed on the release PR. Loading a script by path with `importlib` needs `sys.modules[name] = module` before `exec_module`, or `dataclasses` on 3.14 fails to resolve string annotations. Run `just test-all` before opening a release PR. (2026-12-03)
 - The final sweep recorded four one-line doc corrections as info findings in the commit body of `79fc486` and left them, so closing them took a second commit a week later. When a sweep's info finding names a file, a line, and a one-line wording fix, apply it in the sweep's fix pass; keep the commit body for infos that need a decision. (2026-11-29)
 - A `/goal` resume into a dirty tree cannot run the playbook's `git reset --hard && git clean -fd`: auto mode denies it as destructive. `git stash push -u` cleans the tree and keeps the work, so the playbook's fresh-context reset should name the stash as the fallback, or the resume instructions should tell the user to clean the tree first. (2026-11-22)
-- A findings block returned by a validator dispatched before a `/clear` can land in the new context while the new implement is still running; it cited files that did not exist in the tree yet. Before acting on findings, check that the block answers a dispatch made in this context. (2026-11-22)
 <!--
 Category sections live below. Create each one only when at least one
 lesson belongs to it. Use the most specific applicable category.
@@ -72,6 +72,7 @@ Omit categories with zero entries.
 
 ## Plugin Development
 
+- A findings block returned by a validator dispatched before a `/clear` can land in the new context while the new implement is still running; it cited files that did not exist in the tree yet. Before acting on findings, check that the block answers a dispatch made in this context. (2026-11-22)
 - A subagent's final report is not in its own transcript. In a parent transcript it arrives as a `user` entry whose string content holds an `<agent-message from="<agentId>">` frame with every report line indented two spaces, so a script that wants findings blocks or `Commit:` SHAs must read the parent, not `subagents/agent-<id>.jsonl`. Check the real transcript shape before writing the parser; the fixtures will otherwise encode a guess. (2026-12-04)
 
 - Stale wording after a contract change (frontmatter descriptions, section intros, README rows) caused a fix round in every validated batch of the 0.7.4 run. Telling the executor up front to grep for the old wording cut goals-b to one fix round. (2026-11-22)
@@ -141,4 +142,5 @@ Omit categories with zero entries.
 
 ## Testing
 
+- `tests/test_goal_state.py` snapshot/compare round-trip tests failed intermittently: 3 of 5 full `just check` runs in Section 5, passing on rerun, with no change to goal-state.py. Rerun the single test before treating a red there as a regression, and find the cause (the snapshot likely races a same-tick file edit) before the next plan step depends on it. (2026-12-05)
 - Tests that read `plan.md` and `todo.md` at the repo root pass while a plan is in flight and fail the moment it is archived: three tests broke on `/bpe:plan --archive` of 0.7.4. A test that uses the repo's own working artifacts as a sample needs a copy that is always present (the archived pair) and should add the root pair only when it exists. (2026-12-03)

@@ -33,8 +33,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: Class Findings and the Executor's Self-Check
 
-- [ ] Step 1: Make the Reviewer Own a Class
-- [ ] Step 2: Run the Self-Check Before Every Report
+- [x] Step 1: Make the Reviewer Own a Class
+- [x] Step 2: Run the Self-Check Before Every Report
 
 ## Section 6: Review, Confirm, Confirm, Stop
 

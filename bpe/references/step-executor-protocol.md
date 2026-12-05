@@ -37,6 +37,8 @@ Each row is a hard promise between the executor and the orchestrator. Violating 
 | Warm continuation | n/a | yes when sent by SendMessage | yes when sent by SendMessage | n/a |
 | Report format | `Implement-Report` | `Fix-Report` | `Finalize-Report` | bundled |
 
+A Self-check return (see "Per-mode additions") is the one `implement` dispatch that starts dirty, and the one `implement` dispatch sent as a warm continuation.
+
 A continuation that cannot proceed because its context is exhausted returns a `Failure:` block whose `Failure:` line reads `context exhausted`.
 This one Failure triggers the orchestrator's cold fallback (playbook step 4 in `validator-protocol.md`) instead of stopping the loop.
 
@@ -46,14 +48,19 @@ Per-mode additions:
   For each step, executes whichever template shape plan.md declares (Feature or Task); the numbered sub-steps are followed as written.
   After each step, runs that step's Verify (or the project test command) and the spec-fence self-check, then checks off that step in todo.md, before starting the next step.
   A red Verify or a fence violation on any step is `Failure:` naming the step.
-  Dirty tree at start aborts with `Failure:`.
+  Dirty tree at start aborts with `Failure:`, except in a Self-check return (below).
   This signals either the prior batch did not finalize, or the orchestrator broke the SEQUENTIAL DISPATCHES rule.
   The spec-fence self-check comes from `skills/execute-plan/SKILL.md` step 8 (Invariants `deps:` and `paths:` mechanically against `git diff HEAD --name-only` plus the untracked paths from `git status --short`, then prose Invariants, Non-goals, and Deferred against the diff; sections absent from spec.md impose nothing).
   A violation is a `Failure:` naming the fence and the files, never a workaround: there is no user to ask in autonomous mode, and the fix is a spec or plan change.
   The validator repeats the same checks independently on sections that declare Tools (see "Spec fences" in `validator-protocol.md`).
 - Tree-check repairs (`validator-protocol.md` Per Turn step 5): a dispatch with a `Delete:` line removes the listed untracked paths before any other work, and a `mode=fix` dispatch with a `Restore:` line runs `git restore --source=<tree id> --worktree -- <paths>` first.
   Neither changes the findings count.
-  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, runs the tests, and returns a `Fix-Report` with `Findings: 0 received` and `Delta: none`.
+  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, runs the tests, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone, and `Delta: none`.
+- Self-check return (`validator-protocol.md` Per Turn step 4): a dispatch with a `Self-check return:` line, in `implement` or `fix` mode, quotes a report line whose `Self-check:` showed a non-zero exit.
+  It carries no findings block.
+  The executor skips the clean-tree check, the fix steps, and the todo check-off, since the tree already holds the work and the steps are already checked.
+  It clears the failing command, runs the tests and "### Self-Check" again, and returns the same report format.
+  For `fix`, the line also carries the first report's `Delta:`, and the executor reports `Findings: 0 received`, `Applied: 0`, `Sites: none`, `Evidence-reruns: none`, and a `Delta:` that keeps the first report's base id and takes the new head id.
 - `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is not fixed here (the orchestrator hands `info` to `finalize` for the commit body). A malformed findings block is a hard `Failure:`.
   It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Validator passes" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
@@ -86,6 +93,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Step:` | Which todo items this covers. `N: <description>`, or `N-M: <batch name>` for a batch. |
 | `Files:` | Comma-separated paths modified. Cap at 120 chars; truncate with `…`. |
 | `Tests:` | Test command + exit code + short result. Exit code must be `0`. |
+| `Self-check:` | The commands the self-check ran, each with its exit code: `<command> → <exit>; <command> → <exit>`. See "### Self-Check" below. |
 | `Tree:` | `dirty (<insertions>+ <deletions>-)`. Must be dirty; implement never commits. |
 | `TodoDelta:` | One `- [x] Step N: <desc>` line per step checked off, each on its own line. |
 | `Ready:` | Fixed string `for validation`. |
@@ -100,8 +108,11 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Iter:` | Fix-loop iteration received from orchestrator (1 to 4): the number of the validator pass whose findings this fix applies. |
 | `Findings:` | Count received: `B block, W warn, I info`. |
 | `Applied:` | Count of block+warn findings actually fixed. |
+| `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for findings that would not fix without breaking tests. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
+| `Self-check:` | Same form as in the Implement-Report. |
+| `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
 | `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "Fix Detail" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
 | `Tree:` | Fixed value: `dirty`. |
 | `Ready:` | Fixed string `for re-validation`. |
@@ -190,7 +201,7 @@ Any check fails => `BPE rule violation: <details>`, echo RESUME, STOP. The exact
 
 ## Hard rules (shared with validator-protocol.md)
 
-- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean).
+- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return.
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Every commit in the loop includes a new `.ai-sessions/session-*.md`.
 - Exactly one commit per finalize dispatch. No amends, no fixups, no `--no-verify`.
@@ -249,6 +260,9 @@ Group findings: separate `block` and `warn` (must fix) from `info` (record only;
 For each block or warn finding, read the file and the surrounding context, apply the fix, and run the test suite.
 Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
 Cite the finding's `rule` in your user-facing text.
+A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
+The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
+Report the sites you fixed in `Sites:`.
 If red, fix forward within reason.
 If you can't make tests green within a handful of attempts on this finding, record it as deferred and continue with the next finding.
 Tests MUST be green by end of dispatch.
@@ -264,6 +278,30 @@ tmp="$(mktemp)" && cp "$(git rev-parse --git-path index)" "$tmp" && GIT_INDEX_FI
 Run it from the repo root, once before the first edit (the base id) and once after the last edit (the head id).
 The next validator pass turns the two ids into the exact fix delta with `git diff <base> <head>`.
 A failure here never fails the dispatch; it only costs the next validator pass its delta.
+
+### Self-Check
+
+`implement` and `fix` run this before they emit their report.
+The orchestrator reads the result from the `Self-check:` line.
+
+1. Run the verification command, and run every command in the `Linters:` sub-field of the Tools block that covers the work.
+   That block is the step's own when it has one, else the section's.
+   A final sweep fix has no section, so it runs the union of every section's `Linters:` commands.
+   The verification command is each step's Verify in `implement`, one entry per command on the line for a batch of several steps, and the project test command in `fix`.
+   A Restore-only `fix` runs the test command alone.
+   A `Linters:` of `none`, or no Tools block, adds no commands.
+2. For each sentence, name, or flag the diff removed or renamed, grep docs, READMEs, frontmatter descriptions, and help text for the old wording, and fix every hit.
+3. Grep the added lines for narration of how the code got there (fix round, pass 2, the validator's repro, previously, now fixed), and remove it.
+   A comment or doc states what is true now.
+4. In `fix` mode, rerun each fixed finding's `evidence.command` and record its exit code in `Evidence-reruns:`.
+   A rerun that still shows the finding's `observed` result means the finding is not fixed: fix forward, or defer it.
+   A finding with `{consequence}` evidence, or with no evidence, has nothing to rerun.
+
+Report the commands of step 1, each with its exit code, on one line: `Self-check: <command> → <exit>; <command> → <exit>`.
+Shorten a long command to its first words.
+Steps 2 and 3 leave no line of their own; their result is the diff.
+A red verification command is a `Failure:` as before.
+A `Linters:` command that exits non-zero is fixed before the report; when it cannot be fixed, the report shows the non-zero exit as it is, and the orchestrator returns the report once (`validator-protocol.md` Per Turn step 4).
 
 ### Finalize Detail
 

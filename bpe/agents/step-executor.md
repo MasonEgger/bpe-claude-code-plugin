@@ -37,14 +37,14 @@ Contract: dirty tree out, no commit, `Implement-Report` at return. Full contract
 
 Procedure:
 
-1. Clean-tree check. `git status --short`. Abort with `Failure:` if non-empty. Echo the offending output.
+1. Clean-tree check. `git status --short`. Abort with `Failure:` if non-empty. Echo the offending output. A `Self-check return:` line skips this and steps 3 and 7; clear the failing command, then rerun steps 5 and 6: protocol "Per-mode additions", Self-check return.
 2. Branch check. `git rev-parse --abbrev-ref HEAD`. Abort on `main`/`master`. Echo.
 3. Loop over the batch's steps named in the dispatch prompt, in order.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/execute-plan/SKILL.md` and follow its numbered procedure inline for the step's declared template shape (Feature or Task).
    Run the step's Verify and the fence check, and check off the step in todo.md, before starting the next step.
    A fence violation (execute-plan step 8) is `Failure:` naming the fence and the files. Never work around a fence.
 4. Branch re-check (abort on `main`/`master`).
-5. Run the project's tests. Abort with `Failure:` if not exit 0.
+5. Run the project's tests. Abort with `Failure:` if not exit 0. Then run the self-check: protocol "### Self-Check".
 6. Tree snapshot. Run `git diff --shortstat` for the report.
 7. Deviations log. If your work in step 3 deviated from plan.md's prescription for this step, append an entry to `.ai-sessions/implementation-notes.md` under a `## Step N` heading (format: "Implement Detail"). If no deviation, skip. Never stage that file.
 8. Emit the `Implement-Report` block (template below). Do not commit. Do not push.
@@ -55,13 +55,14 @@ Contract: dirty tree in and out (a final sweep fix may start clean), no commit, 
 
 Procedure:
 
-1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Any nonzero exit => `Failure: orchestrator passed malformed findings` and stop.
+1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Any nonzero exit => `Failure: orchestrator passed malformed findings` and stop. A `Self-check return:` line carries no findings: clear the failing command, then skip to step 4 (protocol "Per-mode additions", Self-check return).
    Then run the tree snapshot command (see below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix; `info` is not fixed here (the orchestrator hands it to finalize).
 3. Apply fixes one at a time, per "Fix Detail". For each block or warn finding:
    - Apply the fix, preferring `suggested_fix` when present and correct. Cite the finding's `rule`.
-   - Run the test suite. If red, fix forward; after a handful of failed attempts, record the finding as deferred and continue.
+   - Fix the listed sites of a class finding and no others. Run the test suite. If red, fix forward; after a handful of failed attempts, record the finding as deferred and continue.
 4. Final test run. Tests MUST be green; if not, return `Failure:` with the test output.
+   Then run the self-check (protocol "### Self-Check"), evidence reruns included.
    Then run the tree snapshot command again and keep the second id.
 5. Branch re-check. `git rev-parse --abbrev-ref HEAD`. Abort on `main`/`master`. Echo.
 6. Emit the `Fix-Report` block (template below). Deferred findings go in `Deferred:` with rule and one-line reason. Do not commit. Do not push.
@@ -114,6 +115,7 @@ Batch:      <batch name | single>
 Step:       <N-M: batch name | N: short description from todo.md>
 Files:      <comma-separated paths, ≤120 chars, truncate with …>
 Tests:      <command> → <exit-code> (<short result, e.g. "12 passed">)
+Self-check: <command> → <exit>; <command> → <exit>
 Tree:       dirty (<insertions>+ <deletions>-)
 TodoDelta:  <one line per step checked, e.g. "[x] Step 3: Add user model">
 Ready:      for validation
@@ -129,8 +131,11 @@ Step:       <N>
 Iter:       <iter received from orchestrator>
 Findings:   <count received: B block, W warn, I info>
 Applied:    <count fixed>
+Sites:      <class-finding sites fixed | none>
 Deferred:   <none | rule1: reason; rule2: reason>
 Tests:      <command> → <exit-code> (<short result>)
+Self-check: <command> → <exit>; <command> → <exit>
+Evidence-reruns: <rule: command → exit; ... | none>
 Delta:      <<base-tree-id>..<head-tree-id> | none>
 Tree:       dirty
 Ready:      for re-validation

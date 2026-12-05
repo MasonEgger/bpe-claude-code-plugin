@@ -248,7 +248,7 @@ A `no relevant results` return caches nothing: leave spec.md untouched and tell 
 
 Read spec.md's `## Available tooling` section (Pass 1 of Tool discovery above) before drafting plan.md.
 For each plan section (top-level `##` heading in plan.md), decide which subset of the project's available skills, MCPs, and linters applies to that section's steps.
-Both consumers draw from the same block: the executor, which inherits the session's MCP tools, invokes the Skills and consults the MCPs while doing the work; the `bpe:validator` consults the Skills and MCPs for guidance AND runs the Linters as adversarial review.
+Both consumers draw from the same block: the executor, which inherits the session's MCP tools, invokes the Skills and consults the MCPs while doing the work; the executor also runs the Linters in its self-check before each report, and the `bpe:validator` consults the Skills and MCPs for guidance AND runs the Linters in review.
 Record the decision immediately under the section heading using this exact format:
 
 ```markdown
@@ -261,7 +261,7 @@ Record the decision immediately under the section heading using this exact forma
 ```
 
 Sub-field values are comma-separated.
-Linters entries are shell commands the validator runs verbatim against the working tree.
+Linters entries are shell commands. The executor runs them in its self-check, and the validator runs them verbatim against the working tree in review.
 Use a literal `none` for an empty sub-field (e.g. `- Linters: none`).
 
 Sections that do not need domain validation (e.g. wiring config files, writing fixtures, scaffolding the project layout) use:

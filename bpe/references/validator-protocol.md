@@ -82,6 +82,13 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Fall back to a cold Agent dispatch in the same mode on a SendMessage error, a missing report block, or a continuation `Failure: context exhausted`.
    A cold fallback's returned agent id replaces the recorded one.
    A cold dispatch that returns any `Failure:` follows the normal Failure rules.
+   Self-check return: an Implement-Report or Fix-Report whose `Self-check:` line shows a non-zero exit is not accepted yet.
+   Before any validator, finalize, or sweep dispatch, send the same mode once to the same agent (SendMessage, cold fallback per above) with a `Self-check return:` line that quotes the `Self-check:` line.
+   For a Fix-Report, add the report's `Delta:` to that line.
+   The return is that turn's one dispatch; `iter`, the per-pass counts, and the agent id do not change.
+   A second report with a non-zero `Self-check:` exit is a Failure: echo the line, echo RESUME, STOP.
+   A SendMessage return with no report block takes the cold fallback above; a cold return with no report block is an interruption (step 2).
+   The report that finally passes supplies the `Delta:` for the next `Fix delta:`.
    Track per-batch iter, each validator pass's block+warn count, and the executor's agent id; reset all three when a new batch starts.
    The validator's agent id is held only for a cap resend (step 5), never across passes.
 5. For a validator dispatch: read the current section's `**Tools:**` block in plan.md (or legacy `**Validator consults:**` line).
@@ -214,6 +221,7 @@ Every path that ends a batch or a run, and who acts next.
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
 | The validator returns `Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
+| A second report with a non-zero `Self-check:` exit (Per Turn step 4) | one Self-check return | Read the quoted `Self-check:` line, fix the failing linter or Verify command or the plan's Linters entry, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
 | A failed finalize verification (playbook step 7) | none | Read the `BPE rule violation:` details, repair the commit or the todo state, then resume. |
@@ -342,6 +350,7 @@ Verdict handling:
   With no fixes made, there is no sweep commit.
 - `block` or `warn` under the cap: dispatch `step-executor` with `mode=fix` and the validated findings.
   The dispatch is cold, because no warm agent spans the whole branch.
+  A sweep fix's Fix-Report follows the Self-check return rule of Per Turn step 4, and the return is a cold dispatch too.
   Then dispatch `bpe:final-validator` again with the iteration incremented and the re-check fields (`Previous findings:` and `Fix delta:`; see "Validator passes").
 - Clean after one or more fix passes: dispatch one `mode=finalize` with `Step: sweep`.
   The subject is "Apply final sweep fixes" and `TodoDelta` is `none`.
@@ -378,6 +387,29 @@ The rule is symmetrical: a finding whose evidence shows wrong, reachable behavio
 The project supplies the specifics, and the plugin ships no catalog of defect types.
 
 The verdict at the top of a findings block summarizes the worst severity present: `block` if any finding is block, `warn` if any finding is warn and none are block, `clean` if no findings or only info. `scripts/validate-findings.py` enforces this consistency.
+
+## Class Findings
+
+The reviewer owns the enumeration of a class; the executor does not sweep for it.
+When one rule applies at more than one site, the validator reports one finding, not one per site, with `scope: class` and the complete site list:
+
+- `sites`: every site, as a list of strings, when the validator can list them all.
+- `sites_command`: a command that prints the sites, when a list would be long or the sites move with the fix.
+  A class finding carries `sites` or `sites_command`; the schema script enforces it.
+- `suggested_fix` names a guard: a test that enumerates the sites, or a linter rule.
+  Where nothing mechanical can enumerate them, as with prose and layout, it says "no mechanical guard fits".
+
+The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list (step-executor-protocol.md, "Fix Detail").
+
+The next pass (a re-check, see "Validator passes") confirms a class finding with two checks:
+
+1. Rerun `sites_command`, or re-check each of `sites`, and compare the result with the executor's `Sites:`.
+   A site that is still wrong, or a new one the rerun prints, is reported under the same `rule`.
+2. Read the guard against the sites list.
+   A guard that does not cover the listed sites fails confirm, and so does one that asserts a constant or compares a value with itself.
+   When the finding said "no mechanical guard fits", skip this check.
+
+A class finding that fails confirm counts in the pass's block and warn count like any other finding.
 
 ## Findings schema (canonical)
 
@@ -529,7 +561,7 @@ Three sub-fields, each comma-separated:
 
 - `Skills`: skill identifiers. The executor invokes them while working; the validator consults them when reviewing the diff.
 - `MCPs`: MCP tool or server names. Same dual use as Skills.
-- `Linters`: shell commands. Validator-only; the validator runs them verbatim against the working tree as adversarial review.
+- `Linters`: shell commands. The executor runs them in its self-check before each `implement` and `fix` report, and the validator runs them verbatim against the working tree in review.
 
 A `**Tools:**` block per section shadows the project-wide default (the `## Available tooling` list in spec.md).
 A `**Tools:**` block per step, placed immediately under the step's `### Step X:` heading, shadows the section default further: that step resolves against its own block alone.
@@ -585,7 +617,7 @@ A section whose Tools block is `none` gets no validator dispatch and relies on t
 ## Hard rules
 
 - Validator never edits files, never commits, never dispatches other agents, and never runs a git command that changes repo state; probes follow "## Probes and the Scratch Copy".
-- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean).
+- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return.
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Orchestrator never commits, never edits, never bypasses the iteration cap.
 - All findings blocks pass through `scripts/validate-findings.py` before being acted on.
@@ -627,6 +659,7 @@ Emit these findings alongside the skill/MCP-sourced findings in the same block. 
 When `Previous findings:` is present:
 
 First confirm that each earlier `block` and `warn` is resolved, and report any that is not under the same `rule`.
+Confirm a class finding by the two checks in "## Class Findings".
 Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) and review what the fix added or changed with the same care as new work, because a fix can break a rule somewhere else.
 Then review the rest of the diff as on a first pass.
 The earlier findings tell you what was already seen; they do not limit what you may report.

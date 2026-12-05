@@ -3,3 +3,4 @@
 never runs tests
 only subprocesses
 `warn` for warnings, `info` for suggestions
+validator-only
