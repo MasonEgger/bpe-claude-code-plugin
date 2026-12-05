@@ -3,11 +3,11 @@
 # requires-python = ">=3.11"
 # ///
 # ABOUTME: Measures a /bpe:goal run from its session transcript and the subagent transcripts beside it.
-# ABOUTME: Prints per-dispatch, by-kind, and orchestrator tables so before and after runs share one arithmetic.
+# ABOUTME: Prints per-dispatch, by-kind, by-batch, found-after-finalize, and orchestrator tables.
 """Report dispatch counts, subagent cost, and orchestrator cost for a goal run.
 
 Usage:
-    goal-run-report.py SESSION_JSONL [--since ISO] [--until ISO]
+    goal-run-report.py SESSION_JSONL [--since ISO] [--until ISO] [--repo PATH]
 
 SESSION_JSONL is the parent transcript at ~/.claude/projects/<project>/<session>.jsonl.
 The subagent transcripts are read from <session>/subagents/agent-<agentId>.jsonl
@@ -15,6 +15,8 @@ next to it.
 --since and --until are inclusive ISO 8601 UTC bounds (for example
 2026-11-09T22:40:00Z) applied to dispatch and orchestrator timestamps. A bound
 with no offset (2026-11-09T22:40:00) is read as UTC.
+--repo PATH is the git repository the run committed to (default: the current
+directory); only the Found After Finalize table reads it.
 Only counts, token totals, times, agent types, models, and dispatch descriptions
 are printed; message bodies never are.
 
@@ -41,6 +43,43 @@ never printed or stored. The printed label is the summary, or the placeholder
 resolved through the "name" input of the Agent dispatches. A continuation whose
 target resolves to neither is kept, counted, and shown with its raw "to" value.
 
+The By Batch table groups dispatches into batches. A batch opens at each
+implement-kind Agent dispatch and holds every dispatch up to the next one, so no
+batch name has to be parsed out of a description. A second implement dispatch with
+no finalize between (a cold fallback) stays in the same batch. Dispatches before
+the first implement form one batch named unassigned. Once no implement dispatch
+follows, the first sweep-kind dispatch (or one to a final-validator agent) and
+everything after it form one batch named sweep. A batch is named from the
+top-level "batch" field of a findings JSON in one of its validators' hand-back reports,
+otherwise batch-<n> in order. Columns:
+    Batch               the name above.
+    Implement dispatch  the implement dispatch's description.
+    Passes              validator passes and final-sweep passes (a sweep-kind dispatch
+                        to the step-executor is a fix, not a pass).
+    Pass 3              yes when Passes is 3 or more.
+    Stop                resume, checkpoint, or cap when the parent's first assistant
+                        text after the batch's last dispatch ends holds the first line of
+                        the RESUME block, a line starting "CHECKPOINT:", or "dispatch
+                        cap reached"; empty otherwise.
+    Minutes             summed dispatch minutes.
+    Cache-read, Output  summed token usage.
+    Idle min            gaps over 10 minutes between the end of one dispatch (its last
+                        subagent entry) and the start of the next, attributed to the
+                        batch of the dispatch that ended.
+The Orchestrator table adds Compactions (compact_boundary entries) and Stop-hook
+rejections (stop_hook_summary entries with preventedContinuation true) in span.
+
+The Found After Finalize table counts block and warn findings raised by the final
+sweep, by the batch that introduced the code. A batch's commit is the Commit: SHA
+in its Finalize-Report. A subagent's final report reaches only the parent
+transcript, as an <agent-message from="<agentId>"> user entry, so findings and
+commits are read there. A finding with a line goes to the batch whose commit
+git blame names for that line; a finding without a line, or whose blame names no
+batch commit, goes to the newest batch commit that touched the file; a finding in
+a file no batch touched is unattributed. Info findings are not counted, and a
+finding repeated across sweep passes (same file, line, and rule) counts once. A
+--repo that is not a git repository prints a one-line note in place of the table.
+
 Exit codes:
     0  Report written to stdout.
     1  The transcript path does not exist, or a bound is not a valid timestamp.
@@ -51,6 +90,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from bisect import bisect_right
 from dataclasses import dataclass, field
@@ -73,6 +113,16 @@ KIND_BY_FIRST_WORD = {
 }
 MODE_LINE = re.compile(r"^\s*Mode:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 KIND_ORDER = ("implement", "validator", "fix", "finalize", "sweep", "other")
+IDLE_GAP_MINUTES = 10
+FINDINGS_BLOCK = re.compile(r"^[ \t]*```(?:findings|json)[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL | re.MULTILINE)
+AGENT_MESSAGE = re.compile(r'<agent-message from="([^"]+)">')
+COMMIT_LINE = re.compile(r"^\s*Commit:\s+([0-9a-f]{7,40})\b", re.MULTILINE)
+CHECKPOINT_LINE = re.compile(r"^\s*CHECKPOINT:", re.MULTILINE)
+# The first line of the "### RESUME" block in references/validator-protocol.md, or its heading.
+RESUME_LINE = re.compile(r"^\s*(?:#+\s*RESUME\b|[-*]\s*Read the Failure or rule-violation reason above)", re.MULTILINE)
+CAP_PHRASE = "dispatch cap reached"
+COUNTED_SEVERITIES = ("block", "warn")
+UNATTRIBUTED = "unattributed"
 USAGE_FIELDS = (
     "input_tokens",
     "cache_read_input_tokens",
@@ -123,6 +173,53 @@ class Dispatch:
     continuation: bool = False
     kind: str = "other"
     usage: Usage = field(default_factory=Usage)
+
+    @property
+    def end(self) -> datetime:
+        """The timestamp of the dispatch's last subagent entry, or its start when it has none."""
+        return self.usage.last or self.start
+
+
+@dataclass
+class Batch:
+    """The dispatches between one implement dispatch and the next."""
+
+    name: str
+    implement: Dispatch | None = None
+    dispatches: list[Dispatch] = field(default_factory=list)
+    stop: str = ""
+    idle_minutes: float = 0.0
+    commit: str | None = None
+
+    @property
+    def implement_description(self) -> str:
+        """The description of the dispatch that opened the batch, empty when none did."""
+        return self.implement.description if self.implement else ""
+
+    @property
+    def passes(self) -> int:
+        """Validator and final-sweep review dispatches in the batch."""
+        return sum(1 for dispatch in self.dispatches if is_review_pass(dispatch))
+
+    @property
+    def pass_3(self) -> str:
+        """yes when the batch needed three or more passes, otherwise no."""
+        return "yes" if self.passes >= 3 else "no"
+
+    @property
+    def is_regular(self) -> bool:
+        """True for a batch an implement dispatch opened, false for unassigned and sweep."""
+        return self.implement is not None
+
+
+@dataclass
+class ParentEvents:
+    """Counts, stop labels, and subagent hand-back reports read from the parent transcript, in span."""
+
+    compactions: int = 0
+    rejections: int = 0
+    stops: list[tuple[datetime, str]] = field(default_factory=list)
+    reports: dict[str, list[str]] = field(default_factory=dict)
 
 
 def parse_timestamp(text: str) -> datetime:
@@ -458,6 +555,411 @@ def resolve_continuations(dispatches: list[Dispatch]) -> int:
     return unresolved
 
 
+def classify_stop(text: str) -> str:
+    """Label an orchestrator message by the kind of stop it announces.
+
+    Args:
+        text: The message text, read only to pick a label.
+
+    Returns:
+        cap, checkpoint, or resume; empty when the message announces none of them.
+    """
+    if CAP_PHRASE in text:
+        return "cap"
+    if CHECKPOINT_LINE.search(text):
+        return "checkpoint"
+    if RESUME_LINE.search(text):
+        return "resume"
+    return ""
+
+
+def scan_parent_events(session: Path, since: datetime | None, until: datetime | None) -> ParentEvents:
+    """Stream the parent transcript for compactions, stop-hook rejections, and stop labels.
+
+    Args:
+        session: Parent transcript path.
+        since: Inclusive lower bound, or None for no lower bound.
+        until: Inclusive upper bound, or None for no upper bound.
+
+    Returns:
+        The counts; for each in-span assistant message with text, its timestamp and stop label; and
+        the hand-back reports each subagent sent to the parent, keyed by agent id. A subagent's
+        final report reaches only the parent transcript, as a user entry that holds an
+        <agent-message from="<agentId>"> frame.
+    """
+    events = ParentEvents()
+    for entry in read_entries(session):
+        stamp = parse_entry_timestamp(entry.get("timestamp"))
+        if stamp is None or (since is not None and stamp < since) or (until is not None and stamp > until):
+            continue
+        entry_type = get_str(entry, "type")
+        if entry_type == "assistant":
+            texts = [get_str(block, "text") or "" for block in content_blocks(entry) if block.get("type") == "text"]
+            if texts:
+                events.stops.append((stamp, classify_stop("\n".join(texts))))
+        elif entry_type == "user":
+            content = get_dict(entry, "message").get("content")
+            frame = AGENT_MESSAGE.search(content) if isinstance(content, str) else None
+            if frame and isinstance(content, str):
+                events.reports.setdefault(frame.group(1), []).append(content)
+        elif entry_type == "system":
+            subtype = get_str(entry, "subtype")
+            if subtype == "compact_boundary":
+                events.compactions += 1
+            elif subtype == "stop_hook_summary" and entry.get("preventedContinuation") is True:
+                events.rejections += 1
+    events.stops.sort(key=lambda item: item[0])
+    return events
+
+
+def parse_findings(text: str) -> JsonObject | None:
+    """Parse the last fenced findings block in a validator reply.
+
+    Args:
+        text: The reply text.
+
+    Returns:
+        The findings object, or None when there is no block or it is not a JSON object.
+    """
+    blocks = FINDINGS_BLOCK.findall(text)
+    if not blocks:
+        return None
+    try:
+        parsed = json.loads(blocks[-1])
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def final_findings(events: ParentEvents, dispatch: Dispatch) -> JsonObject | None:
+    """Read the findings block a validator dispatch reported.
+
+    Args:
+        events: The parent events, holding each subagent's hand-back reports.
+        dispatch: A dispatch with an agent id.
+
+    Returns:
+        The findings object from the agent's newest report that holds one, or None.
+    """
+    for report in reversed(events.reports.get(dispatch.agent_id or "", [])):
+        findings = parse_findings(report)
+        if findings:
+            return findings
+    return None
+
+
+def is_review_pass(dispatch: Dispatch) -> bool:
+    """Tell whether a dispatch is a validator pass or a final sweep pass.
+
+    A sweep-kind dispatch counts unless it went to the step-executor, because a
+    description such as "Sweep fix iter 1" names the executor's fix of a sweep.
+    A dispatch to a validator agent counts whatever its description says, because
+    "Final sweep iter 1" has no known first word.
+
+    Args:
+        dispatch: One dispatch.
+
+    Returns:
+        True for a validator-kind dispatch, a sweep-kind dispatch to a reviewer, or a dispatch to a validator agent.
+    """
+    if dispatch.kind == "validator" or "validator" in dispatch.subagent_type:
+        return True
+    return dispatch.kind == "sweep" and "step-executor" not in dispatch.subagent_type
+
+
+def is_sweep_dispatch(dispatch: Dispatch) -> bool:
+    """Tell whether a dispatch is a final sweep pass.
+
+    Args:
+        dispatch: One dispatch.
+
+    Returns:
+        True for a sweep-kind dispatch or one to a final-validator agent.
+    """
+    return dispatch.kind == "sweep" or "final-validator" in dispatch.subagent_type
+
+
+def group_batches(dispatches: list[Dispatch]) -> list[Batch]:
+    """Group dispatches into batches in start order.
+
+    Args:
+        dispatches: Every in-span dispatch.
+
+    Returns:
+        The batches. Names are empty for a batch an implement dispatch opened; naming
+        happens in name_batches because it reads subagent transcripts.
+    """
+    ordered = sorted(dispatches, key=lambda dispatch: dispatch.start)
+    last_implement = max(
+        (index for index, dispatch in enumerate(ordered) if dispatch.kind == "implement" and not dispatch.continuation),
+        default=-1,
+    )
+    sweep_start = next(
+        (index for index in range(last_implement + 1, len(ordered)) if is_sweep_dispatch(ordered[index])),
+        len(ordered),
+    )
+
+    batches: list[Batch] = []
+    current: Batch | None = None
+    finalized = False
+    for dispatch in ordered[:sweep_start]:
+        opens = dispatch.kind == "implement" and not dispatch.continuation
+        if opens and (current is None or current.implement is None or finalized):
+            current = Batch(name="", implement=dispatch)
+            batches.append(current)
+            finalized = False
+        elif current is None:
+            current = Batch(name="unassigned")
+            batches.append(current)
+        current.dispatches.append(dispatch)
+        finalized = finalized or dispatch.kind == "finalize"
+    if sweep_start < len(ordered):
+        batches.append(Batch(name="sweep", dispatches=ordered[sweep_start:]))
+    return batches
+
+
+def name_batches(events: ParentEvents, batches: list[Batch]) -> None:
+    """Name each implement-led batch from its findings, else batch-<n> in order.
+
+    Args:
+        events: The parent events, holding each validator's findings report.
+        batches: The batches from group_batches, updated in place.
+    """
+    ordinal = 0
+    for batch in batches:
+        if not batch.is_regular:
+            continue
+        ordinal += 1
+        batch.name = f"batch-{ordinal}"
+        for dispatch in batch.dispatches:
+            findings = final_findings(events, dispatch) if dispatch.kind == "validator" else None
+            named = get_str(findings, "batch") if findings else None
+            if named:
+                batch.name = named
+                break
+
+
+def find_commit(events: ParentEvents, batch: Batch) -> str | None:
+    """Find the short SHA in the batch's last Finalize-Report.
+
+    Args:
+        events: The parent events, holding each subagent's hand-back reports.
+        batch: One batch.
+
+    Returns:
+        The SHA from the last "Commit:" line the batch's agents reported, or None.
+    """
+    commit = None
+    agent_ids = dict.fromkeys(dispatch.agent_id for dispatch in batch.dispatches if dispatch.agent_id)
+    for agent_id in agent_ids:
+        for report in events.reports.get(agent_id, []):
+            matches = COMMIT_LINE.findall(report)
+            if matches:
+                commit = matches[-1]
+    return commit
+
+
+def add_idle_minutes(batches: list[Batch]) -> None:
+    """Attribute each idle gap to the batch of the dispatch that ended before it.
+
+    Args:
+        batches: The batches, updated in place.
+    """
+    batch_of = {id(dispatch): batch for batch in batches for dispatch in batch.dispatches}
+    ordered = sorted((dispatch for batch in batches for dispatch in batch.dispatches), key=lambda item: item.start)
+    for earlier, later in zip(ordered, ordered[1:], strict=False):
+        gap = (later.start - earlier.end).total_seconds() / 60
+        if gap > IDLE_GAP_MINUTES:
+            batch_of[id(earlier)].idle_minutes += gap
+
+
+def build_batches(dispatches: list[Dispatch], events: ParentEvents) -> list[Batch]:
+    """Group, name, and measure the batches of a run.
+
+    Args:
+        dispatches: In-span dispatches with agent ids resolved.
+        events: The parent events from scan_parent_events.
+
+    Returns:
+        The batches with names, commits, stops, and idle minutes filled in.
+    """
+    batches = group_batches(dispatches)
+    name_batches(events, batches)
+    for batch in batches:
+        if batch.is_regular:
+            batch.commit = find_commit(events, batch)
+        last_end = max(dispatch.end for dispatch in batch.dispatches)
+        batch.stop = next((label for stamp, label in events.stops if stamp > last_end), "")
+    add_idle_minutes(batches)
+    return batches
+
+
+def run_git(repo: Path, *args: str) -> str | None:
+    """Run git in a repository.
+
+    Args:
+        repo: Repository directory.
+        *args: Git arguments.
+
+    Returns:
+        Stdout, or None when git is missing or exits non-zero.
+    """
+    try:
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def batch_for_sha(sha: str, commits: dict[str, str]) -> str | None:
+    """Look up the batch whose commit a full SHA names.
+
+    Args:
+        sha: A full or short commit SHA.
+        commits: Short commit SHA mapped to batch name.
+
+    Returns:
+        The batch name, or None when no batch committed it.
+    """
+    return next((name for short, name in commits.items() if sha.startswith(short)), None)
+
+
+def attribute_finding(repo: Path, last_sha: str, commits: dict[str, str], item: JsonObject) -> str:
+    """Pick the batch that introduced the code a finding names.
+
+    Args:
+        repo: Repository directory.
+        last_sha: The newest batch commit; blame and log start from it.
+        commits: Short commit SHA mapped to batch name.
+        item: One finding object.
+
+    Returns:
+        A batch name, or unattributed.
+    """
+    path = get_str(item, "file") or ""
+    line = item.get("line")
+    if isinstance(line, int) and not isinstance(line, bool):
+        blamed = run_git(repo, "blame", "-L", f"{line},{line}", "--porcelain", last_sha, "--", path)
+        name = batch_for_sha(blamed.split()[0], commits) if blamed and blamed.split() else None
+        if name:
+            return name
+    history = run_git(repo, "log", "--format=%H", last_sha, "--", path) or ""
+    return next((name for sha in history.split() if (name := batch_for_sha(sha, commits))), UNATTRIBUTED)
+
+
+def attribute_findings(repo: Path, batches: list[Batch], findings: list[JsonObject]) -> dict[str, tuple[int, int]]:
+    """Count block and warn findings per batch that introduced the code.
+
+    Args:
+        repo: Repository directory.
+        batches: The batches; those with a commit are candidates.
+        findings: Finding objects; info findings are skipped.
+
+    Returns:
+        Batch name (or unattributed) mapped to (block count, warn count), with a row for
+        every batch that has a commit.
+    """
+    committed = [batch for batch in batches if batch.is_regular and batch.commit]
+    counts: dict[str, list[int]] = {batch.name: [0, 0] for batch in committed}
+    counts[UNATTRIBUTED] = [0, 0]
+    commits = {batch.commit: batch.name for batch in committed if batch.commit}
+    last_sha = committed[-1].commit if committed else None
+    for item in findings:
+        severity = get_str(item, "severity")
+        if severity not in COUNTED_SEVERITIES:
+            continue
+        owner = attribute_finding(repo, last_sha, commits, item) if last_sha else UNATTRIBUTED
+        counts[owner][COUNTED_SEVERITIES.index(severity)] += 1
+    return {name: (block, warn) for name, (block, warn) in counts.items()}
+
+
+def sweep_findings(events: ParentEvents, batches: list[Batch]) -> list[JsonObject]:
+    """Collect the findings the final sweep raised, once each across its passes.
+
+    Args:
+        events: The parent events, holding each reviewer's findings report.
+        batches: The batches; the one named sweep holds the sweep passes.
+
+    Returns:
+        Finding objects, deduplicated on file, line, and rule.
+    """
+    seen: set[tuple[object, object, object]] = set()
+    collected: list[JsonObject] = []
+    for batch in batches:
+        if batch.name != "sweep":
+            continue
+        for dispatch in batch.dispatches:
+            findings = final_findings(events, dispatch) if is_review_pass(dispatch) else None
+            raw = findings.get("findings") if findings else None
+            for item in raw if isinstance(raw, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                key = (item.get("file"), item.get("line"), item.get("rule"))
+                if key not in seen:
+                    seen.add(key)
+                    collected.append(item)
+    return collected
+
+
+def count_found_after_finalize(repo: Path, events: ParentEvents, batches: list[Batch]) -> dict[str, tuple[int, int]]:
+    """Count sweep findings per batch that introduced the code.
+
+    Args:
+        repo: Repository directory.
+        events: The parent events, holding each subagent's hand-back reports.
+        batches: The batches of the run.
+
+    Returns:
+        Batch name (or unattributed) mapped to (block count, warn count).
+    """
+    return attribute_findings(repo, batches, sweep_findings(events, batches))
+
+
+def print_by_batch(batches: list[Batch]) -> None:
+    """Print the By Batch table.
+
+    Args:
+        batches: The batches of the run.
+    """
+    print("## By Batch")
+    print()
+    rows = [
+        [
+            batch.name,
+            batch.implement_description,
+            str(batch.passes),
+            batch.pass_3,
+            batch.stop,
+            f"{sum(dispatch.usage.minutes for dispatch in batch.dispatches):.1f}",
+            f"{sum(dispatch.usage.cache_read for dispatch in batch.dispatches):,}",
+            f"{sum(dispatch.usage.output for dispatch in batch.dispatches):,}",
+            f"{batch.idle_minutes:.1f}",
+        ]
+        for batch in batches
+    ]
+    print_table(
+        ["Batch", "Implement dispatch", "Passes", "Pass 3", "Stop", "Minutes", "Cache-read", "Output", "Idle min"],
+        rows,
+    )
+
+
+def print_found_after_finalize(repo: Path, events: ParentEvents, batches: list[Batch]) -> None:
+    """Print the Found After Finalize table, or a note when repo is not a git repository.
+
+    Args:
+        repo: Repository directory.
+        events: The parent events, holding each subagent's hand-back reports.
+        batches: The batches of the run.
+    """
+    print("## Found After Finalize")
+    print()
+    if run_git(repo, "rev-parse", "--git-dir") is None:
+        print(f"Skipped: {repo} is not a git repository.")
+        return
+    counts = count_found_after_finalize(repo, events, batches)
+    print_table(["Batch", "Block", "Warn"], [[name, str(block), str(warn)] for name, (block, warn) in counts.items()])
+
+
 def format_row(cells: list[str]) -> str:
     """Join cells into one Markdown table row.
 
@@ -501,6 +1003,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--until",
         help="inclusive upper bound, ISO 8601 UTC such as 2026-11-10T01:00:00Z (no offset is read as UTC)",
+    )
+    parser.add_argument(
+        "--repo",
+        type=Path,
+        default=Path(),
+        help="git repository the run committed to, read for Found After Finalize (default: current directory)",
     )
     args = parser.parse_args(argv)
 
@@ -600,11 +1108,26 @@ def main(argv: list[str] | None = None) -> int:
         kind_rows,
     )
 
+    events = scan_parent_events(args.session, since, until)
+    batches = build_batches(dispatches, events)
+    print()
+    print_by_batch(batches)
+    print()
+    print_found_after_finalize(args.repo, events, batches)
+
     print()
     print("## Orchestrator")
     print()
     print_table(
-        ["Assistant turns", "API responses", "Cache-read", "Cache-create", "Output"],
+        [
+            "Assistant turns",
+            "API responses",
+            "Cache-read",
+            "Cache-create",
+            "Output",
+            "Compactions",
+            "Stop-hook rejections",
+        ],
         [
             [
                 f"{orchestrator.turns:,}",
@@ -612,6 +1135,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"{orchestrator.cache_read:,}",
                 f"{orchestrator.cache_create:,}",
                 f"{orchestrator.output:,}",
+                f"{events.compactions:,}",
+                f"{events.rejections:,}",
             ]
         ],
     )

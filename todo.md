@@ -11,9 +11,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Measurement
 
-- [ ] Step 1: Report Passes, Stops, Idle Time, and Compactions per Batch
-- [ ] Step 2: Count Findings Raised After a Batch Finalized
-- [ ] Step 3: Write the Baseline Note
+- [x] Step 1: Report Passes, Stops, Idle Time, and Compactions per Batch
+- [x] Step 2: Count Findings Raised After a Batch Finalized
+- [x] Step 3: Write the Baseline Note
 
 ## Section 3: Validators Run the Code
 
