@@ -38,10 +38,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: Review, Confirm, Confirm, Stop
 
-- [ ] Step 1: Write the Rounds into the Protocol
-- [ ] Step 2: Retire the Cap Everywhere Else
-- [ ] Step 3: Rewrite Finalize-Red in Rounds and Guard the Commit
-- [ ] Step 4: Keep Loop State in the State File
+- [x] Step 1: Write the Rounds into the Protocol
+- [x] Step 2: Retire the Cap Everywhere Else
+- [x] Step 3: Rewrite Finalize-Red in Rounds and Guard the Commit
+- [x] Step 4: Keep Loop State in the State File
 
 ## Section 7: Follow-Ups and the Final Sweep
 

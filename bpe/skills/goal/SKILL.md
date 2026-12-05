@@ -12,7 +12,7 @@ Set up a `/goal`-driven autonomous BPE run.
 The parent session orchestrates; each batch is executed by the `bpe:step-executor` subagent in modes (`implement`, optional `fix` loop, `finalize`).
 The executor runs per batch and stays warm across a batch's modes; the orchestrator continues it with `SendMessage`.
 A batch of one is a step.
-When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (a base cap of 3 validator passes per batch, extended to at most 5 while the findings keep shrinking) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
+When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.
 
 **Requires Claude Code v2.1.139+.** Pairs well with `/auto`. The `/goal` command itself must still be run by the user; slash commands cannot invoke other slash commands programmatically, so this command writes the assembled `/goal` invocation to `goal.md` at the repo root and you paste it from there.
@@ -144,7 +144,7 @@ This command writes the `/goal` argument to disk; it does not execute it. The us
 ## Step 5: Resume Path on Failure
 
 The goal loop halts on any `Failure:` from a subagent or `BPE rule violation:` from the orchestrator, with two exceptions.
-A `mode=finalize` `Failure:` that carries failing test output and arrives with `iter < 3` re-enters the fix loop (playbook step 7b in `validator-protocol.md`) instead of halting, and only halts when `iter` is 3 or more or the failure is not a test failure.
+A `mode=finalize` `Failure:` that carries failing test output and arrives before pass 3 re-enters the fix loop (playbook step 7b in `validator-protocol.md`; a `Tools: none` batch gets one fix round and no confirm) instead of halting, and only halts when the red finalize comes after pass 3 or the failure is not a test failure.
 A continuation `Failure: context exhausted` also does not halt; it takes the cold fallback (playbook step 4).
 A `CHECKPOINT:` block is a pause, not a failure: the orchestrator echoes it and STOPs; see "Resuming from a CHECKPOINT" below.
 The orchestrator playbook (`validator-protocol.md` "## Orchestrator Playbook") instructs the parent to echo its `### RESUME` block verbatim before stopping.
@@ -161,7 +161,7 @@ If the stop hook re-prompts after such a stop, the orchestrator re-echoes the sa
      If auto mode denies the reset, the orchestrator stashes the tree as `goal-resume: <batch> <date>` instead; drop or apply that stash entry on purpose.
      Half-finished dispatch work must never survive into the next dispatch; the commit is the only durable unit.
    - Tests red at implement-time: fix the code or the test.
-   - Validator still reports block or warn at the iteration cap: adjust the section's `**Tools:**` block in `plan.md`, or change the code the validator objected to.
+   - A `block` at pass 3: read the finding and its evidence, then change the code or rule on the finding; adjust the section's `**Tools:**` block in `plan.md` only when the finding came from a declared tool.
    - Pre-commit hook rejects: fix the hook config, or fix the change so the hook passes.
    - Push fails on auth or upstream: resolve auth, or pull upstream and rebase.
    - Session-summary missing on finalize verification: bug in the executor; fix the plugin file.
@@ -183,7 +183,8 @@ Run `/clear`, then `/goal @goal.md`.
 No regeneration is needed: goal.md carries the condition and the playbook is read fresh each turn.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
 The next run starts at the first `- [ ]`.
-A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: no recorded agent id and a non-empty `git status --short`), and the batch is redone from `mode=implement`.
+A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.
+The state file (`goal-state.json` in the git directory) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
 
 ### When to regenerate goal.md
 

@@ -29,11 +29,11 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 - `Diff source:` how to obtain the diff. Default `git diff HEAD`. May be an explicit patch path or `git diff --cached`.
 - `Iteration:` an integer, 1 or higher. Record it in the `iter` field of your output.
-- `Previous findings:` on iteration 2 or later, the validated findings block from the pass before.
-  Absent on iteration 1.
-- `Fix delta:` on iteration 2 or later, two tree ids written `<base>..<head>`.
-  `git diff <base> <head>` shows exactly what the last fix pass changed.
-  Absent when the executor could not record it.
+- Confirm fields, on iteration 2 or later ("## Rounds" in the protocol); all absent on iteration 1:
+  - `Previous findings:` the validated findings block from the pass before.
+  - `Fix delta:` two tree ids written `<base>..<head>`; `git diff <base> <head>` shows what the last fix changed. Absent when not recorded.
+  - `Probes dir:` the earlier pass's probes directory, to rerun its probes.
+  - `Class sites:` the sites the executor fixed, or `none`.
 - `MCPs:` zero or more MCP tool name patterns (e.g. `mcp__temporal-docs__search_temporal_knowledge_sources`). Empty means auto-discover (see fallback below).
 - `Skills:` zero or more skill identifiers (e.g. `temporal:temporal-developer`, `python:python`). Empty means auto-discover.
 - `Focus areas:` optional list of rule families to prioritize.
@@ -67,7 +67,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
    - When one rule applies at several sites, report one `scope: class` finding with the complete site list: protocol "## Class Findings".
    - Hold the severity bar: a preference with no behavioral consequence is `info` at most, per "## Severity guidance" in the protocol.
    - Detail: protocol "Validator Agent Detail (Moved from the Agent)", "Thorough Passes".
-   - Re-check (when `Previous findings:` is present). Confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), review the fix delta as new work, then review the rest of the diff. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail", "Re-Check".
+   - Confirm (when `Previous findings:` is present). Rerun the probes, confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), read the fix delta in full as new work, and raise findings only on the delta, on what is still open, or on a reproduced reachable bug. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail", "Re-Check".
 7. Assemble the findings block per the schema in the protocol doc. Set `verdict` to the worst severity present; grade each finding by "## Severity guidance" in the protocol.
 8. Validate the block. Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. If the script exits 0, use the canonical form it printed. If it exits 3, only length caps were exceeded: shorten the fields named on stderr and run the script again until it exits 0.
    If it exits 1, the structure is wrong: read the stderr message, fix the block, and retry once.

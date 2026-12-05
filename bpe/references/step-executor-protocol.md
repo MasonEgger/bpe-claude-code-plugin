@@ -62,10 +62,10 @@ Per-mode additions:
   It clears the failing command, runs the tests and "### Self-Check" again, and returns the same report format.
   For `fix`, the line also carries the first report's `Delta:`, and the executor reports `Findings: 0 received`, `Applied: 0`, `Sites: none`, `Evidence-reruns: none`, and a `Delta:` that keeps the first report's base id and takes the new head id.
 - `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is not fixed here (the orchestrator hands `info` to `finalize` for the commit body). A malformed findings block is a hard `Failure:`.
-  It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Validator passes" in `validator-protocol.md`).
+  It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Rounds" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
   It stages the fixed files and the session summary (slug `goal-final-sweep`), leaves todo.md alone, and reports `TodoDelta: none`.
-- `finalize`: EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
+- `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Detail"). EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
 - `bundled`: Runs `implement` then `finalize` inline. No validator handoff between them. Pre-validator legacy path.
 
 ## Hard invariants (all modes)
@@ -105,7 +105,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 |---|---|
 | `Mode:` | Value: `fix`. |
 | `Step:` | Same as implement. |
-| `Iter:` | Fix-loop iteration received from orchestrator (1 to 4): the number of the validator pass whose findings this fix applies. |
+| `Iter:` | Fix-loop iteration received from orchestrator (1 to 3): the number of the validator pass whose findings this fix applies. |
 | `Findings:` | Count received: `B block, W warn, I info`. |
 | `Applied:` | Count of block+warn findings actually fixed. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
@@ -138,6 +138,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 ### Backwards-compatible bundled
 
 Same shape as `Finalize-Report`, minus the `Mode:` and `Info-findings:` rows. Emitted when the dispatch prompt had no `Mode:` line.
+The bundled flow has no orchestrator and no verdict, so it carries no `Last verdict:` field and the commit guard in "### Finalize Detail" does not apply to it.
 
 Flow: run steps 1-7 of `Mode: implement` (all except the Implement-Report emission), skip any validator handoff, then run steps 1-8 of `Mode: finalize` (not the Finalize-Report).
 
@@ -177,7 +178,7 @@ Action:     <what was tried, what's needed next>
 
 Emitted the moment any invariant fires.
 The orchestrator stops the loop on any `Failure:` block, with two exceptions.
-A finalize test failure with `iter` under 3 re-enters the fix loop (playbook step 7b).
+A finalize test failure before pass 3 re-enters the fix loop (playbook step 7b; a `Tools: none` batch gets one fix round, no confirm).
 A continuation `Failure: context exhausted` takes the cold fallback (playbook step 4).
 
 ## What the /goal evaluator must see
@@ -259,6 +260,8 @@ The orchestrator paste-includes a JSON block tagged `findings`.
 Group findings: separate `block` and `warn` (must fix) from `info` (record only; the orchestrator hands `info` to `mode=finalize` for the commit body; do not fix here).
 For each block or warn finding, read the file and the surrounding context, apply the fix, and run the test suite.
 Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
+A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
+A hash mismatch or a patch that does not apply means you fix the finding by hand.
 Cite the finding's `rule` in your user-facing text.
 A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
 The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
@@ -309,6 +312,9 @@ Some global pre-commit hooks reject any commit without a new `.ai-sessions/sessi
 The final test run is your last chance to catch issues.
 The tree-state check expects a non-empty `git status --short`, since an empty one means there is nothing to commit.
 The session-summary slug makes files group naturally in `.ai-sessions/`.
+Commit guard: a `mode=finalize` dispatch carries `Last verdict:` with one of `clean`, `warn`, or `none` (`none` is a section with `Tools: none`, where no validator ran).
+When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.
+The bundled flow carries no such field and is exempt.
 Staging item (b), `todo.md`, is the file which `Mode: implement` updated; it carries every checked step of the batch.
 `commit-msg.md` is gitignored, but be explicit: never stage it.
 The session-summary procedure absorbs deviations from `.ai-sessions/implementation-notes.md` into the summary and clears the absorbed section.

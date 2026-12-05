@@ -119,7 +119,7 @@ flowchart TD
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
     G -->|yes| H["Agent(bpe:validator), cold<br/>read-only, consults declared<br/>skills/MCPs/linters + the spec's fences"]
-    H -->|"block/warn, cap not reached"| I["SendMessage(mode=fix)<br/>to the warm executor"]
+    H -->|"block/warn, then a confirm unless the fix was confined"| I["SendMessage(mode=fix)<br/>to the warm executor"]
     I --> H
     G -->|no| J["SendMessage(mode=finalize)<br/>session summary, one commit per batch, push"]
     H -->|"clean or info-only"| J
@@ -145,17 +145,16 @@ Hard guarantees:
 - The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
 - `/goal clear` is the escape hatch. Subagent reports remain in the transcript for review.
 
-The fix loop is capped by passes and by convergence.
-`iter` counts validator passes on a batch, starting at 1.
-A pass under 3 that reports `block` or `warn` always gets a fix round.
-A pass 3 or 4 gets one more only when its count of `block` and `warn` findings is strictly lower than the previous pass's count.
-Pass 5 is the ceiling.
-When the cap stops a batch, the orchestrator surfaces the unresolved findings as a `Failure:` and echoes RESUME.
-Every validator pass reports every `block` and `warn` it can find, and a pass after the first also receives the previous findings and the fix delta.
+The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
+`iter` is the pass number on a batch, starting at 1.
+Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
+A fix after a warn-only verdict that touches only the files the findings name or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
+Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
+A third pass is the last; the only stop is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.
-If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same cap.
+If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
 
 `/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook"), and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.

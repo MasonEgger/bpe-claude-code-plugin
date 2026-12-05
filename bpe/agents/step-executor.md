@@ -77,7 +77,7 @@ Detail: protocol "Finalize Detail".
 
 Procedure:
 
-1. Branch + tree-state check. `git rev-parse --abbrev-ref HEAD` (abort on `main`/`master`) AND `git status --short` (abort with `Failure:` if EMPTY). Echo both.
+1. Branch + tree-state check. `git rev-parse --abbrev-ref HEAD` (abort on `main`/`master`) AND `git status --short` (abort with `Failure:` if EMPTY). Echo both. A `Last verdict:` of `block`, or a missing line, is `Failure: open block, not committing`; clean, warn, and none commit (bundled is exempt).
 2. Final test run. Confirm exit 0. Abort with `Failure:` if red.
 3. Per-batch session summary (MANDATORY). Read `${CLAUDE_PLUGIN_ROOT}/skills/session-summary/SKILL.md` and execute its procedure inline. Slug: `goal-batch-<name>`, or `goal-step-N-<short-desc>` when the batch is `single`.
    For `Step: sweep`, use the slug `goal-final-sweep`, stage the fixed files and the summary, leave todo.md alone, and report `TodoDelta: none`.
