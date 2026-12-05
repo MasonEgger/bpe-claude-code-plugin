@@ -79,7 +79,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    FRESH-CONTEXT RESET: this context made no implement dispatch for the current batch and no sweep fix dispatch (judge by this context's own memory, whatever `executor_id` the state file holds) and `git status --short` is non-empty at turn start?
    Then the tree belongs to work this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
    The sweep case above applies first; for a batch, read the state first: when its `batch` is the first unchecked batch in HEAD's todo.md (`git show HEAD:todo.md`, because the dirty tree already has the batch checked off) and `goal-state.py compare` reports `same`, the tree is the one a validator reviewed.
-   Continue from the recorded `iter` with cold dispatches: re-read the saved block for that `iter` and carry on from Per Turn step 6, or dispatch that pass's validator cold when no saved block exists.
+   Continue from the recorded `iter` with cold dispatches: re-read the saved block for that `iter` once `goal-state.py check-block <file>` exits 0, and carry on from Per Turn step 6; when no saved block exists, or check-block exits non-zero (a block left by an earlier stopped run describes another tree), dispatch that pass's validator cold.
    Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
    This never fires mid-batch, because this context's own implement dispatch is what it checks for; a clean tree with no dispatch yet is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
@@ -198,7 +198,7 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - Re-run: `/goal @goal.md` (picks up from first `- [ ]`).
 - The loop's state lives in the state file, `$(git rev-parse --git-dir)/bpe/goal-state.json` (`goal-state.py path` prints it); `/goal @goal.md` resumes from it.
   A clean tree starts the batch over with `start-batch`, and a dirty tree is read against the state before any reset (Per Turn step 2).
-- The stop is meant to be accepted by the clause that goal.md appends to the condition (untested as of 0.7.5): the goal is also met when the last message ends with a CHECKPOINT: or RESUME block, and `/goal @goal.md` resumes.
+- The stop is meant to be accepted by the clause that goal.md appends to the condition (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in): the goal is also met when the last message ends with a CHECKPOINT: or RESUME block, and `/goal @goal.md` resumes.
   If the stop hook re-prompts after such a stop, re-echo the same block and stop again with no dispatch.
 
 ### Hard Rules
@@ -216,7 +216,7 @@ The tree it leaves behind is untrusted; a half-applied edit is worse than no edi
 A SendMessage continuation with no report block is not an interruption; it takes the cold fallback in the same mode first, with no reset.
 A dirty tree with no implement dispatch made in the current context is treated as an interrupted dispatch and reset, unless the state file vouches for the tree (Per Turn step 2), because it is what a CHECKPOINT resume leaves behind (see "### Checkpoint").
 A dirty tree found when HEAD's todo.md has no unchecked item in scope is uncommitted sweep work: unless the validator rule in the next sentence applies, recover it with `start-batch sweep`, uncheck nothing, and rerun the final sweep from iteration 1 (the sweep case of Per Turn step 2).
-A validator dispatch with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter; the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
+A validator dispatch this context made that ended with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter; the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
 
 Recovery, run by the orchestrator at the start of the next turn, before anything else:
 

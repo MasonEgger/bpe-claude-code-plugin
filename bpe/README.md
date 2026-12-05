@@ -143,7 +143,7 @@ Hard guarantees:
 
 - **Refuses to run on `main`/`master`.** Create a feature branch first.
 - The subagent commits with `git commit -S -F commit-msg.md`, then `git push`. If push fails, it stops cleanly with a `Failure:` report.
-- Interrupted dispatches (usage-limit pause, crash, killed subagent) never leave half-finished work behind: on the next turn the orchestrator resets the tree to the last commit (`git reset --hard && git clean -fd`; if auto mode denies the reset, it stashes the tree as `goal-resume: <batch> <date>` instead), unchecks the batch's steps, and redoes the batch from `mode=implement`. The commit is the only durable unit.
+- Interrupted dispatches (usage-limit pause, crash, killed subagent) never leave half-finished work behind: on the next turn the orchestrator resets the tree to the last commit (`git reset --hard && git clean -fd`; if auto mode denies the reset, it stashes the tree as `goal-resume: <batch> <date>` instead), unchecks the batch's steps, and redoes the batch from `mode=implement`. A validator that dies on an unchanged tree is dispatched again, and an interrupted final sweep reruns from iteration 1. The commit is the only durable unit.
 - The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use against a 1,000,000-token window after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
 - `/goal clear` is the escape hatch. Subagent reports remain in the transcript for review.
 
