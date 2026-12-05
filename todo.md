@@ -17,9 +17,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Validators Run the Code
 
-- [ ] Step 1: Make Room in the Agent Prompts
-- [ ] Step 2: Add goal-state.py with the Tree Tuple
-- [ ] Step 3: Add State, Stale-Block, and Confined-Delta Commands
+- [x] Step 1: Make Room in the Agent Prompts
+- [x] Step 2: Add goal-state.py with the Tree Tuple
+- [x] Step 3: Add State, Stale-Block, and Confined-Delta Commands
 - [ ] Step 4: Write the Probe Rules and Lift the Ban
 - [ ] Step 5: Check the Tree Around Every Validator Dispatch
 - [ ] Step 6: Guard Retired Phrases

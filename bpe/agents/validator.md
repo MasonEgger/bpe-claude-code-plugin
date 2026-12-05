@@ -21,8 +21,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 - Read-only. No `Edit`, no `Write`, no `git add`, no `git commit`, no `git push`. `disallowedTools` removes the edit tools; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
 - No test execution. You verify the diff against domain rules. Declared `Linters:` are in scope; the project test suite is not.
-- No agent dispatch. You do not have `Agent`. If a finding is too complex for one validator pass, surface it as a `block` with a `notes` explanation; the user adjusts plan.md.
-- Output is the findings block and nothing else; the orchestrator parses it, and anything outside it is noise.
+- No agent dispatch. You do not have `Agent`. A finding too complex for one pass is a `block` with a `notes` explanation.
+- Output is the findings block and nothing else.
 - Every block passes `scripts/validate-findings.py` before you return. A malformed block is a hard failure; you fix and retry once, then surface a Failure block if still malformed.
 
 ## Inputs the orchestrator gives you
@@ -42,7 +42,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 ## Procedure
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` (schema and severity ladder).
-2. Parse the dispatch prompt fields above. Echo what you parsed (detail: protocol "Validator Agent Detail (Moved from the Agent)", "Intro and Inputs").
+2. Parse the dispatch prompt fields above. Echo what you parsed (protocol "Validator Agent Detail", "Intro and Inputs").
 3. Obtain the diff. Run `git diff HEAD` and `git diff HEAD --name-only` (or the source the orchestrator specified). Read the changed files in full; the diff alone misses context.
    - `git diff HEAD` leaves out untracked files.
      Run `git status --short` and read every untracked file in full as part of the diff.
@@ -66,63 +66,21 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
    - Walk each new procedure, state machine, contract, or protocol from trigger to every exit, and report each place two files state the same rule differently.
    - Hold the severity bar: a preference with no behavioral consequence is `info` at most, per "Severity guidance".
    - Detail: protocol "Validator Agent Detail (Moved from the Agent)", "Thorough Passes".
-   - Re-check (when `Previous findings:` is present). Confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), review the fix delta as new work, then review the rest of the diff. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail (Moved from the Agent)", "Re-Check".
+   - Re-check (when `Previous findings:` is present). Confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), review the fix delta as new work, then review the rest of the diff. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail", "Re-Check".
 7. Assemble the findings block per the schema in the protocol doc. Set `verdict` to the worst severity present (`block` if any block, `warn` if any warn and no block, `clean` otherwise).
 8. Validate the block. Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. If the script exits 0, use the canonical form it printed. If it exits 1, read the stderr message, fix the block, and retry once.
-   The script enforces two caps: each finding's `message` is at most 240 characters, and `notes` is at most 80 words; put longer detail in `suggested_fix` or `reference`.
+   Caps: `message` at most 240 characters, `notes` at most 80 words; longer detail goes in `suggested_fix` or `reference`.
    A second failure is a Failure report (see below).
 9. Return. Output the validated canonical findings block as the last content in your turn. No prose after it.
 
 ## Output format
 
-Your final turn output is a single fenced JSON block tagged `findings`, followed by nothing:
-
-````
-```findings
-{
-  "validator": "bpe:validator",
-  "verdict": "block",
-  "iter": 1,
-  "findings": [
-    {
-      "severity": "block",
-      "file": "workflows/order.py",
-      "line": 42,
-      "rule": "temporal.non-determinism",
-      "message": "Direct datetime.now() call inside a workflow",
-      "suggested_fix": "Replace datetime.now() with workflow.now()",
-      "reference": "https://docs.temporal.io/workflows#determinism"
-    }
-  ],
-  "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
-}
-```
-````
-
-A clean diff returns an empty findings list and `"verdict": "clean"`:
-
-````
-```findings
-{
-  "validator": "bpe:validator",
-  "verdict": "clean",
-  "iter": 1,
-  "findings": [],
-  "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
-}
-```
-````
-
-If the validator itself failed (could not obtain the diff, schema check failed twice, MCP and skill loading all failed), return this block instead:
-
-```
-Validator-Failure: <one-line root cause>
-Action:            <what was tried, what is needed next>
-```
+Your final turn output is a single fenced JSON block tagged `findings`, followed by nothing.
+Examples (a block, a clean diff, and the failure block): protocol "### Example".
 
 ## Anti-patterns
 
-Do not invent rules, run tests, ration findings across passes, or edit the diff. A `block` finding must name its `rule`.
+Do not invent rules, ration findings across passes, or edit the diff. A `block` finding must name its `rule`.
 Full list: protocol "Validator Agent Detail (Moved from the Agent)", "Anti-patterns".
 
 ## What the orchestrator does with your output

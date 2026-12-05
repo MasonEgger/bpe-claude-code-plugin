@@ -1,0 +1,569 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# ///
+# ABOUTME: Records and compares the working-tree tuple a /bpe:goal run uses to detect repo changes around a validator.
+# ABOUTME: Prints a tree id for the working tree without touching the real index, and keeps run state in the git dir.
+"""Working-tree tuple and run state for /bpe:goal.
+
+Usage:
+    goal-state.py [--state PATH] tree
+    goal-state.py [--state PATH] snapshot
+    goal-state.py [--state PATH] compare
+    goal-state.py [--state PATH] path
+    goal-state.py [--state PATH] show
+    goal-state.py [--state PATH] set KEY=VALUE [KEY=VALUE ...]
+    goal-state.py [--state PATH] append KEY VALUE
+    goal-state.py [--state PATH] start-batch NAME
+    goal-state.py [--state PATH] check-block FILE
+    goal-state.py [--state PATH] delta BASE HEAD --findings FILE [--bound N]
+
+tree
+    Print a tree id for the working tree, untracked files included and ignored
+    files left out. The id comes from a temporary copy of the index, so the real
+    index and every file stay as they were.
+snapshot
+    Record the tuple {tree, head, index_tree, stash_count, worktree_count} under
+    the "tuple" key of the state file and print it as JSON. index_tree is the
+    tree id of the real index (written from a temporary copy of it).
+compare
+    Compute the tuple again and compare it with the recorded one. Prints a JSON
+    object {"status": ..., "paths": [...]} and exits 0 when the status is "same".
+    Statuses, in the order they win:
+    repo-state      HEAD, the real index, the stash count, or the worktree count
+                    changed. "changed" names the fields.
+    untracked-only  only the working tree changed, and only by added files.
+    batch-files     a file in the snapshot tree changed or vanished.
+    same            nothing changed.
+
+The state file is <git-dir>/bpe/goal-state.json; --state PATH overrides it.
+Writes are atomic (a temporary file, then a rename).
+
+path
+    Print the state file path.
+show
+    Print the state as JSON ({} when there is no state file).
+set
+    Store each KEY=VALUE. A VALUE that parses as JSON (2, null, ["a"]) is stored
+    as that JSON value, anything else as a string.
+append
+    Add VALUE (parsed the same way) to the list at KEY, creating the list when
+    the key is absent.
+start-batch
+    Begin a batch: set batch to NAME and iter to 0, and remove every other
+    batch-scoped key. Run-scoped keys stay.
+check-block
+    Read a findings block (plain JSON, or inside a fenced block) and compare its
+    top-level "tree" with the recorded tuple's tree. Prints {"status": "fresh"}
+    and exits 0 when they match; prints {"status": "stale", ...} and exits 2 when
+    they differ. A block with no "tree" is untied: status "untied", a note on
+    stderr, and exit code 0.
+delta
+    BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
+    Prints {"confined": true} when the block holds no block finding, every
+    changed file is named by a finding's "file" or is a test path, and added plus
+    deleted lines total at most --bound (default 40). Otherwise prints
+    {"confined": false, "reasons": [...]} with one reason per failing rule.
+    A binary file counts as over the bound. Exit code 0 either way.
+
+State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
+validator_ids, probes_dir, class_sites, tuple. Run-scoped (start-batch keeps
+them): unconfirmed_deltas, and any other key set by hand.
+
+Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
+2 (mismatch or stale, with the JSON classification on stdout).
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import TypeAlias
+
+Json: TypeAlias = dict[str, "Json"] | list["Json"] | str | int | float | bool | None
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_MISMATCH = 2
+TUPLE_KEY = "tuple"
+DEFAULT_BOUND = 40
+TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n```", re.DOTALL)
+# The state schema: start-batch clears BATCH_SCOPED keys and keeps everything else (run-scoped).
+BATCH_SCOPED = ("batch", "iter", "executor_id", "validator_ids", "probes_dir", "class_sites", TUPLE_KEY)
+RUN_SCOPED = ("unconfirmed_deltas",)
+TEST_DIRS = frozenset({"tests", "test"})
+REPO_STATE_FIELDS = ("head", "index_tree", "stash_count", "worktree_count")
+
+
+class GoalStateError(Exception):
+    """A failure the script reports on stderr with exit code 1."""
+
+
+def git(repo: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
+    """Run git in repo and return stdout.
+
+    Args:
+        repo: Directory to run in.
+        *args: Git arguments.
+        env: Extra environment variables for the command.
+
+    Returns:
+        Stdout with trailing whitespace removed.
+
+    Raises:
+        GoalStateError: When git exits nonzero or is not installed; the message carries the stderr text.
+    """
+    full_env = {**os.environ, **env} if env else None
+    try:
+        result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False, env=full_env)
+    except FileNotFoundError as error:
+        raise GoalStateError("git is not installed") from error
+    if result.returncode != 0:
+        raise GoalStateError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.rstrip()
+
+
+def real_index_path(repo: Path) -> Path:
+    """Locate the real index file.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        Absolute path to the index (it may not exist yet in a fresh repository).
+    """
+    return (repo / git(repo, "rev-parse", "--git-path", "index")).resolve()
+
+
+def temp_index_tree(repo: Path, *, add_all: bool) -> str:
+    """Write a tree from a temporary copy of the index.
+
+    Args:
+        repo: Any directory inside the repository.
+        add_all: When true, stage the whole working tree into the copy first.
+
+    Returns:
+        The tree id.
+    """
+    with tempfile.TemporaryDirectory(prefix="goal-state-") as scratch:
+        copy = Path(scratch) / "index"
+        real = real_index_path(repo)
+        if real.exists():
+            shutil.copyfile(real, copy)
+        env = {"GIT_INDEX_FILE": str(copy)}
+        if add_all:
+            git(repo, "add", "-A", env=env)
+        return git(repo, "write-tree", env=env)
+
+
+def tree_id(repo: Path) -> str:
+    """Compute a tree id for the working tree, untracked files included.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        The tree id.
+    """
+    return temp_index_tree(repo, add_all=True)
+
+
+def head_id(repo: Path) -> str:
+    """Resolve HEAD.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        The commit id, or an empty string in a repository with no commits.
+    """
+    try:
+        return git(repo, "rev-parse", "--verify", "-q", "HEAD")
+    except GoalStateError:
+        return ""
+
+
+def snapshot_tuple(repo: Path) -> dict[str, Json]:
+    """Compute the tuple that describes the repository now.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        tree, head, index_tree, stash_count, and worktree_count.
+    """
+    stashes = git(repo, "stash", "list").splitlines()
+    worktrees = [
+        line for line in git(repo, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")
+    ]
+    return {
+        "tree": tree_id(repo),
+        "head": head_id(repo),
+        "index_tree": temp_index_tree(repo, add_all=False),
+        "stash_count": len(stashes),
+        "worktree_count": len(worktrees),
+    }
+
+
+def state_path(repo: Path, override: Path | None) -> Path:
+    """Locate the state file.
+
+    Args:
+        repo: Any directory inside the repository.
+        override: The --state value, if given.
+
+    Returns:
+        The state file path.
+    """
+    if override is not None:
+        return override
+    return Path(git(repo, "rev-parse", "--absolute-git-dir")) / "bpe" / "goal-state.json"
+
+
+def load_state(path: Path) -> dict[str, Json]:
+    """Read the state file.
+
+    Args:
+        path: The state file.
+
+    Returns:
+        The parsed state, or an empty dict when the file does not exist.
+
+    Raises:
+        GoalStateError: When the file is not a JSON object.
+    """
+    if not path.exists():
+        return {}
+    try:
+        loaded = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise GoalStateError(f"{path} is not valid JSON: {error}") from error
+    if not isinstance(loaded, dict):
+        raise GoalStateError(f"{path} does not hold a JSON object")
+    return loaded
+
+
+def save_state(path: Path, state: Mapping[str, Json]) -> None:
+    """Write the state file atomically (temporary file, then rename).
+
+    Args:
+        path: The state file.
+        state: The state to store.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(f".{path.name}.tmp")
+    scratch.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    scratch.replace(path)
+
+
+def classify_change(repo: Path, old_tree: str, new_tree: str) -> tuple[str, list[str]]:
+    """Classify how the working tree moved between two tree ids.
+
+    Args:
+        repo: Any directory inside the repository.
+        old_tree: The recorded tree id.
+        new_tree: The current tree id.
+
+    Returns:
+        ("untracked-only", added paths) when only files were added, else ("batch-files", changed or removed paths).
+    """
+    added: list[str] = []
+    other: list[str] = []
+    raw = git(repo, "diff", "--name-status", "--no-renames", old_tree, new_tree)
+    for line in raw.splitlines():
+        code, _, path = line.partition("\t")
+        (added if code == "A" else other).append(path)
+    if other:
+        return "batch-files", sorted(other)
+    return "untracked-only", sorted(added)
+
+
+def compare(repo: Path, recorded: Mapping[str, Json]) -> dict[str, Json]:
+    """Compare the repository now with a recorded tuple.
+
+    Args:
+        repo: Any directory inside the repository.
+        recorded: The tuple stored by snapshot.
+
+    Returns:
+        status, paths, and (for repo-state) the names of the changed fields.
+    """
+    current = snapshot_tuple(repo)
+    changed = [field for field in REPO_STATE_FIELDS if recorded.get(field) != current[field]]
+    if changed:
+        return {"status": "repo-state", "paths": [], "changed": list(changed)}
+    if recorded.get("tree") == current["tree"]:
+        return {"status": "same", "paths": []}
+    status, paths = classify_change(repo, str(recorded.get("tree")), str(current["tree"]))
+    return {"status": status, "paths": list(paths)}
+
+
+def parse_value(text: str) -> Json:
+    """Parse a command-line value as JSON, falling back to the raw string.
+
+    Args:
+        text: The value text.
+
+    Returns:
+        The JSON value when text parses, else text itself.
+    """
+    try:
+        parsed: Json = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    return parsed
+
+
+def read_block(path: Path) -> dict[str, Json]:
+    """Read a findings block from a file.
+
+    Args:
+        path: A file holding the block as JSON, or inside a fenced block.
+
+    Returns:
+        The parsed block.
+
+    Raises:
+        GoalStateError: When the file is missing or holds no JSON object.
+    """
+    try:
+        text = path.read_text()
+    except OSError as error:
+        raise GoalStateError(f"cannot read {path}: {error}") from error
+    fenced = FENCE.search(text)
+    candidate = fenced.group(1) if fenced else text
+    try:
+        block = json.loads(candidate)
+    except json.JSONDecodeError as error:
+        raise GoalStateError(f"{path} holds no JSON findings block: {error}") from error
+    if not isinstance(block, dict):
+        raise GoalStateError(f"{path} does not hold a JSON object")
+    return block
+
+
+def check_block(block: Mapping[str, Json], recorded: Mapping[str, Json]) -> tuple[str, str]:
+    """Compare a block's tree with the recorded tuple's tree.
+
+    Args:
+        block: The findings block.
+        recorded: The tuple stored by snapshot.
+
+    Returns:
+        (status, detail) where status is fresh, stale, or untied.
+    """
+    claimed = block.get("tree")
+    if claimed is None:
+        return "untied", "the block has no tree"
+    if claimed == recorded.get("tree"):
+        return "fresh", ""
+    return "stale", f"block tree {claimed} differs from recorded tree {recorded.get('tree')}"
+
+
+def is_test_path(path: str) -> bool:
+    """Tell whether a path is a test file by name.
+
+    Args:
+        path: A repo-relative path.
+
+    Returns:
+        True for a file under tests/ or test/, or named test_*, *_test.*, *.test.*, or *.spec.*.
+    """
+    parts = Path(path).parts
+    name = parts[-1] if parts else ""
+    stem = name.split(".", 1)[0]
+    return (
+        bool(TEST_DIRS.intersection(parts[:-1]))
+        or stem.startswith("test_")
+        or stem.endswith("_test")
+        or ".test." in name
+        or ".spec." in name
+    )
+
+
+def changed_lines(repo: Path, base: str, head: str) -> dict[str, int]:
+    """Count added plus deleted lines per file between two trees.
+
+    Args:
+        repo: Any directory inside the repository.
+        base: Base tree id.
+        head: Head tree id.
+
+    Returns:
+        Path to added plus deleted line count; -1 for a binary file (delta counts it as bound + 1).
+    """
+    counts: dict[str, int] = {}
+    for line in git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
+        added, deleted, path = line.split("\t", 2)
+        counts[path] = -1 if added == "-" else int(added) + int(deleted)
+    return counts
+
+
+def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: int) -> dict[str, Json]:
+    """Decide whether a fix pass stayed inside what its findings named.
+
+    Args:
+        repo: Any directory inside the repository.
+        base: Base tree id.
+        head: Head tree id.
+        block: The findings block the fix answered.
+        bound: Most added plus deleted lines allowed.
+
+    Returns:
+        {"confined": true}, or {"confined": false, "reasons": [...]}.
+
+    Raises:
+        GoalStateError: When base or head is not a tree id.
+    """
+    for label, value in (("BASE", base), ("HEAD", head)):
+        if not TREE_ID.fullmatch(value):
+            raise GoalStateError(f"{label} {value!r} is not a tree id (40 or 64 hex characters)")
+    findings = block.get("findings")
+    entries = [item for item in findings if isinstance(item, dict)] if isinstance(findings, list) else []
+    named = {str(item.get("file", "")).removeprefix("./") for item in entries}
+    reasons: list[str] = []
+    if block.get("verdict") == "block" or any(item.get("severity") == "block" for item in entries):
+        reasons.append("a block finding is present")
+    counts = changed_lines(repo, base, head)
+    for path in sorted(counts):
+        if path not in named and not is_test_path(path):
+            reasons.append(f"{path} changed but no finding names it and it is not a test path")
+    total = sum(bound + 1 if count < 0 else count for count in counts.values())
+    if total > bound:
+        reasons.append(f"{total} changed lines exceed the bound of {bound}")
+    return {"confined": True} if not reasons else {"confined": False, "reasons": list(reasons)}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line parser.
+
+    Returns:
+        The parser with one subcommand per operation.
+    """
+    parser = argparse.ArgumentParser(
+        prog="goal-state.py", description="Working-tree tuple and run state for /bpe:goal."
+    )
+    parser.add_argument("--state", type=Path, default=None, help="state file (default: <git-dir>/bpe/goal-state.json)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("tree", help="print a tree id for the working tree")
+    commands.add_parser("snapshot", help="record the tuple and print it")
+    commands.add_parser("compare", help="compare the repository with the recorded tuple")
+    commands.add_parser("path", help="print the state file path")
+    commands.add_parser("show", help="print the state as JSON")
+    set_parser = commands.add_parser("set", help="store KEY=VALUE pairs")
+    set_parser.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
+    append_parser = commands.add_parser("append", help="add VALUE to the list at KEY")
+    append_parser.add_argument("key")
+    append_parser.add_argument("value")
+    batch_parser = commands.add_parser("start-batch", help="begin a batch and reset batch-scoped keys")
+    batch_parser.add_argument("name")
+    block_parser = commands.add_parser("check-block", help="compare a findings block's tree with the recorded tree")
+    block_parser.add_argument("file", type=Path)
+    delta_parser = commands.add_parser("delta", help="decide whether a fix pass stayed inside its findings")
+    delta_parser.add_argument("base")
+    delta_parser.add_argument("head")
+    delta_parser.add_argument("--findings", type=Path, required=True)
+    delta_parser.add_argument("--bound", type=int, default=DEFAULT_BOUND)
+    return parser
+
+
+def run(args: argparse.Namespace, repo: Path) -> int:
+    """Run the chosen subcommand.
+
+    Args:
+        args: Parsed arguments.
+        repo: The working directory.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        GoalStateError: When the command cannot complete.
+    """
+    command: str = args.command
+    if command == "tree":
+        print(tree_id(repo))
+        return EXIT_OK
+    path = state_path(repo, args.state)
+    if command == "path":
+        print(path)
+        return EXIT_OK
+    if command == "snapshot":
+        current = snapshot_tuple(repo)
+        state = load_state(path)
+        state[TUPLE_KEY] = current
+        save_state(path, state)
+        print(json.dumps(current))
+        return EXIT_OK
+    if command == "show":
+        print(json.dumps(load_state(path), indent=2, sort_keys=True))
+        return EXIT_OK
+    if command == "set":
+        state = load_state(path)
+        for pair in args.pairs:
+            key, separator, value = pair.partition("=")
+            if not separator or not key:
+                raise GoalStateError(f"{pair!r} is not KEY=VALUE")
+            state[key] = parse_value(value)
+        save_state(path, state)
+        return EXIT_OK
+    if command == "append":
+        state = load_state(path)
+        existing = state.get(args.key, [])
+        if not isinstance(existing, list):
+            raise GoalStateError(f"{args.key} is not a list")
+        existing.append(parse_value(args.value))
+        state[args.key] = existing
+        save_state(path, state)
+        return EXIT_OK
+    if command == "start-batch":
+        state = {key: value for key, value in load_state(path).items() if key not in BATCH_SCOPED}
+        state["batch"] = args.name
+        state["iter"] = 0
+        save_state(path, state)
+        return EXIT_OK
+    if command == "delta":
+        result = delta(repo, args.base, args.head, read_block(args.findings), args.bound)
+        print(json.dumps(result))
+        return EXIT_OK
+    recorded = load_state(path).get(TUPLE_KEY)
+    if not isinstance(recorded, dict):
+        raise GoalStateError("no snapshot is recorded; run snapshot first")
+    if command == "check-block":
+        status, detail = check_block(read_block(args.file), recorded)
+        if status == "untied":
+            print(f"untied: {detail}", file=sys.stderr)
+        print(json.dumps({"status": status, "detail": detail}))
+        return EXIT_MISMATCH if status == "stale" else EXIT_OK
+    result = compare(repo, recorded)
+    print(json.dumps(result))
+    return EXIT_OK if result["status"] == "same" else EXIT_MISMATCH
+
+
+def main(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> int:
+    """Entry point.
+
+    Args:
+        argv: Arguments after the program name; defaults to sys.argv.
+        cwd: Directory to treat as the working directory; defaults to the current one.
+
+    Returns:
+        The exit code.
+    """
+    args = build_parser().parse_args(argv)
+    repo = cwd if cwd is not None else Path.cwd()
+    try:
+        return run(args, repo)
+    except GoalStateError as error:
+        print(f"goal-state.py: {error}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,516 @@
+# ABOUTME: Tests for bpe/scripts/goal-state.py: the working-tree tuple, the state file, and the confined-delta check.
+# ABOUTME: Loads the script by path because its hyphenated filename cannot be imported by name.
+"""Tests for goal-state.py against throwaway git repositories."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+SCRIPT_PATH = Path(__file__).resolve().parent.parent / "bpe" / "scripts" / "goal-state.py"
+GIT_QUIET = (
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+)
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_MISMATCH = 2
+
+
+@pytest.fixture(scope="module")
+def gs() -> ModuleType:
+    """Load goal-state.py as a module.
+
+    Returns:
+        The executed module object.
+
+    Raises:
+        ImportError: When the script cannot be located for loading.
+    """
+    spec = importlib.util.spec_from_file_location("goal_state", SCRIPT_PATH)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {SCRIPT_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["goal_state"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def git(repo: Path, *args: str) -> str:
+    """Run git in repo with hooks and signing off.
+
+    Args:
+        repo: Working directory for the command.
+        *args: Git arguments.
+
+    Returns:
+        Stripped stdout.
+    """
+    result = subprocess.run(["git", *GIT_QUIET, *args], cwd=repo, capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """Create a git repo with one commit, one tracked file, and a .gitignore.
+
+    Args:
+        tmp_path: Pytest's per-test directory.
+
+    Returns:
+        The repo root.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "work")
+    (root / "a.txt").write_text("one\n")
+    (root / ".gitignore").write_text("*.log\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def run_main(gs: ModuleType, repo: Path, *argv: str) -> int:
+    """Run goal-state main in repo with the state file kept beside the repo.
+
+    Args:
+        gs: The loaded module.
+        repo: Directory to treat as the working directory.
+        *argv: Command-line arguments after the state option.
+
+    Returns:
+        The exit code.
+    """
+    code: int = gs.main(["--state", str(repo.parent / "state.json"), *argv], cwd=repo)
+    return code
+
+
+def state_of(repo: Path) -> dict[str, object]:
+    """Read the state file the tests point the script at.
+
+    Args:
+        repo: The repo whose sibling state file to read.
+
+    Returns:
+        The parsed state.
+    """
+    parsed: dict[str, object] = json.loads((repo.parent / "state.json").read_text())
+    return parsed
+
+
+class TestTree:
+    def test_same_id_twice_for_an_unchanged_tree(self, gs: ModuleType, repo: Path) -> None:
+        assert gs.tree_id(repo) == gs.tree_id(repo)
+
+    def test_new_id_after_editing_a_tracked_file(self, gs: ModuleType, repo: Path) -> None:
+        before = gs.tree_id(repo)
+        (repo / "a.txt").write_text("two\n")
+        assert gs.tree_id(repo) != before
+
+    def test_new_id_after_adding_an_untracked_file(self, gs: ModuleType, repo: Path) -> None:
+        before = gs.tree_id(repo)
+        (repo / "new.txt").write_text("x\n")
+        assert gs.tree_id(repo) != before
+
+    def test_same_id_after_adding_an_ignored_file(self, gs: ModuleType, repo: Path) -> None:
+        before = gs.tree_id(repo)
+        (repo / "noise.log").write_text("x\n")
+        assert gs.tree_id(repo) == before
+
+    def test_real_index_is_left_byte_for_byte_unchanged(self, gs: ModuleType, repo: Path) -> None:
+        (repo / "new.txt").write_text("x\n")
+        index = repo / ".git" / "index"
+        before = index.read_bytes()
+        gs.tree_id(repo)
+        gs.snapshot_tuple(repo)
+        assert index.read_bytes() == before
+
+    def test_tree_subcommand_prints_the_id(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "tree") == EXIT_OK
+        assert capsys.readouterr().out.strip() == gs.tree_id(repo)
+
+
+def recorded_tree(repo: Path) -> str:
+    """Read the tree id of the recorded tuple.
+
+    Args:
+        repo: The repo whose state file to read.
+
+    Returns:
+        The recorded tree id.
+    """
+    recorded = state_of(repo)["tuple"]
+    assert isinstance(recorded, dict)
+    return str(recorded["tree"])
+
+
+def reasons_of(result: dict[str, object]) -> list[str]:
+    """Pull the reasons list out of a delta result.
+
+    Args:
+        result: The parsed delta output.
+
+    Returns:
+        The reasons as strings.
+    """
+    reasons = result["reasons"]
+    assert isinstance(reasons, list)
+    return [str(reason) for reason in reasons]
+
+
+class TestSnapshotAndCompare:
+    def test_snapshot_writes_the_tuple_and_prints_it(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "snapshot") == EXIT_OK
+        printed = json.loads(capsys.readouterr().out)
+        assert set(printed) == {"tree", "head", "index_tree", "stash_count", "worktree_count"}
+        assert printed["head"] == git(repo, "rev-parse", "HEAD")
+        assert printed["stash_count"] == 0
+        assert printed["worktree_count"] == 1
+        assert state_of(repo)["tuple"] == printed
+
+    def test_same_when_nothing_changed(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        run_main(gs, repo, "snapshot")
+        capsys.readouterr()
+        assert run_main(gs, repo, "compare") == EXIT_OK
+        assert json.loads(capsys.readouterr().out)["status"] == "same"
+
+    def test_untracked_only_when_new_files_appear(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        capsys.readouterr()
+        (repo / "probe.txt").write_text("x\n")
+        assert run_main(gs, repo, "compare") == EXIT_MISMATCH
+        result = json.loads(capsys.readouterr().out)
+        assert result["status"] == "untracked-only"
+        assert result["paths"] == ["probe.txt"]
+
+    @pytest.mark.parametrize("change", ["edit", "delete"])
+    def test_batch_files_when_a_snapshot_file_changes_or_vanishes(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], change: str
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        capsys.readouterr()
+        if change == "edit":
+            (repo / "a.txt").write_text("two\n")
+        else:
+            (repo / "a.txt").unlink()
+        assert run_main(gs, repo, "compare") == EXIT_MISMATCH
+        result = json.loads(capsys.readouterr().out)
+        assert result["status"] == "batch-files"
+        assert result["paths"] == ["a.txt"]
+
+    @pytest.mark.parametrize("change", ["commit", "add", "stash", "worktree"])
+    def test_repo_state_when_head_index_stash_or_worktrees_move(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], change: str
+    ) -> None:
+        (repo / "a.txt").write_text("two\n")
+        run_main(gs, repo, "snapshot")
+        capsys.readouterr()
+        if change == "commit":
+            git(repo, "commit", "-q", "-am", "move head")
+        elif change == "add":
+            git(repo, "add", "a.txt")
+        elif change == "stash":
+            git(repo, "stash", "push", "-q")
+            (repo / "a.txt").write_text("two\n")
+        else:
+            git(repo, "worktree", "add", "-q", str(repo.parent / "wt"), "-b", "other")
+        assert run_main(gs, repo, "compare") == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "repo-state"
+
+    def test_repo_state_wins_over_batch_files(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        capsys.readouterr()
+        (repo / "a.txt").write_text("two\n")
+        git(repo, "commit", "-q", "-am", "move head")
+        assert run_main(gs, repo, "compare") == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "repo-state"
+
+    def test_error_when_no_snapshot_is_recorded(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "compare") == EXIT_ERROR
+        captured = capsys.readouterr()
+        assert "no snapshot" in captured.err
+        assert captured.out == ""
+
+
+def run_script(cwd: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    """Run goal-state.py as a subprocess without writing bytecode.
+
+    Args:
+        cwd: Working directory for the process.
+        *argv: Command-line arguments.
+
+    Returns:
+        The completed process with text output.
+    """
+    return subprocess.run(
+        [sys.executable, "-B", str(SCRIPT_PATH), *argv], cwd=cwd, capture_output=True, text=True, check=False
+    )
+
+
+class TestSubprocess:
+    def test_snapshot_edit_compare_round_trip(self, repo: Path) -> None:
+        snap = run_script(repo, "snapshot")
+        assert snap.returncode == EXIT_OK
+        assert (repo / ".git" / "bpe" / "goal-state.json").exists()
+        (repo / "a.txt").write_text("two\n")
+        result = run_script(repo, "compare")
+        assert result.returncode == EXIT_MISMATCH
+        assert json.loads(result.stdout) == {"status": "batch-files", "paths": ["a.txt"]}
+
+    def test_outside_a_git_repo_exits_1_with_a_message(self, tmp_path: Path) -> None:
+        result = run_script(tmp_path, "tree")
+        assert result.returncode == EXIT_ERROR
+        assert "goal-state.py:" in result.stderr
+        assert result.stdout == ""
+
+
+class TestStateCommands:
+    def test_path_prints_the_state_file_in_the_git_dir(self, repo: Path) -> None:
+        result = run_script(repo, "path")
+        assert result.returncode == EXIT_OK
+        assert Path(result.stdout.strip()) == (repo / ".git" / "bpe" / "goal-state.json").resolve()
+
+    def test_show_prints_an_empty_object_without_a_state_file(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out) == {}
+
+    def test_set_stores_json_values_when_they_parse_and_strings_otherwise(self, gs: ModuleType, repo: Path) -> None:
+        assert run_main(gs, repo, "set", "iter=2", "probes_dir=null", 'class_sites=["a"]', "batch=run-a") == EXIT_OK
+        assert state_of(repo) == {"iter": 2, "probes_dir": None, "class_sites": ["a"], "batch": "run-a"}
+
+    def test_append_adds_to_a_list_and_creates_it_when_absent(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "append", "unconfirmed_deltas", "abc..def")
+        run_main(gs, repo, "append", "unconfirmed_deltas", "123..456")
+        assert state_of(repo)["unconfirmed_deltas"] == ["abc..def", "123..456"]
+
+    def test_append_to_a_non_list_is_an_error(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "set", "iter=2")
+        assert run_main(gs, repo, "append", "iter", "x") == EXIT_ERROR
+        assert "not a list" in capsys.readouterr().err
+
+    def test_start_batch_resets_batch_keys_and_keeps_run_keys(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "snapshot")
+        run_main(
+            gs,
+            repo,
+            "set",
+            "batch=old",
+            "iter=3",
+            "executor_id=e1",
+            'validator_ids=["v1"]',
+            "probes_dir=/tmp/p",
+            'class_sites=["x"]',
+        )
+        run_main(gs, repo, "append", "unconfirmed_deltas", "abc..def")
+        assert run_main(gs, repo, "start-batch", "run-b") == EXIT_OK
+        state = state_of(repo)
+        assert state == {"batch": "run-b", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
+
+
+def write_block(directory: Path, block: dict[str, object], name: str = "block.json") -> Path:
+    """Write a findings block to a file.
+
+    Args:
+        directory: Where to write.
+        block: The block.
+        name: File name.
+
+    Returns:
+        The file path.
+    """
+    path = directory / name
+    path.write_text(json.dumps(block))
+    return path
+
+
+class TestCheckBlock:
+    def test_fresh_when_the_block_tree_matches_the_recorded_tree(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        tree = recorded_tree(repo)
+        block = write_block(repo.parent, {"verdict": "clean", "tree": tree})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
+        assert json.loads(capsys.readouterr().out)["status"] == "fresh"
+
+    def test_stale_when_the_tree_differs(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean", "tree": "0" * 40})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "stale"
+
+    def test_untied_block_passes_with_a_note_on_stderr(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean"})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
+        assert "untied" in capsys.readouterr().err
+
+    def test_fenced_block_is_read(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "snapshot")
+        tree = recorded_tree(repo)
+        fenced = repo.parent / "fenced.md"
+        fenced.write_text('```findings\n{"verdict": "clean", "tree": "' + tree + '"}\n```\n')
+        assert run_main(gs, repo, "check-block", str(fenced)) == EXIT_OK
+
+    def test_error_without_a_recorded_tuple(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        block = write_block(repo.parent, {"verdict": "clean"})
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_ERROR
+        assert "no snapshot" in capsys.readouterr().err
+
+
+def commit_change(repo: Path, files: dict[str, str]) -> tuple[str, str]:
+    """Edit files in the working tree and return the tree ids before and after.
+
+    Args:
+        repo: The repo root.
+        files: Relative path to new content.
+
+    Returns:
+        The tree id before and after the edit.
+    """
+    from_tree = git(repo, "rev-parse", "HEAD^{tree}")
+    for name, text in files.items():
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    git(repo, "add", "-A")
+    return from_tree, git(repo, "write-tree")
+
+
+def finding(file: str, severity: str = "warn") -> dict[str, object]:
+    """Build a minimal finding.
+
+    Args:
+        file: The finding's file.
+        severity: The finding's severity.
+
+    Returns:
+        The finding dict.
+    """
+    return {"severity": severity, "file": file, "rule": "r", "message": "m"}
+
+
+class TestDelta:
+    def run_delta(
+        self, gs: ModuleType, repo: Path, base: str, head: str, findings: list[dict[str, object]], verdict: str = "warn"
+    ) -> dict[str, object]:
+        """Run delta and parse its JSON output.
+
+        Args:
+            gs: The loaded module.
+            repo: The repo root.
+            base: Base tree id.
+            head: Head tree id.
+            findings: Findings for the block.
+            verdict: The block's verdict.
+
+        Returns:
+            The parsed result.
+        """
+        block = write_block(repo.parent, {"verdict": verdict, "findings": findings})
+        out = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT_PATH), "delta", base, head, "--findings", str(block), "--bound", "40"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        parsed: dict[str, object] = json.loads(out.stdout)
+        return parsed
+
+    def test_confined_when_a_named_file_and_a_test_change_within_the_bound(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"a.txt": "two\n", "tests/test_a.py": "x = 1\n"})
+        assert self.run_delta(gs, repo, base, head, [finding("a.txt")]) == {"confined": True}
+
+    def test_not_confined_with_a_block_finding(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"a.txt": "two\n"})
+        result = self.run_delta(gs, repo, base, head, [finding("a.txt", "block")], verdict="block")
+        assert result["confined"] is False
+        assert any("block" in reason for reason in reasons_of(result))
+
+    def test_not_confined_when_an_unnamed_file_changes(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"a.txt": "two\n", "other.py": "x = 1\n"})
+        result = self.run_delta(gs, repo, base, head, [finding("a.txt")])
+        assert result["confined"] is False
+        assert any("other.py" in reason for reason in reasons_of(result))
+
+    def test_not_confined_over_the_line_bound(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"a.txt": "line\n" * 41})
+        result = self.run_delta(gs, repo, base, head, [finding("a.txt")])
+        assert result["confined"] is False
+        assert any("42" in reason for reason in reasons_of(result))
+
+    def test_added_plus_deleted_lines_count_toward_the_bound(self, gs: ModuleType, repo: Path) -> None:
+        (repo / "a.txt").write_text("old\n" * 21)
+        git(repo, "commit", "-q", "-am", "grow")
+        base, head = commit_change(repo, {"a.txt": "new\n" * 21})
+        result = self.run_delta(gs, repo, base, head, [finding("a.txt")])
+        assert result["confined"] is False
+
+    @pytest.mark.parametrize(
+        ("path", "is_test"),
+        [
+            ("tests/x.py", True),
+            ("test/x.py", True),
+            ("test_x.py", True),
+            ("x_test.go", True),
+            ("x.test.ts", True),
+            ("x.spec.js", True),
+            ("latest.py", False),
+            ("src/contest.py", False),
+        ],
+    )
+    def test_test_path_rule(self, gs: ModuleType, path: str, is_test: bool) -> None:
+        assert gs.is_test_path(path) is is_test
+
+
+class TestStateIntegration:
+    def test_start_batch_set_append_show_in_sequence(self, repo: Path) -> None:
+        assert run_script(repo, "start-batch", "run-a").returncode == EXIT_OK
+        assert run_script(repo, "set", "iter=1", "executor_id=e9").returncode == EXIT_OK
+        assert run_script(repo, "append", "unconfirmed_deltas", "abc..def").returncode == EXIT_OK
+        shown = run_script(repo, "show")
+        assert json.loads(shown.stdout) == {
+            "batch": "run-a",
+            "iter": 1,
+            "executor_id": "e9",
+            "unconfirmed_deltas": ["abc..def"],
+        }
+
+    def test_delta_with_a_base_that_is_not_a_tree_id_exits_1(self, repo: Path) -> None:
+        block = write_block(repo.parent, {"verdict": "warn", "findings": []})
+        head = git(repo, "rev-parse", "HEAD^{tree}")
+        result = run_script(repo, "delta", "not-a-tree", head, "--findings", str(block), "--bound", "40")
+        assert result.returncode == EXIT_ERROR
+        assert "tree id" in result.stderr

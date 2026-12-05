@@ -125,7 +125,21 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 
 Same shape as `Finalize-Report`, minus the `Mode:` and `Info-findings:` rows. Emitted when the dispatch prompt had no `Mode:` line.
 
-`Step:`, `Files:`, `Tests:`, `Commit:`, `Push:`, `Status:`, `TodoDelta:`, `Lessons:`, `Blockers:`.
+Flow: run steps 1-7 of `Mode: implement` (all except the Implement-Report emission), skip any validator handoff, then run steps 1-8 of `Mode: finalize` (not the Finalize-Report).
+
+Template (one line per field, same value forms as `Finalize-Report`):
+
+```
+Step:       <N>: <short description from todo.md>
+Files:      <comma-separated paths, ≤120 chars, truncate with …>
+Tests:      <command> → <exit-code> (<short result>)
+Commit:     <short-sha> <subject ≤80 chars>
+Push:       <ok | failed: <reason>>
+Status:     <clean | dirty: <reason>>
+TodoDelta:  <e.g. "[x] Step 3: Add user model">
+Lessons:    <added: <count> | none>
+Blockers:   <none | <one-line description>>
+```
 
 ### Report Budget
 

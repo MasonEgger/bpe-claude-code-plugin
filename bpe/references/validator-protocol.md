@@ -358,6 +358,33 @@ Detail beyond the cap belongs in `suggested_fix` or `reference`, not in `message
 }
 ```
 
+The agent returns the block inside a fenced block tagged `findings`, with nothing after it:
+
+````
+```findings
+{ ...the block above... }
+```
+````
+
+A clean diff returns an empty findings list and `"verdict": "clean"`:
+
+```json
+{
+  "validator": "bpe:validator",
+  "verdict": "clean",
+  "iter": 1,
+  "findings": [],
+  "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
+}
+```
+
+If the validator itself failed (could not obtain the diff, schema check failed twice, MCP and skill loading all failed), it returns this block instead:
+
+```
+Validator-Failure: <one-line root cause>
+Action:            <what was tried, what is needed next>
+```
+
 ## Linter-sourced findings
 
 Findings the validator produces by running a declared linter use the same JSON schema as skill- and MCP-sourced findings; there is no linter-specific shape, and all sources land in the same findings block.

@@ -14,12 +14,12 @@ You are the worker agent for `/bpe:goal` autonomous runs. Read `${CLAUDE_PLUGIN_
 
 Also read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every dispatch (the loop state machine and the findings schema).
 
-The `/goal` evaluator sees ONLY your final report. Surface every fact it needs to verify completion.
+The `/goal` evaluator sees ONLY your final report; surface every fact it needs.
 
 ## Mode routing
 
 Read the dispatch prompt for a `Mode:` line.
-`implement`, `fix`, and `finalize` route to the section of that name below; no `Mode:` line routes to "Bundled".
+`implement`, `fix`, and `finalize` route to the section of that name below; no `Mode:` line routes to "Bundled (backwards compatible)".
 
 Route on the `Mode:` line of the latest message you received.
 Continuation rules: protocol section "Procedure Detail (Moved from the Agent)", "Continuations".
@@ -28,12 +28,12 @@ Echo the routed mode before pre-flight.
 
 ## How to follow a referenced skill file
 
-Read the file, execute its procedure inline; never invoke the slash command.
+Read the file and execute its procedure inline; never invoke the slash command.
 Detail: protocol "Procedure Detail (Moved from the Agent)", "Following a Referenced Skill File".
 
 ## Mode: implement
 
-Contract: dirty tree at end, no commit, `Implement-Report` at return. Full contract in `step-executor-protocol.md`.
+Contract: dirty tree out, no commit, `Implement-Report` at return. Full contract: `step-executor-protocol.md`.
 
 Procedure:
 
@@ -51,7 +51,7 @@ Procedure:
 
 ## Mode: fix
 
-Contract: dirty tree at start (no clean-tree check; a final sweep fix may start clean), dirty tree at end, no commit, `Fix-Report` at return. Full contract in `step-executor-protocol.md`.
+Contract: dirty tree in and out (a final sweep fix may start clean), no commit, `Fix-Report` at return. Full contract: `step-executor-protocol.md`.
 
 Procedure:
 
@@ -67,12 +67,12 @@ Procedure:
 6. Emit the `Fix-Report` block (template below). Deferred findings go in `Deferred:` with rule and one-line reason. Do not commit. Do not push.
    Report the ids as `Delta: <base>..<head>`, or `Delta: none` if either run failed or printed nothing.
 
-Detail and the tree snapshot command (repo root): protocol "Procedure Detail (Moved from the Agent)", "Fix Detail".
+Detail and the tree snapshot command: protocol "Fix Detail".
 
 ## Mode: finalize
 
-Contract: dirty tree at start (the work to commit), exactly ONE commit + push, clean tree at end, `Finalize-Report` at return. Full contract in `step-executor-protocol.md`.
-Detail: protocol "Procedure Detail (Moved from the Agent)", "Finalize Detail".
+Contract: dirty tree in, exactly ONE commit + push, clean tree out, `Finalize-Report` at return. Full contract: `step-executor-protocol.md`.
+Detail: protocol "Finalize Detail".
 
 Procedure:
 
@@ -97,19 +97,13 @@ Procedure:
 
 ## Bundled (backwards compatible)
 
-No `Mode:` line (pre-validator callers).
-
-Procedure:
-
-1. Run steps 1-7 of `Mode: implement` (all except the Implement-Report emission).
-2. Skip any validator handoff.
-3. Run steps 1-8 of `Mode: finalize` (not the Finalize-Report).
-4. Emit the bundled report block (template below).
+No `Mode:` line (pre-validator callers): run `implement` steps 1-7, then `finalize` steps 1-8, with no validator handoff.
+Flow and the bundled report template: protocol "Backwards-compatible bundled".
 
 ## Return report templates
 
 End your turn with EXACTLY the block for your mode, with no prose after it. Field meanings live in `step-executor-protocol.md`.
-Report budget (all modes): `Blockers:` and `Deferred:` are one line each; detail goes in the session summary, which the orchestrator never reads.
+Report budget: protocol "Report Budget".
 
 ### Mode: implement
 
@@ -161,20 +155,6 @@ Info-findings: <none | <count appended to commit body>>
 Blockers:   <none | <one-line description>>
 ```
 
-### Bundled (no Mode: line in dispatch)
-
-```
-Step:       <N>: <short description from todo.md>
-Files:      <comma-separated paths, ≤120 chars, truncate with …>
-Tests:      <command> → <exit-code> (<short result>)
-Commit:     <short-sha> <subject ≤80 chars>
-Push:       <ok | failed: <reason>>
-Status:     <clean | dirty: <reason>>
-TodoDelta:  <e.g. "[x] Step 3: Add user model">
-Lessons:    <added: <count> | none>
-Blockers:   <none | <one-line description>>
-```
-
 ### Failure (any mode)
 
 ```
@@ -184,4 +164,4 @@ Failure:    <one-line root cause>
 Action:     <what you tried, what's needed next>
 ```
 
-Stop after the block. No follow-up offers, no "let me know if...".
+Stop after the block.
