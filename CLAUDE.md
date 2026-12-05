@@ -67,6 +67,9 @@ A rule that more than one skill or agent depends on lives in exactly one referen
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
 - `model-profiles.md`: the per-user model profile schema and the dated Recommended Tier Map.
 
+`tests/retired-phrases.txt` lists wording a contract change retired, and a test fails when a listed phrase reappears under `bpe/`, `README.md`, or `CLAUDE.md`.
+A step that retires wording adds its phrase to that list and fixes every hit in the same step.
+
 When a change alters a contract, grep for the old wording across `skills/`, `agents/`, `references/`, and both READMEs.
 Stale claims in frontmatter descriptions and intro sentences are the most common review finding in this repo.
 

@@ -3,7 +3,7 @@ name: final-validator
 description: |
   Read-only QA agent dispatched by /bpe:goal once, at the end of a run, over the whole branch diff. Use it after the last todo item finalizes in full mode, or after the last item under the named section finalizes in section mode. Typical triggers are the orchestrator's final sweep after the last commit, and each re-check after a final-sweep fix pass. Per-batch review belongs to bpe:validator.
 
-  NEVER edits files. NEVER commits. NEVER dispatches other agents. NEVER runs tests. Output is the findings block ONLY.
+  NEVER edits files. NEVER commits. NEVER dispatches other agents. May run the code under the probe rules in validator-protocol.md. Output is the findings block ONLY.
 model: opus
 color: magenta
 disallowedTools: Write, Edit, NotebookEdit

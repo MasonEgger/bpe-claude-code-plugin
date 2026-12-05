@@ -62,7 +62,8 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 
 1. `git rev-parse --abbrev-ref HEAD`; abort if main/master: echo the RESUME block and STOP.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
-   Tree is untrusted: `git reset --hard && git clean -fd`; reset iter; redo the batch from mode=implement.
+   Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, dispatch the validator again alone, with no reset and the same iter.
+   Otherwise the tree is untrusted: `git reset --hard && git clean -fd`; reset iter; redo the batch from mode=implement.
    When the reset is denied, run `git stash push -u -m "goal-resume: <batch> <date>"`, say so, and continue; no executor or validator ever touches the stash.
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
    FRESH-CONTEXT RESET: this context holds no recorded agent id (no implement dispatch for the current batch, and no sweep fix dispatch) and `git status --short` is non-empty at turn start?
@@ -87,6 +88,14 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    On iter>=2 also pass `Previous findings:` (the previous pass's validated block) and `Fix delta:` (the `Delta:` value from the latest Fix-Report, unless it is `none`); see "Validator passes".
    After a finalize-red fix (step 7b) the pass before was clean, so `Previous findings:` is the synthesized finalize-test-failure block.
    Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`; exit 1 => Failure (malformed output), stop.
+   Tree check: before the dispatch run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py snapshot`, and after the report run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare`.
+   Only the validator runs between the two, because the loop makes one dispatch per turn.
+   Exit 0: continue.
+   Exit 1 (no snapshot recorded, or a git error): Failure, echo the stderr message, echo RESUME, STOP.
+   `untracked-only`: the findings stand, and the next executor dispatch (fix or finalize) starts with a `Delete:` line listing the paths, which the executor removes before any other work.
+   `batch-files`: the pass is void; send mode=fix with a `Restore:` line carrying the paths and the recorded tree id and no findings block, and the executor runs `git restore --source=<recorded tree> --worktree -- <paths>`.
+   Then dispatch the validator again once, with the same iter; its block+warn count replaces the voided pass's count.
+   `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
 6. Verdict handling: clean OR only info => record a count of 0 for this pass; next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>").
    block/warn => record this pass's block+warn count, then apply "Iteration cap".
    Under the cap (iter<3; or iter is 3 or 4 and the count is strictly lower than the previous pass's) => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4); iter+=1.
@@ -164,7 +173,8 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 A cold Agent dispatch (including a cold fallback) that ends without its report block (`Implement-Report`, `Fix-Report`, `Finalize-Report`, or a ```findings``` block) was interrupted: a usage-limit pause, a crash, or a killed subagent.
 The tree it leaves behind is untrusted; a half-applied edit is worse than no edit, because the next dispatch builds on it without knowing it is partial.
 A SendMessage continuation with no report block is not an interruption; it takes the cold fallback in the same mode first, with no reset.
-A dirty tree with no agent id recorded in the current context is treated the same way, because it is what a CHECKPOINT resume leaves behind (see "### Checkpoint").
+A dirty tree with no agent id recorded in the current context is treated as an interrupted dispatch and reset, because it is what a CHECKPOINT resume leaves behind (see "### Checkpoint").
+A validator dispatch with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter; the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
 
 Recovery, run by the orchestrator at the start of the next turn, before anything else:
 
@@ -188,6 +198,8 @@ Every path that ends a batch or a run, and who acts next.
 | Trigger | Retry | What the Owner Does |
 |---|---|---|
 | The iteration cap stops a batch (see "Iteration cap") | none | Read the unresolved findings in the Failure block, fix the code or the plan's Tools block, then resume with `/goal @goal.md`. |
+| A tree-check violation around a validator dispatch (`repo-state`, or a second violation in the batch) | the repair in Per Turn step 5, once | Read the paths `goal-state.py compare` listed, undo what changed them, then resume. |
+| `goal-state.py compare` exits 1 (no snapshot, or a git error) | none | Read the stderr message, fix the snapshot or git error, then resume. |
 | A findings block fails `validate-findings.py` (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | The validator returns `Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
@@ -241,17 +253,47 @@ A pass with `iter` of 2 or more is a re-check, and its dispatch carries two extr
   The field is left out when the report says `Delta: none`.
 
 After a finalize-red fix, the validator pass before it was clean, so `Previous findings:` holds the synthesized `finalize-test-failure` block.
-The validator never runs tests, so it does not try to confirm that finding resolved; it reads the fix delta and reviews the diff as usual.
+The validator may rerun the failing test under the probe rules in "## Probes and the Scratch Copy" to confirm the finding is resolved; the executor's finalize run stays the gate.
 
 The validator is still cold and still reviews the whole diff.
 The two fields order its work: confirm that each earlier `block` and `warn` is resolved, read the fix delta for side effects of the fix, then review the rest.
 A fix adds new text and new rules, and a rule added by a fix can contradict a contract elsewhere; the delta puts those lines in front of the reviewer.
 
+## Probes and the Scratch Copy
+
+A validator may run the code it reviews: entry points, CLIs, single tests, and scratch scripts against inputs it writes.
+The verification command at finalize stays the executor's gate; a probe adds evidence and does not replace it.
+
+The ban, for both validators:
+
+- No `Edit` or `Write`, and no dispatching agents.
+- No git command that changes HEAD, a ref, the real index, the stash, or the working tree.
+- Allowed git: any command that changes none of HEAD, refs, the real index, the stash, or the working tree, such as `diff`, `status`, `log`, `show`, `blame`, `merge-base`, `rev-parse`, and `ls-files`, plus the temporary-index commands below, plus `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree`.
+
+The temporary-index commands, with `<probes>` the validator's probes directory:
+
+```bash
+cp "$(git rev-parse --git-dir)/index" <probes>/index
+GIT_INDEX_FILE=<probes>/index git add -A
+GIT_INDEX_FILE=<probes>/index git write-tree
+GIT_INDEX_FILE=<probes>/index git checkout-index -a --prefix=<probes>/tree/
+```
+
+Probe rules:
+
+- Every file the validator writes lives in its probes directory, made with `mktemp -d` outside the repo.
+- The working directory is the repo root only when the code needs it.
+- Set `PYTHONDONTWRITEBYTECODE=1` and pass `-p no:cacheprovider` to pytest; use the equivalent for other tools.
+- Never install into the project environment.
+- No network unless the section's Tools block allows it.
+- A trial fix is made only in `<probes>/tree/`, exported as above. There is no `git worktree`.
+- At its start the validator records `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree` and reports that id and its probes directory in `notes` until the findings schema carries keys for them.
+
 ## Finalize-red recovery
 
 A `mode=finalize` dispatch runs the test suite one final time before it commits.
 When that run goes red, the executor returns a `Failure:` block carrying the failing test output instead of a `Finalize-Report`.
-The orchestrator, not the validator, recovers from it; the validator never runs tests, so it cannot produce this finding on its own.
+The orchestrator, not the validator, recovers from it, because the finalize run is the executor's gate and the validator's probes do not replace it.
 
 The orchestrator synthesizes a findings block holding a single finding:
 
@@ -482,7 +524,7 @@ A section whose Tools block is `none` gets no validator dispatch and relies on t
 
 ## Hard rules
 
-- Validator never edits files, never commits, never dispatches other agents.
+- Validator never edits files, never commits, never dispatches other agents, and never runs a git command that changes repo state; probes follow "## Probes and the Scratch Copy".
 - Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean).
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Orchestrator never commits, never edits, never bypasses the iteration cap.
@@ -495,8 +537,8 @@ A section whose Tools block is `none` gets no validator dispatch and relies on t
 ### Intro and Inputs
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every invocation. It is the source of truth for the findings schema, severity semantics, and the dispatch state machine you live inside.
-Read-only means no `Edit`, no `Write`, no `git add`, no `git commit`, no `git push`. `disallowedTools` removes `Write`, `Edit`, and `NotebookEdit` so file edits are impossible; the no-`git add`/`git commit`/`git push` rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
-Running linters declared in the section's `Linters:` list is in scope; the project test suite is not.
+Read-only means no `Edit`, no `Write`, and no git command that changes repo state (the ban in "## Probes and the Scratch Copy"). `disallowedTools` removes `Write`, `Edit`, and `NotebookEdit` so file edits are impossible; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
+Running declared linters and probes is in scope under "## Probes and the Scratch Copy".
 The orchestrator parses your final block; anything outside it is noise.
 Read the changed files in full with the Read tool; the diff alone misses surrounding context that often matters for domain rules.
 `.ai-sessions/implementation-notes.md`: any `## Step N` section corresponds to a documented mid-step deviation from plan.md; treat those as accepted context when evaluating the diff, not as findings to flag. File format is documented in the "implementation-notes.md Format" section of `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`.
@@ -504,7 +546,7 @@ The executor's `mode=fix` parses your output; the orchestrator gates the fix loo
 Parse the dispatch prompt fields at the top of your turn.
 Echo what you parsed in user-facing text so the orchestrator transcript captures it.
 Verify your understanding of the schema and severity ladder.
-The executor verifies the test suite; you verify the diff against domain rules.
+The executor's finalize run is the test gate; you verify the diff against domain rules, and you may run the code under the probe rules.
 Output is the findings block with no prose preamble and no follow-up offers.
 
 ### Linter Output Mapping
@@ -529,7 +571,7 @@ Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) and review
 Then review the rest of the diff as on a first pass.
 The earlier findings tell you what was already seen; they do not limit what you may report.
 A `finalize-test-failure` finding in `Previous findings:` came from the orchestrator after a red finalize test run.
-You never run tests, so do not try to confirm it resolved; read the fix delta for it and review the diff as usual.
+To confirm it resolved, rerun the failing test under the probe rules, then read the fix delta and review the diff as usual.
 
 ### Thorough Passes
 
@@ -547,7 +589,7 @@ A thorough pass is still a grounded one: a preference with no behavioral consequ
 ### Anti-patterns
 
 - Do not report style nits the consulted skill or MCP does not actually call out. Grounded findings only.
-- Do not run the test suite. That is the executor's job. If the diff appears to break tests, that is a tests problem, not a validator problem. Declared linters and the findings-block validation script are the only subprocesses you run beyond obtaining the diff.
+- Do not break the probe rules: every file you write lives in your probes directory, and no git command changes repo state. See "## Probes and the Scratch Copy".
 - Do not emit findings without a `rule` for `block` severity. Block-level findings must name the rule they violate so the user can verify the call.
 - Do not stack many `info` findings to look thorough. Info is for noteworthy context, not commentary.
 - Do not ration findings across passes.
