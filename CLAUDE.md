@@ -90,7 +90,7 @@ The playbook path in `goal.md` is the absolute plugin root, filled in by the ren
 The parent session is the orchestrator and makes exactly one dispatch per turn.
 
 Per batch: the executor implements (uncommitted), the read-only validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
-At the end of a full or section run, `final-validator` sweeps the whole branch diff.
+At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 
 ### Model Tiers

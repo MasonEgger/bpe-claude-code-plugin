@@ -45,8 +45,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 7: Follow-Ups and the Final Sweep
 
-- [ ] Step 1: Record Follow-Ups
-- [ ] Step 2: Make the Final Sweep an Attack Pass
+- [x] Step 1: Record Follow-Ups
+- [x] Step 2: Make the Final Sweep an Attack Pass
 
 ## Section 8: Seeded Fixtures
 

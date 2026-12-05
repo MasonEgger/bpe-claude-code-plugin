@@ -61,7 +61,7 @@ Per-mode additions:
   The executor skips the clean-tree check, the fix steps, and the todo check-off, since the tree already holds the work and the steps are already checked.
   It clears the failing command, runs the tests and "### Self-Check" again, and returns the same report format.
   For `fix`, the line also carries the first report's `Delta:`, and the executor reports `Findings: 0 received`, `Applied: 0`, `Sites: none`, `Evidence-reruns: none`, and a `Delta:` that keeps the first report's base id and takes the new head id.
-- `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is not fixed here (the orchestrator hands `info` to `finalize` for the commit body). A malformed findings block is a hard `Failure:`.
+- `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is not fixed here, except an `info` finding with a one-line `suggested_fix`, which is applied with the must-fix findings (the orchestrator hands every `info` finding, applied or not, to `finalize`; see "Finalize-Red and Info Findings" in `validator-protocol.md`). A malformed findings block is a hard `Failure:`.
   It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Rounds" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
   It stages the fixed files and the session summary (slug `goal-final-sweep`), leaves todo.md alone, and reports `TodoDelta: none`.
@@ -107,7 +107,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Step:` | Same as implement. |
 | `Iter:` | Fix-loop iteration received from orchestrator (1 to 3): the number of the validator pass whose findings this fix applies. |
 | `Findings:` | Count received: `B block, W warn, I info`. |
-| `Applied:` | Count of block+warn findings actually fixed. |
+| `Applied:` | Count of block+warn findings actually fixed, plus any one-line info fixes applied. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for findings that would not fix without breaking tests. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
@@ -257,7 +257,7 @@ It is gitignored; never stage it.
 ### Fix Detail
 
 The orchestrator paste-includes a JSON block tagged `findings`.
-Group findings: separate `block` and `warn` (must fix) from `info` (record only; the orchestrator hands `info` to `mode=finalize` for the commit body; do not fix here).
+Group findings: separate `block` and `warn` (must fix) from `info` (record only; the orchestrator hands `info` to `mode=finalize` for the commit body and the summary's `## Follow-Ups`; do not fix here, except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`).
 For each block or warn finding, read the file and the surrounding context, apply the fix, and run the test suite.
 Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
 A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
@@ -323,6 +323,8 @@ Lessons: be conservative; most batches add zero lessons.
 Lessons: read `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` and apply its "Capturing Lessons" rules inline to append to `.ai-sessions/lessons.md`.
 The commit subject names the batch, and the body lists each step's title on its own line.
 If the dispatch prompt contained an `Info findings:` block, append a corresponding short section to the commit message body listing each info finding's rule and message on its own line.
+Write the same findings to the summary's `## Follow-Ups` section, one bullet each as `<file>[:<line>] (<rule>): <message>`, and leave the section out when the block is absent.
+A `<base>..<head>` pair line in that block (an unconfirmed delta) goes in the commit body only; it is not a finding and gets no bullet.
 For `Step: sweep` (the final sweep's fixes), stage the fixed files and the session summary.
 Push goes to the current branch's upstream; if push fails (auth, conflict, hook), do NOT retry; capture the error verbatim in your report and stop.
 Skip `/init`: it is too heavy per batch; the user runs it manually after the goal converges.

@@ -36,7 +36,7 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 |---|---|---|
 | `bpe:step-executor` | sonnet | Worker for `/bpe:goal` autonomous runs. Executes one batch of plan steps per invocation (a batch of one is a step) in `implement`, `fix`, or `finalize` mode. The same agent stays warm across a batch's modes through SendMessage. |
 | `bpe:validator` | opus | Read-only QA reviewer dispatched cold between `implement` and `finalize`. Checks the uncommitted diff against declared skills, MCPs, and linters, and against the spec's fences (Invariants, Non-goals, Deferred); returns a structured findings block. |
-| `bpe:final-validator` | opus | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
+| `bpe:final-validator` | opus | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff, as an attack pass that runs the code. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
 | `bpe:cheap-research` | sonnet | Fast, cheap external research: tool discovery, docs lookup, quick fact-checks. Dispatched by `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` when they need external info. |
 
 ## The BPE Loop
@@ -154,6 +154,7 @@ A third pass is the last; the only stop is a `block` at that pass, which the orc
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.
+The sweep is an attack pass: it runs the code and tries to break each new or changed entry point, reads the `## Follow-Ups` sections of the branch's session summaries, and reads every fix delta that finalized without a confirm.
 If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
 

@@ -83,6 +83,13 @@ _Omit this section entirely if the session was not driven by `/goal` / `/bpe:goa
 - {Interesting patterns, noteworthy moments, or highlights}
 - ...
 
+## Follow-Ups
+
+_Optional. Leave this section out when the batch has no `info` findings._
+
+- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding}
+- ...
+
 ## Suggested Skills for Next Session
 
 - {Skill name (e.g. `python:python`): one-line note on why it matters for the likely next step}
