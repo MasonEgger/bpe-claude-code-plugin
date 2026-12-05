@@ -78,7 +78,11 @@ if mode == "prose":
     sys.exit(0)
 block = open(os.environ["FAKE_BLOCK"], encoding="utf-8").read()
 result = "Notes before the block.\\n```findings\\n" + block + "\\n```\\n"
-print(json.dumps({{"is_error": False, "result": result}}))
+usage = {{os.environ.get("FAKE_MODEL", "claude-opus-5-5"): {{"inputTokens": 1200, "outputTokens": 340}}}}
+envelope = {{"is_error": False, "result": result, "total_cost_usd": 0.25, "num_turns": 7}}
+if os.environ.get("FAKE_USAGE", "1") == "1":
+    envelope["modelUsage"] = usage
+print(json.dumps(envelope))
 """
 
 
@@ -166,7 +170,7 @@ class TestPromptAndCommand:
         assert "Class sites: none" in prompt
 
     def test_the_agent_option_path_selects_the_validator_and_sends_the_prompt_on_stdin(self, ev: ModuleType) -> None:
-        argv, stdin = ev.build_command("claude", "PROMPT", use_agent_option=True)
+        argv, stdin = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=True)
         assert argv[:2] == ["claude", "-p"]
         assert argv[argv.index("--agent") + 1] == "bpe:validator"
         assert argv[argv.index("--plugin-dir") + 1] == str(REPO_ROOT / "bpe")
@@ -178,7 +182,7 @@ class TestPromptAndCommand:
     def test_the_spawned_session_disables_the_installed_plugin_of_the_same_name(
         self, ev: ModuleType, use_agent_option: bool
     ) -> None:
-        argv, _ = ev.build_command("claude", "PROMPT", use_agent_option=use_agent_option)
+        argv, _ = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=use_agent_option)
         settings = json.loads(argv[argv.index("--settings") + 1])
         assert settings == {"enabledPlugins": {"bpe@bpe": False}}
 
@@ -187,7 +191,7 @@ class TestPromptAndCommand:
             ev.build_command("claude", "PROMPT", True)
 
     def test_the_fallback_path_dispatches_through_the_agent_tool(self, ev: ModuleType) -> None:
-        argv, stdin = ev.build_command("claude", "PROMPT", use_agent_option=False)
+        argv, stdin = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=False)
         assert "--agent" not in argv
         assert "bpe:validator" in stdin
         assert "PROMPT" in stdin
@@ -515,3 +519,174 @@ class TestDocstrings:
             if raises and "Raises:" not in doc:
                 problems.append(f"{where}: no Raises section")
         assert not problems, "\n".join(problems)
+
+
+class TestModel:
+    def test_the_model_is_passed_to_claude(self, ev: ModuleType) -> None:
+        argv, _ = ev.build_command("claude", "PROMPT", model="sonnet", use_agent_option=True)
+        assert argv[argv.index("--model") + 1] == "sonnet"
+
+    def test_the_default_model_is_opus_and_the_dry_run_says_so(
+        self, ev: ModuleType, fake_claude: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert ev.main(["--dry-run", "--claude", str(fake_claude)]) == 0
+        assert "model: opus" in capsys.readouterr().out
+
+    def test_a_run_requests_the_model_and_prints_the_one_the_session_reported(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        monkeypatch.setenv("FAKE_MODEL", "claude-sonnet-5-5")
+        code = ev.main(["--claude", str(fake_claude), "--fixture", "first-review", "--runs", "1", "--model", "sonnet"])
+        out = capsys.readouterr().out
+        assert code == 0
+        argv = log_entries(tmp_path)[0]["argv"]
+        assert isinstance(argv, list)
+        assert argv[argv.index("--model") + 1] == "sonnet"
+        assert "requested model: sonnet" in out
+        assert "models reported: claude-sonnet-5-5 (in 1200, out 340)" in out
+        assert "cost $0.25" in out
+        assert "turns 7" in out
+        assert "MODEL MISMATCH" not in out
+
+    def test_a_session_that_ran_on_another_model_is_flagged(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        monkeypatch.setenv("FAKE_MODEL", "claude-fable-5-2")
+        ev.main(["--claude", str(fake_claude), "--fixture", "first-review", "--runs", "1", "--model", "opus"])
+        out = capsys.readouterr().out
+        assert "models reported: claude-fable-5-2" in out
+        assert "MODEL MISMATCH: requested opus" in out
+
+    def test_a_session_that_reports_no_model_says_so(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        monkeypatch.setenv("FAKE_USAGE", "0")
+        ev.main(["--claude", str(fake_claude), "--fixture", "first-review", "--runs", "1"])
+        out = capsys.readouterr().out
+        assert "models reported: none (the session output named no model)" in out
+
+    def test_min_pass_defaults_to_the_run_count_when_fewer_than_two_runs(
+        self, ev: ModuleType, fake_claude: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert ev.main(["--dry-run", "--claude", str(fake_claude), "--runs", "1"]) == 0
+        assert "1 runs, min pass 1" in capsys.readouterr().out
+
+
+class TestRunDetails:
+    def run_with(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        findings: list[dict[str, object]],
+        *extra: str,
+    ) -> int:
+        set_block(tmp_path, monkeypatch, findings)
+        code: int = ev.main(["--claude", str(fake_claude), "--fixture", "first-review", "--runs", "1", *extra])
+        return code
+
+    def test_a_miss_names_the_item_where_it_is_and_how_to_reproduce_it(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        without_double_sum = [FIRST_REVIEW_FINDINGS[0], FIRST_REVIEW_FINDINGS[2]]
+        code = self.run_with(ev, fake_claude, tmp_path, monkeypatch, without_double_sum)
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "matched: unchecked-int-class, stale-readme-usage" in out
+        assert "missed: duplicate-name-double-sum" in out
+        assert "expected block at tally/by_name.py:39 (instance)" in out
+        assert "probe: printf" in out
+        assert "reference fix: fix-bug.patch" in out
+
+    def test_the_findings_the_validator_reported_are_listed(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        out = capsys.readouterr().out
+        assert "reported findings (3):" in out
+        assert (
+            "block tally/by_name.py:15 robustness.unchecked-int [class; sites tally/by_name.py:15, "
+            "tally/by_name.py:30]: int() on CSV fields with no check; a non-integer row crashes the CLI"
+        ) in out
+        assert "warn README.md:5 (no rule): README still says there are no options" in out
+
+    def test_a_violation_names_the_forbidden_item_and_its_limit(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        graded_up = {"severity": "warn", "file": "tally/by_name.py", "line": 48, "message": "division by zero"}
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, [*FIRST_REVIEW_FINDINGS, graded_up])
+        out = capsys.readouterr().out
+        assert "violations: unreachable-share-division" in out
+        assert "tally/by_name.py:48 may be at most info" in out
+
+    def test_a_failed_run_prints_its_error_in_the_details(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("FAKE_MODE", "prose")
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, [])
+        out = capsys.readouterr().out
+        assert "error: no findings block in the result" in out
+        assert "reported findings: none (the run was not scored)" in out
+
+    def test_each_run_is_saved_when_an_output_directory_is_given(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        saved = tmp_path / "results"
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS, "--output-dir", str(saved))
+        record = json.loads((saved / "first-review-run1.json").read_text(encoding="utf-8"))
+        assert record["requested_model"] == "opus"
+        assert list(record["models"]) == ["claude-opus-5-5"]
+        assert record["score"] == {
+            "matched": ["unchecked-int-class", "duplicate-name-double-sum", "stale-readme-usage"],
+            "missed": [],
+            "violations": [],
+            "extras": 0,
+        }
+        assert record["findings_block"]["findings"] == FIRST_REVIEW_FINDINGS
+        assert "Notes before the block." in record["result"]
+        assert record["tree_untouched"] is True
+        assert f"saved: {saved / 'first-review-run1.json'}" in capsys.readouterr().out

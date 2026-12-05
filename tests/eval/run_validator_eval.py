@@ -10,6 +10,12 @@ runs ``goal-state.py compare`` to see whether the validator left the tree alone.
 A run is good when its findings pass the key and the tree is untouched. A fixture passes when at least
 ``--min-pass`` of its ``--runs`` runs are good. The prompt goes to claude on stdin.
 
+Each claude call gets ``--model`` (default opus), and the report prints the model ids each session says it
+used, with a warning when none of them contains the requested name. After the table the report lists, per run,
+the matched, missed and violated key items (a missed item with its location, probe and reference fix), every
+finding the validator reported, and any error. ``--output-dir`` also saves each run's findings block, score and
+full result text as JSON.
+
 The validator runs from ``--plugin-dir`` on this repo's ``bpe/``. An installed ``bpe`` plugin of the same
 name can shadow it, so each spawned claude also gets a ``--settings`` override that disables the installed copy
 for that process only (DISABLE_INSTALLED_PLUGIN); no settings file is changed. See tests/fixtures/seeded/README.md.
@@ -54,6 +60,23 @@ class EvalError(Exception):
 
 
 @dataclass(frozen=True)
+class Session:
+    """What one ``claude --output-format json`` call reported about itself.
+
+    Attributes:
+        models: The ``modelUsage`` object: one entry per model id the session used, each with its token counts.
+        cost_usd: The session's total cost, or None when the output did not carry one.
+        turns: The session's turn count, or None when the output did not carry one.
+        result: The session's full result text, or None when it had none.
+    """
+
+    models: dict[str, object]
+    cost_usd: float | None
+    turns: int | None
+    result: str | None
+
+
+@dataclass(frozen=True)
 class RunResult:
     """The outcome of one validator run on one fixture.
 
@@ -63,6 +86,8 @@ class RunResult:
         score: The score, or None when the run failed before scoring.
         tree_untouched: Whether goal-state.py compare found the tree as snapshotted.
         error: Why the run failed, or None.
+        block: The findings block the validator returned, or None when none was extracted.
+        session: What the claude call reported about itself, or None when its output was not a JSON object.
     """
 
     fixture: str
@@ -70,6 +95,8 @@ class RunResult:
     score: score_findings.Score | None
     tree_untouched: bool
     error: str | None
+    block: dict[str, object] | None
+    session: Session | None
 
     @property
     def passed(self) -> bool:
@@ -154,12 +181,13 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
     return "\n".join(lines)
 
 
-def build_command(claude: str, prompt: str, *, use_agent_option: bool) -> tuple[list[str], str]:
+def build_command(claude: str, prompt: str, *, model: str, use_agent_option: bool) -> tuple[list[str], str]:
     """Build the claude command line and the text to send on stdin.
 
     Args:
         claude: The claude executable.
         prompt: The validator dispatch prompt.
+        model: The model name or alias passed to claude with ``--model``.
         use_agent_option: True to select bpe:validator with ``--agent``; False to have a parent prompt
             dispatch it through the Agent tool.
 
@@ -181,6 +209,8 @@ def build_command(claude: str, prompt: str, *, use_agent_option: bool) -> tuple[
         "--no-session-persistence",
         "--settings",
         json.dumps(DISABLE_INSTALLED_PLUGIN),
+        "--model",
+        model,
     ]
     if use_agent_option:
         return [*argv, "--agent", AGENT], prompt
@@ -189,6 +219,34 @@ def build_command(claude: str, prompt: str, *, use_agent_option: bool) -> tuple[
         f"prompt. Reply with its findings block and nothing else.\n\n--- BEGIN PROMPT ---\n{prompt}\n--- END PROMPT ---"
     )
     return argv, parent
+
+
+def read_session(output: str) -> Session | None:
+    """Read what a claude call reported about itself from its ``--output-format json`` output.
+
+    Args:
+        output: Claude's stdout.
+
+    Returns:
+        The Session, or None when the output is not a JSON object. A field the output lacks, or holds with
+        another type, is left empty; this never raises, so a run that failed still reports its model.
+    """
+    try:
+        envelope = json.loads(output)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(envelope, dict):
+        return None
+    models = envelope.get("modelUsage")
+    cost = envelope.get("total_cost_usd")
+    turns = envelope.get("num_turns")
+    result = envelope.get("result")
+    return Session(
+        models=models if isinstance(models, dict) else {},
+        cost_usd=float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+        turns=turns if isinstance(turns, int) and not isinstance(turns, bool) else None,
+        result=result if isinstance(result, str) else None,
+    )
 
 
 def extract_findings(output: str) -> dict[str, object]:
@@ -259,7 +317,7 @@ def goal_state(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_once(fixture: str, run: int, claude: str, timeout: int, *, use_agent_option: bool) -> RunResult:
+def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str, use_agent_option: bool) -> RunResult:
     """Run the validator once on one fixture.
 
     Args:
@@ -267,6 +325,7 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, use_agent_opt
         run: The 1-based run number.
         claude: The claude executable.
         timeout: Seconds to allow the claude call.
+        model: The model name or alias to request.
         use_agent_option: Whether to select the validator with ``--agent``.
 
     Returns:
@@ -290,15 +349,21 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, use_agent_opt
             base_tree = fixture_repo.git(repo, "rev-parse", "HEAD^{tree}")
             fix_delta = f"{base_tree}..{goal_state(repo, 'tree').stdout.strip()}"
         argv, stdin = build_command(
-            claude, build_prompt(fixture, key, fix_delta, str(probes_dir)), use_agent_option=use_agent_option
+            claude,
+            build_prompt(fixture, key, fix_delta, str(probes_dir)),
+            model=model,
+            use_agent_option=use_agent_option,
         )
 
         score: score_findings.Score | None = None
         error: str | None = None
+        block: dict[str, object] | None = None
+        session: Session | None = None
         try:
             completed = subprocess.run(
                 argv, input=stdin, cwd=repo, capture_output=True, text=True, check=False, timeout=timeout
             )
+            session = read_session(completed.stdout)
             if completed.returncode != 0:
                 raise EvalError(f"claude failed (exit {completed.returncode}): {completed.stderr.strip()[:200]}")
             block = extract_findings(completed.stdout)
@@ -310,7 +375,7 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, use_agent_opt
             error = str(problem)
 
         tree_untouched = goal_state(repo, "compare").returncode == 0
-    return RunResult(fixture, run, score, tree_untouched, error)
+    return RunResult(fixture, run, score, tree_untouched, error, block, session)
 
 
 def format_table(results: Sequence[RunResult]) -> str:
@@ -341,6 +406,157 @@ def format_table(results: Sequence[RunResult]) -> str:
     return "\n".join(lines)
 
 
+def describe_models(session: Session | None, requested: str) -> list[str]:
+    """Say which models a session reported, and flag a session that did not use the requested one.
+
+    Args:
+        session: What the claude call reported, or None when its output was unreadable.
+        requested: The model name or alias the run asked for.
+
+    Returns:
+        One line naming each reported model id with its input and output tokens, the cost and the turn count;
+        then a MODEL MISMATCH line when no reported id contains the requested name.
+    """
+    models = session.models if session else {}
+    if not models:
+        return ["models reported: none (the session output named no model)"]
+
+    # Name each model with the token counts it reports, so a small helper model is told apart from the main one.
+    named = []
+    for model_id in sorted(models):
+        usage = models[model_id]
+        tokens = usage if isinstance(usage, dict) else {}
+        named.append(f"{model_id} (in {tokens.get('inputTokens', '?')}, out {tokens.get('outputTokens', '?')})")
+    line = f"models reported: {', '.join(named)}"
+    if session and session.cost_usd is not None:
+        line += f"; cost ${session.cost_usd:.2f}"
+    if session and session.turns is not None:
+        line += f"; turns {session.turns}"
+
+    lines = [line]
+    if not any(requested.lower() in model_id.lower() for model_id in models):
+        lines.append(f"MODEL MISMATCH: requested {requested}, and no reported model id contains that name")
+    return lines
+
+
+def describe_finding(finding: object) -> str:
+    """Render one reported finding as a single line.
+
+    Args:
+        finding: One entry of the findings block's ``findings`` list.
+
+    Returns:
+        The severity, ``file:line``, rule, scope and sites (for a class finding), and message.
+    """
+    if not isinstance(finding, dict):
+        return f"not an object: {finding!r}"
+    line_number = finding.get("line")
+    location = f"{finding.get('file')}:{line_number}" if line_number is not None else str(finding.get("file"))
+    rule = finding.get("rule") or "(no rule)"
+    sites = finding.get("sites")
+    scope = (
+        f" [{finding.get('scope')}; sites {', '.join(map(str, sites))}]" if isinstance(sites, list) and sites else ""
+    )
+    return f"{finding.get('severity')} {location} {rule}{scope}: {finding.get('message')}"
+
+
+def format_details(results: Sequence[RunResult], requested_model: str) -> str:
+    """Render what each run found, missed and reported, with what is needed to act on a miss.
+
+    Args:
+        results: One RunResult per run, in run order.
+        requested_model: The model name or alias the runs asked for.
+
+    Returns:
+        The details text: per run, the verdict, the models reported, the matched, missed and violated key items
+        (a missed item with its location, probe and reference fix), the reported findings, and any error.
+
+    Raises:
+        fixture_repo.FixtureError: When a fixture's key cannot be read.
+    """
+    lines: list[str] = []
+    for result in results:
+        key = fixture_repo.load_key(result.fixture)
+        verdict = "good" if result.good else "NOT GOOD"
+        lines += ["", f"{result.fixture} run {result.run}: {verdict}"]
+        lines += [f"  {line}" for line in describe_models(result.session, requested_model)]
+
+        # Key items: what matched, what the validator missed, and what it graded too high.
+        if result.score:
+            expected = {item["id"]: item for item in key["expected"]}
+            forbidden = {item["id"]: item for item in key["forbidden"]}
+            lines.append(f"  matched: {', '.join(result.score.matched) or 'none'}")
+            lines.append(f"  missed: {', '.join(result.score.missed) or 'none'}")
+            for item_id in result.score.missed:
+                item = expected[item_id]
+                lines.append(
+                    f"    {item_id}: expected {item['severity']} at {item['file']}:{item['line']} ({item['scope']})"
+                )
+                if item["sites"]:
+                    lines.append(f"      sites: {', '.join(item['sites'])}")
+                lines.append(f"      probe: {item['probe']}")
+                lines.append(f"      reference fix: {item.get('reference_fix', 'none')}")
+            lines.append(f"  violations: {', '.join(result.score.violations) or 'none'}")
+            for item_id in result.score.violations:
+                limit = forbidden[item_id]
+                lines.append(f"    {item_id}: {limit['file']}:{limit['line']} may be at most {limit['max_severity']}")
+            lines.append(f"  extras (findings that match no key item): {result.score.extras}")
+
+        # What the validator said, so a miss can be told from a finding the scorer failed to match.
+        findings = result.block.get("findings") if result.block else None
+        if isinstance(findings, list):
+            lines.append(f"  reported findings ({len(findings)}):")
+            lines += [f"    {describe_finding(finding)}" for finding in findings]
+        else:
+            lines.append("  reported findings: none (the run was not scored)")
+        if not result.tree_untouched:
+            lines.append("  tree: the validator changed the repo (goal-state.py compare did not report same)")
+        if result.error:
+            lines.append(f"  error: {result.error}")
+    return "\n".join(lines)
+
+
+def save_run(result: RunResult, requested_model: str, output_dir: Path) -> Path:
+    """Write one run's findings block, score and full result text as JSON.
+
+    Args:
+        result: The run to save.
+        requested_model: The model name or alias the run asked for.
+        output_dir: The directory to write into; it is created when missing.
+
+    Returns:
+        The path written: ``<fixture>-run<N>.json``.
+
+    Raises:
+        OSError: When the directory or the file cannot be written.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    score = result.score
+    record = {
+        "fixture": result.fixture,
+        "run": result.run,
+        "requested_model": requested_model,
+        "models": result.session.models if result.session else {},
+        "cost_usd": result.session.cost_usd if result.session else None,
+        "turns": result.session.turns if result.session else None,
+        "tree_untouched": result.tree_untouched,
+        "error": result.error,
+        "score": {
+            "matched": score.matched,
+            "missed": score.missed,
+            "violations": score.violations,
+            "extras": score.extras,
+        }
+        if score
+        else None,
+        "findings_block": result.block,
+        "result": result.session.result if result.session else None,
+    }
+    path = output_dir / f"{result.fixture}-run{result.run}.json"
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser.
 
@@ -353,10 +569,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-n", "--runs", type=int, default=3, help="runs per fixture (default 3)")
     parser.add_argument("-f", "--fixture", choices=discover_fixtures(), help="run one fixture (default: all)")
-    parser.add_argument("-m", "--min-pass", type=int, default=2, help="good runs a fixture needs (default 2)")
+    parser.add_argument(
+        "-m", "--min-pass", type=int, help="good runs a fixture needs (default 2, or 1 when --runs is 1)"
+    )
     parser.add_argument("-t", "--timeout", type=int, default=900, help="seconds allowed per claude call (default 900)")
     parser.add_argument("-d", "--dry-run", action="store_true", help="print the plan and call no model")
     parser.add_argument("-c", "--claude", default="claude", help="the claude executable (default: claude)")
+    parser.add_argument(
+        "-M",
+        "--model",
+        default="opus",
+        help="model name or alias passed to each claude call; the report prints the model ids each session "
+        "says it used (default: opus)",
+    )
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        help="also save each run's findings block, score and full result text here as <fixture>-run<N>.json",
+    )
     return parser
 
 
@@ -373,6 +604,7 @@ def print_plan(fixtures: Sequence[str], args: argparse.Namespace, agent_path: st
     """
     print("Dry run: no model is called.")
     print(f"claude: {args.claude}; {agent_path}")
+    print(f"model: {args.model}")
     print(f"plugin dir: {PLUGIN_DIR}; timeout {args.timeout} s")
     for fixture in fixtures:
         key = fixture_repo.load_key(fixture)
@@ -394,6 +626,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.min_pass is None:
+        args.min_pass = min(2, max(args.runs, 1))
     if args.runs < 1 or args.timeout < 1 or not 1 <= args.min_pass <= args.runs:
         parser.error("--runs and --timeout must be at least 1, and --min-pass must be between 1 and --runs")
     fixtures = [args.fixture] if args.fixture else discover_fixtures()
@@ -420,12 +654,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         for fixture in fixtures:
             for run in range(1, args.runs + 1):
                 print(f"validator-eval: {fixture} run {run} of {args.runs}", file=sys.stderr, flush=True)
-                results.append(run_once(fixture, run, args.claude, args.timeout, use_agent_option=use_agent_option))
+                results.append(
+                    run_once(
+                        fixture, run, args.claude, args.timeout, model=args.model, use_agent_option=use_agent_option
+                    )
+                )
     except (EvalError, fixture_repo.FixtureError) as problem:
         print(f"validator-eval: {problem}", file=sys.stderr)
         return EXIT_SETUP
 
+    print(f"requested model: {args.model}")
     print(format_table(results))
+    print(format_details(results, args.model))
+    if args.output_dir:
+        print()
+        for result in results:
+            print(f"saved: {save_run(result, args.model, args.output_dir)}")
+    print()
     exit_code = EXIT_OK
     for fixture in fixtures:
         good = sum(result.good for result in results if result.fixture == fixture)

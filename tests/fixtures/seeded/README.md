@@ -99,8 +99,9 @@ The result passes when nothing is missed and nothing is violated.
 ## Running the Eval
 
 ```bash
-just validator-eval          # 3 runs per fixture
+just validator-eval          # 3 runs per fixture on opus
 just validator-eval 5        # 5 runs per fixture
+just validator-eval 1 sonnet # 1 run per fixture on sonnet
 uv run python tests/eval/run_validator_eval.py --dry-run
 ```
 
@@ -114,10 +115,12 @@ Options of `tests/eval/run_validator_eval.py`:
 |---|---|---|
 | `--runs N` | 3 | Runs per fixture. |
 | `--fixture NAME` | all | Run one fixture. |
-| `--min-pass K` | 2 | Good runs a fixture needs. Must be between 1 and `--runs`. |
+| `--min-pass K` | 2, or 1 when `--runs` is 1 | Good runs a fixture needs. Must be between 1 and `--runs`. |
 | `--timeout SECONDS` | 900 | Limit for each `claude` call. |
 | `--dry-run` | off | Print the plan and call no model. |
 | `--claude PATH` | `claude` | The executable to run; the tests point it at a fake. |
+| `--model NAME` | `opus` | Model name or alias passed to each `claude` call with `--model`. |
+| `--output-dir DIR` | none | Also save each run as `<fixture>-run<N>.json`: findings block, score, and full result text. |
 
 Each run builds a patched scratch repo, records the tree with `goal-state.py snapshot`, and dispatches `bpe:validator` from this repo's `bpe/` with `claude -p --plugin-dir`.
 It selects the validator with `--agent` when `claude --help` lists that option, and otherwise with a parent prompt that dispatches it through the Agent tool.
@@ -131,6 +134,14 @@ A good run passes the key and leaves the tree untouched.
 A fixture passes when it has at least `--min-pass` good runs.
 The script exits 0 when every fixture passes, 1 when one falls short, and 2 for bad options or a setup problem such as a `claude` that will not run.
 A run that fails (a timeout, a `claude` error, no findings block, a block that fails `validate-findings.py`) counts as a failed run, and its reason is printed under the table.
+
+The report starts with the requested model and the table.
+Below the table it prints one section per run.
+The `models reported` line lists each model id the session says it used, with input and output tokens, the cost, and the turn count.
+A `MODEL MISMATCH` line follows when no reported id contains the requested name, which is how to tell that a session ran on a model other than the one asked for.
+Then come the matched, missed, and violated key items.
+A missed item is printed with its expected severity, location, probe command, and reference-fix patch, and a violated item with the highest severity it allows.
+Last comes every finding the validator reported, one per line, so a real miss can be told from a finding the scorer failed to match.
 
 The plugin under test is the repo copy, loaded with `--plugin-dir ./bpe`.
 An installed `bpe@bpe` has the same name, so each spawned `claude` also gets `--settings '{"enabledPlugins":{"bpe@bpe":false}}'`.

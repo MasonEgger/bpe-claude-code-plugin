@@ -18,8 +18,8 @@ test:
     uv run pytest
 
 # Costs tokens: runs the repo copy of bpe:validator against the seeded fixtures. Not part of `check`.
-validator-eval runs="3":
-    uv run python tests/eval/run_validator_eval.py --runs {{runs}}
+validator-eval runs="3" model="opus":
+    uv run python tests/eval/run_validator_eval.py --runs {{runs}} --model {{model}}
 
 test-all:
     #!/usr/bin/env bash

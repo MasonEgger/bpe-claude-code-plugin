@@ -18,7 +18,7 @@ just check                      # the gate: ruff check, ruff format --check, myp
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
-just validator-eval [runs]      # costs tokens: runs the repo copy of bpe:validator on the seeded fixtures, 3 runs each by default; not part of check
+just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the seeded fixtures, 3 runs each on opus by default; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
