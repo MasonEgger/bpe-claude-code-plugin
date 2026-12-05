@@ -88,6 +88,8 @@ class RunResult:
         error: Why the run failed, or None.
         block: The findings block the validator returned, or None when none was extracted.
         session: What the claude call reported about itself, or None when its output was not a JSON object.
+        tree_change: What goal-state.py compare printed when the tree was not as snapshotted (its ``status``,
+            ``paths``, and for repo-state ``changed``), or None when the tree is untouched.
     """
 
     fixture: str
@@ -97,6 +99,7 @@ class RunResult:
     error: str | None
     block: dict[str, object] | None
     session: Session | None
+    tree_change: dict[str, object] | None
 
     @property
     def passed(self) -> bool:
@@ -374,8 +377,17 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str, u
         except (EvalError, score_findings.ScoreError) as problem:
             error = str(problem)
 
-        tree_untouched = goal_state(repo, "compare").returncode == 0
-    return RunResult(fixture, run, score, tree_untouched, error, block, session)
+        # Keep what compare says changed: a probe file left in the repo and an edited source file are different faults.
+        compare = goal_state(repo, "compare")
+        tree_untouched = compare.returncode == 0
+        tree_change: dict[str, object] | None = None
+        if not tree_untouched:
+            try:
+                reported = json.loads(compare.stdout)
+            except json.JSONDecodeError:
+                reported = None
+            tree_change = reported if isinstance(reported, dict) else {"status": compare.stderr.strip() or "unknown"}
+    return RunResult(fixture, run, score, tree_untouched, error, block, session, tree_change)
 
 
 def format_table(results: Sequence[RunResult]) -> str:
@@ -509,8 +521,10 @@ def format_details(results: Sequence[RunResult], requested_model: str) -> str:
             lines += [f"    {describe_finding(finding)}" for finding in findings]
         else:
             lines.append("  reported findings: none (the run was not scored)")
-        if not result.tree_untouched:
-            lines.append("  tree: the validator changed the repo (goal-state.py compare did not report same)")
+        if result.tree_change:
+            changed = result.tree_change.get("paths") or result.tree_change.get("changed") or []
+            names = ", ".join(map(str, changed)) if isinstance(changed, list) else str(changed)
+            lines.append(f"  tree: changed ({result.tree_change.get('status')}): {names or 'no paths reported'}")
         if result.error:
             lines.append(f"  error: {result.error}")
     return "\n".join(lines)
@@ -540,6 +554,7 @@ def save_run(result: RunResult, requested_model: str, output_dir: Path) -> Path:
         "cost_usd": result.session.cost_usd if result.session else None,
         "turns": result.session.turns if result.session else None,
         "tree_untouched": result.tree_untouched,
+        "tree_change": result.tree_change,
         "error": result.error,
         "score": {
             "matched": score.matched,

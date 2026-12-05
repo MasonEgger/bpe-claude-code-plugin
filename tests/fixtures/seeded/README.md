@@ -142,6 +142,7 @@ A `MODEL MISMATCH` line follows when no reported id contains the requested name,
 Then come the matched, missed, and violated key items.
 A missed item is printed with its expected severity, location, probe command, and reference-fix patch, and a violated item with the highest severity it allows.
 Last comes every finding the validator reported, one per line, so a real miss can be told from a finding the scorer failed to match.
+When the validator changed the repo, a `tree: changed` line gives the status `goal-state.py compare` reported and the paths, so a probe file left behind can be told from an edited source file.
 
 The plugin under test is the repo copy, loaded with `--plugin-dir ./bpe`.
 An installed `bpe@bpe` has the same name, so each spawned `claude` also gets `--settings '{"enabledPlugins":{"bpe@bpe":false}}'`.

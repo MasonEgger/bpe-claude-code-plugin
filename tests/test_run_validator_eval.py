@@ -690,3 +690,27 @@ class TestRunDetails:
         assert "Notes before the block." in record["result"]
         assert record["tree_untouched"] is True
         assert f"saved: {saved / 'first-review-run1.json'}" in capsys.readouterr().out
+
+    def test_a_touched_tree_names_what_changed(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("FAKE_MODE", "touch")
+        saved = tmp_path / "results"
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS, "--output-dir", str(saved))
+        out = capsys.readouterr().out
+        assert "tree: changed (untracked-only): stray-file.txt" in out
+        record = json.loads((saved / "first-review-run1.json").read_text(encoding="utf-8"))
+        assert record["tree_change"] == {"status": "untracked-only", "paths": ["stray-file.txt"]}
+
+    def test_an_untouched_tree_saves_no_change(
+        self, ev: ModuleType, fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        saved = tmp_path / "results"
+        self.run_with(ev, fake_claude, tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS, "--output-dir", str(saved))
+        record = json.loads((saved / "first-review-run1.json").read_text(encoding="utf-8"))
+        assert record["tree_change"] is None
