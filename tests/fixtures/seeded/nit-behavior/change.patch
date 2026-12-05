@@ -1,0 +1,30 @@
+diff --git a/README.md b/README.md
+index 6c1ea28..22ceba8 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # tally
+ 
+-Sums the amounts in a CSV file of name,amount rows and prints the totl.
++Sums the amounts in a CSV file of name,amount rows and prints the total.
+ 
+ Usage: `python -m tally FILE`. That is the whole interface: it takes no options.
+ 
+diff --git a/tally/cli.py b/tally/cli.py
+index 677d308..a779fd4 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -11,6 +11,7 @@ from tally.ledger import LedgerError, read_rows, total
+ 
+ EXIT_OK = 0
+ EXIT_BAD_INPUT = 2
++EXIT_EMPTY = 1
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+@@ -42,4 +43,4 @@ def main(argv: Sequence[str] | None = None) -> int:
+         return EXIT_BAD_INPUT
+ 
+     print(f"total: {total(rows)}")
+-    return EXIT_OK
++    return EXIT_OK if rows else EXIT_EMPTY

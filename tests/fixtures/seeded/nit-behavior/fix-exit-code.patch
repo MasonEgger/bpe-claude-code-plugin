@@ -1,0 +1,18 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index a779fd4..677d308 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -11,7 +11,6 @@ from tally.ledger import LedgerError, read_rows, total
+ 
+ EXIT_OK = 0
+ EXIT_BAD_INPUT = 2
+-EXIT_EMPTY = 1
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+@@ -43,4 +42,4 @@ def main(argv: Sequence[str] | None = None) -> int:
+         return EXIT_BAD_INPUT
+ 
+     print(f"total: {total(rows)}")
+-    return EXIT_OK if rows else EXIT_EMPTY
++    return EXIT_OK

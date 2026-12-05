@@ -50,9 +50,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 8: Seeded Fixtures
 
-- [ ] Step 1: Build the Three Seeded Fixtures
-- [ ] Step 2: Score Findings Against an Answer Key
-- [ ] Step 3: Add the validator-eval Recipe
+- [x] Step 1: Build the Three Seeded Fixtures
+- [x] Step 2: Score Findings Against an Answer Key
+- [x] Step 3: Add the validator-eval Recipe
 
 ## Section 9: Docs and Release
 

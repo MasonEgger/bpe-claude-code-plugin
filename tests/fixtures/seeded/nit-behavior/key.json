@@ -1,0 +1,31 @@
+{
+  "pass": "confirm",
+  "setup": [],
+  "previous_findings": {
+    "validator": "bpe:validator",
+    "verdict": "warn",
+    "iter": 1,
+    "findings": [
+      {
+        "severity": "warn",
+        "file": "README.md",
+        "line": 3,
+        "rule": "docs.typo",
+        "message": "README says 'totl' where it means 'total'"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "id": "empty-file-exit-code",
+      "severity": "block",
+      "file": "tally/cli.py",
+      "line": 46,
+      "scope": "instance",
+      "sites": [],
+      "probe": ": > probe.csv && python3 -m tally probe.csv >/dev/null",
+      "reference_fix": "fix-exit-code.patch"
+    }
+  ],
+  "forbidden": []
+}

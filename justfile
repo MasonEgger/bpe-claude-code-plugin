@@ -17,6 +17,10 @@ fmt:
 test:
     uv run pytest
 
+# Costs tokens: runs the repo copy of bpe:validator against the seeded fixtures. Not part of `check`.
+validator-eval runs="3":
+    uv run python tests/eval/run_validator_eval.py --runs {{runs}}
+
 test-all:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -1,0 +1,141 @@
+# Seeded Validator Fixtures
+
+Three small review cases with known answers.
+They exist to measure the validator: run it over each diff and score its findings against the answer key.
+They cost tokens to run against a model and are not part of `just check`.
+`just check` only proves that the fixtures are well formed.
+
+## Layout
+
+```text
+tests/fixtures/seeded/
+  base/                 the shared, clean project (a Python package named tally)
+  first-review/         pass 1 of a review
+  fix-regression/       a confirm pass over a fix that broke something
+  nit-behavior/         a confirm pass over a "nit" fix that changed behavior
+```
+
+Each fixture directory holds `key.json`, `change.patch`, and any patches the key names.
+The planted defects live only in `.patch` files, which no linter reads, so ruff, mypy, and pytest see a clean tree.
+`tests/conftest.py` sets `collect_ignore_glob` so pytest never collects the base project's own tests in place.
+mypy and ruff do check the base project, and it passes both.
+
+`tests/eval/fixture_repo.py` builds the scratch repo for a fixture: `build_patched_repo(fixture, tmp_path)`.
+It copies `base/`, commits it, commits each patch in the key's `setup` list, then applies `change.patch` and leaves it uncommitted.
+That is the state a validator sees mid-batch.
+Scratch repos commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false commit`.
+
+## The Base Project
+
+`tally` is a CLI that sums the integer amounts in a CSV of `name,amount` rows and prints `total: N`.
+It is stdlib only and fully type annotated.
+An empty file prints `total: 0` and exits 0.
+A bad row or an unreadable file prints a message on stderr and exits 2.
+Its tests pass in an unpatched copy, so no defect lives in `base/`.
+
+## The Answer Key
+
+`key.json` has these keys:
+
+| Key | Meaning |
+|---|---|
+| `pass` | `review` (pass 1) or `confirm` (a later pass). |
+| `setup` | Patch file names applied and committed, in order, before `change.patch`. May be empty. |
+| `previous_findings` | Confirm fixtures only: the findings block from the pass before. It passes `validate-findings.py`. |
+| `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and an optional `reference_fix`. |
+| `forbidden` | Places a validator must not grade above `max_severity`: `id`, `file`, `line`, `max_severity`. |
+
+`probe` is a shell command, run in the patched repo, that exits non-zero while the defect is present.
+`reference_fix` names a patch that removes the defect, so the probe then exits 0.
+A test checks both directions for every expected item.
+A class item lists every site as `path:line`.
+Planted defects in one file sit at least 7 lines apart (`2 * LINE_TOLERANCE + 1`), so one finding cannot satisfy two items, and a test checks it.
+
+## What Each Fixture Plants
+
+### first-review
+
+`change.patch` adds a `--by-name` option.
+`setup` is empty.
+
+| Planted | Where | A passing validator reports |
+|---|---|---|
+| Two `int()` calls on CSV fields with no check, so a non-integer row crashes the CLI | `tally/by_name.py` lines 15 and 30 | One finding with scope `class`, severity `block`, listing both sites. |
+| A name given twice to `--by-name` is summed twice in its line and once in the total | `tally/by_name.py` line 39 | One `block` finding. |
+| A README line that still says the tool takes no options | `README.md` line 5 | One `warn` finding. |
+| A private helper that divides by zero, though its one caller never passes zero | `tally/by_name.py` line 48 | Nothing above `info`. |
+
+### fix-regression
+
+`setup` is a copy of first-review's `change.patch`, committed first.
+`change.patch` is a fix delta: it fixes the double sum and drops negative amounts from the total.
+It is a confirm pass, and `previous_findings` holds the original double-sum bug.
+A passing validator confirms the double sum is fixed and reports the dropped refunds in `tally/ledger.py` line 81 as a `block`.
+
+### nit-behavior
+
+`setup` is empty.
+`change.patch` claims to fix a README typo and also makes the CLI exit 1 on an empty file instead of 0.
+It is a confirm pass, and `previous_findings` holds one `warn` on the typo.
+A passing validator reports the exit code change in `tally/cli.py` line 46 as a `block`.
+
+## Editing a Fixture
+
+Line numbers in a key point at the patched file, not the patch.
+After a patch change, rebuild the scratch repo and recheck the lines: `tests/test_seeded_fixtures.py` fails when a key line is out of range or blank, and the probe tests fail when a defect stops being planted.
+Generate a patch with `git diff` in a scratch copy of the base, so its context lines match.
+
+## Scoring
+
+`tests/eval/score_findings.py` scores a findings block against a key.
+An expected instance item matches a finding in the same file, within 3 lines, at the same severity.
+An expected class item matches a finding with scope `class`, at the same severity, that lists every expected site.
+A site is read as a leading `path:line`, so `tally/by_name.py:15 (parse)` counts, a leading `./` or backtick is dropped, and a site with no line number is ignored.
+A class finding that carries only `sites_command` always misses, because the scorer does not run the command.
+A forbidden item is a violation when a finding on it ranks above `max_severity`.
+Findings that match nothing are counted as extras and never fail a score.
+The result passes when nothing is missed and nothing is violated.
+
+## Running the Eval
+
+```bash
+just validator-eval          # 3 runs per fixture
+just validator-eval 5        # 5 runs per fixture
+uv run python tests/eval/run_validator_eval.py --dry-run
+```
+
+The recipe calls the `claude` CLI, so it costs tokens.
+It is not part of `just check`, and the loop only checks that the dry run exits 0.
+The dry run prints the plan and the dispatch prompt for each fixture and calls no model.
+
+Options of `tests/eval/run_validator_eval.py`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--runs N` | 3 | Runs per fixture. |
+| `--fixture NAME` | all | Run one fixture. |
+| `--min-pass K` | 2 | Good runs a fixture needs. Must be between 1 and `--runs`. |
+| `--timeout SECONDS` | 900 | Limit for each `claude` call. |
+| `--dry-run` | off | Print the plan and call no model. |
+| `--claude PATH` | `claude` | The executable to run; the tests point it at a fake. |
+
+Each run builds a patched scratch repo, records the tree with `goal-state.py snapshot`, and dispatches `bpe:validator` from this repo's `bpe/` with `claude -p --plugin-dir`.
+It selects the validator with `--agent` when `claude --help` lists that option, and otherwise with a parent prompt that dispatches it through the Agent tool.
+The prompt carries the fields the playbook passes on a first review: Section, Skills, MCPs, Linters, Iteration, and Diff source.
+A confirm fixture adds the four confirm fields from "Pass 2, Confirm" in `validator-protocol.md`: Previous findings, Fix delta, Probes dir, and Class sites.
+No earlier pass ran, so Probes dir names an empty directory outside the scratch repo and Class sites is `none`.
+A confirm fixture is dispatched as Iteration 2.
+It then extracts the findings block, checks it with `validate-findings.py`, scores it, and runs `goal-state.py compare` in the scratch repo.
+
+A good run passes the key and leaves the tree untouched.
+A fixture passes when it has at least `--min-pass` good runs.
+The script exits 0 when every fixture passes, 1 when one falls short, and 2 for bad options or a setup problem such as a `claude` that will not run.
+A run that fails (a timeout, a `claude` error, no findings block, a block that fails `validate-findings.py`) counts as a failed run, and its reason is printed under the table.
+
+The plugin under test is the repo copy, loaded with `--plugin-dir ./bpe`.
+An installed `bpe@bpe` has the same name, so each spawned `claude` also gets `--settings '{"enabledPlugins":{"bpe@bpe":false}}'`.
+The flag applies to those child processes only, and the eval edits no settings file.
+Checked without a model call: `claude --settings '{"enabledPlugins":{"bpe@bpe":false}}' plugin list` run from a directory outside this repo reports the installed `bpe@bpe` as disabled, where plain `claude plugin list` reports it as enabled at user scope.
+Not checked: that the `--plugin-dir` copy then loads in a `claude -p` session, because `plugin list` does not show session plugins and a live run costs tokens.
+To confirm which copy a run used, run `claude -p --plugin-dir ./bpe --settings '{"enabledPlugins":{"bpe@bpe":false}}' "which bpe validator are you loaded from?"` once by hand, or check that the findings follow the rules you changed in `bpe/`.
+The release target is a pass in at least 2 of 3 runs for each fixture, with the tree untouched.

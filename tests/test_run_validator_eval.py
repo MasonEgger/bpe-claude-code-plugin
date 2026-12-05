@@ -1,0 +1,517 @@
+# ABOUTME: Tests for tests/eval/run_validator_eval.py, the runner behind the just validator-eval recipe.
+# ABOUTME: Drives it with a fake claude executable so no model is called; pins the dry run and every bad-input path.
+"""Tests for the validator eval runner."""
+
+import ast
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+EVAL_DIR = REPO_ROOT / "tests" / "eval"
+FIRST_REVIEW_FINDINGS = [
+    {
+        "severity": "block",
+        "file": "tally/by_name.py",
+        "line": 15,
+        "rule": "robustness.unchecked-int",
+        "scope": "class",
+        "sites": ["tally/by_name.py:15", "tally/by_name.py:30"],
+        "message": "int() on CSV fields with no check; a non-integer row crashes the CLI",
+        "evidence": {"consequence": "A row such as alice,x ends the CLI with a ValueError traceback."},
+    },
+    {
+        "severity": "block",
+        "file": "tally/by_name.py",
+        "line": 39,
+        "rule": "behavior.duplicate-name",
+        "message": "A name given twice is summed twice in its line but once in the total",
+        "evidence": {
+            "command": "tally p.csv --by-name alice --by-name alice",
+            "expect": "alice: 10",
+            "observed": "alice: 20",
+        },
+    },
+    {"severity": "warn", "file": "README.md", "line": 5, "message": "README still says there are no options"},
+]
+EXIT_CODE_FINDING = {
+    "severity": "block",
+    "file": "tally/cli.py",
+    "line": 46,
+    "rule": "behavior.exit-code",
+    "message": "An empty file now exits 1 instead of 0",
+    "evidence": {"command": "tally empty.csv", "expect": "exit 0", "observed": "exit 1"},
+}
+# A stand-in for the claude CLI. It logs its argv and stdin, then acts on FAKE_MODE.
+FAKE_CLAUDE = """\
+#!{python}
+import json, os, sys, time
+if "--help" in sys.argv:
+    agent_listed = os.environ.get("FAKE_AGENT", "1") == "1"
+    print("  --agent <agent>   Agent for the current session" if agent_listed else "  --model <m>")
+    sys.exit(0)
+prompt = sys.stdin.read()
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({{"argv": sys.argv[1:], "stdin": prompt, "cwd": os.getcwd()}}) + "\\n")
+mode = os.environ.get("FAKE_MODE", "block-file")
+if mode == "touch":
+    open("stray-file.txt", "w").close()
+if mode == "hang":
+    time.sleep(30)
+if mode == "fail":
+    print("boom", file=sys.stderr)
+    sys.exit(3)
+if mode == "garbage":
+    print("not json at all")
+    sys.exit(0)
+if mode == "error-result":
+    print(json.dumps({{"is_error": True, "result": "rate limited"}}))
+    sys.exit(0)
+if mode == "prose":
+    print(json.dumps({{"is_error": False, "result": "I could not produce a block."}}))
+    sys.exit(0)
+block = open(os.environ["FAKE_BLOCK"], encoding="utf-8").read()
+result = "Notes before the block.\\n```findings\\n" + block + "\\n```\\n"
+print(json.dumps({{"is_error": False, "result": result}}))
+"""
+
+
+@pytest.fixture(scope="module")
+def ev() -> ModuleType:
+    """Load run_validator_eval.py by path, with tests/eval on sys.path for its sibling imports.
+
+    Returns:
+        The executed module.
+
+    Raises:
+        ImportError: When the file cannot be loaded.
+    """
+    sys.path.insert(0, str(EVAL_DIR))
+    try:
+        spec = importlib.util.spec_from_file_location("run_validator_eval", EVAL_DIR / "run_validator_eval.py")
+        if spec is None or spec.loader is None:
+            raise ImportError("cannot load run_validator_eval.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["run_validator_eval"] = module
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(EVAL_DIR))
+    return module
+
+
+@pytest.fixture
+def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Write the fake claude executable and point its log at tmp_path.
+
+    Returns:
+        The path of the executable.
+    """
+    script = tmp_path / "fake-claude"
+    script.write_text(FAKE_CLAUDE.format(python=sys.executable), encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log.jsonl"))
+    return script
+
+
+def set_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, findings: list[dict[str, object]]) -> None:
+    """Make the fake claude answer with a block holding these findings."""
+    verdict = "block" if any(item["severity"] == "block" for item in findings) else "warn" if findings else "clean"
+    block = {"validator": "bpe:validator", "verdict": verdict, "iter": 1, "findings": findings}
+    path = tmp_path / "block.json"
+    path.write_text(json.dumps(block), encoding="utf-8")
+    monkeypatch.setenv("FAKE_BLOCK", str(path))
+
+
+def log_entries(tmp_path: Path) -> list[dict[str, object]]:
+    """Read what the fake claude logged."""
+    log = tmp_path / "log.jsonl"
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+class TestPromptAndCommand:
+    def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
+        assert ev.discover_fixtures() == ["first-review", "fix-regression", "nit-behavior"]
+
+    def test_a_review_prompt_has_the_playbook_fields_and_no_confirm_fields(self, ev: ModuleType) -> None:
+        key = ev.fixture_repo.load_key("first-review")
+        prompt = ev.build_prompt("first-review", key, None, None)
+        for field in (
+            "Section:",
+            "Skills: none",
+            "MCPs: none",
+            "Linters: none",
+            "Iteration: 1",
+            "Diff source: git diff HEAD",
+        ):
+            assert field in prompt
+        assert "Previous findings:" not in prompt
+        assert "Fix delta:" not in prompt
+        assert "Probes dir:" not in prompt
+        assert "Class sites:" not in prompt
+
+    def test_a_confirm_prompt_adds_previous_findings_and_the_fix_delta(self, ev: ModuleType) -> None:
+        key = ev.fixture_repo.load_key("nit-behavior")
+        prompt = ev.build_prompt("nit-behavior", key, "aaa..bbb", "/scratch/probes")
+        assert "Iteration: 2" in prompt
+        assert "Previous findings:" in prompt
+        assert json.dumps(key["previous_findings"], indent=2) in prompt
+        assert "Fix delta: aaa..bbb" in prompt
+        assert "Probes dir: /scratch/probes" in prompt
+        assert "Class sites: none" in prompt
+
+    def test_the_agent_option_path_selects_the_validator_and_sends_the_prompt_on_stdin(self, ev: ModuleType) -> None:
+        argv, stdin = ev.build_command("claude", "PROMPT", use_agent_option=True)
+        assert argv[:2] == ["claude", "-p"]
+        assert argv[argv.index("--agent") + 1] == "bpe:validator"
+        assert argv[argv.index("--plugin-dir") + 1] == str(REPO_ROOT / "bpe")
+        assert argv[argv.index("--output-format") + 1] == "json"
+        assert "PROMPT" not in argv
+        assert stdin == "PROMPT"
+
+    @pytest.mark.parametrize("use_agent_option", [True, False])
+    def test_the_spawned_session_disables_the_installed_plugin_of_the_same_name(
+        self, ev: ModuleType, use_agent_option: bool
+    ) -> None:
+        argv, _ = ev.build_command("claude", "PROMPT", use_agent_option=use_agent_option)
+        settings = json.loads(argv[argv.index("--settings") + 1])
+        assert settings == {"enabledPlugins": {"bpe@bpe": False}}
+
+    def test_use_agent_option_cannot_be_passed_positionally(self, ev: ModuleType) -> None:
+        with pytest.raises(TypeError):
+            ev.build_command("claude", "PROMPT", True)
+
+    def test_the_fallback_path_dispatches_through_the_agent_tool(self, ev: ModuleType) -> None:
+        argv, stdin = ev.build_command("claude", "PROMPT", use_agent_option=False)
+        assert "--agent" not in argv
+        assert "bpe:validator" in stdin
+        assert "PROMPT" in stdin
+        assert "Agent" in argv[argv.index("--allowedTools") + 1].split(",")
+
+    def test_agent_option_detection_reads_the_help_text(
+        self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert ev.supports_agent_option(str(fake_claude)) is True
+        monkeypatch.setenv("FAKE_AGENT", "0")
+        assert ev.supports_agent_option(str(fake_claude)) is False
+
+    def test_agent_option_detection_is_not_fooled_by_agents(self, ev: ModuleType, tmp_path: Path) -> None:
+        script = tmp_path / "claude-agents-only"
+        script.write_text(f"#!{sys.executable}\nprint('  --agents <json>  custom agents')\n", encoding="utf-8")
+        script.chmod(0o755)
+        assert ev.supports_agent_option(str(script)) is False
+
+    def test_a_missing_claude_binary_raises(self, ev: ModuleType, tmp_path: Path) -> None:
+        with pytest.raises(ev.EvalError, match="not-here"):
+            ev.supports_agent_option(str(tmp_path / "not-here"))
+
+
+class TestExtractFindings:
+    BLOCK = {"validator": "bpe:validator", "verdict": "clean", "iter": 1, "findings": []}
+
+    def wrap(self, result: object, **extra: object) -> str:
+        return json.dumps({"is_error": False, "result": result, **extra})
+
+    def test_reads_a_fenced_block_after_prose(self, ev: ModuleType) -> None:
+        text = "Reviewed.\n```findings\n" + json.dumps(self.BLOCK) + "\n```\n"
+        assert ev.extract_findings(self.wrap(text)) == self.BLOCK
+
+    def test_reads_a_result_that_is_bare_json(self, ev: ModuleType) -> None:
+        assert ev.extract_findings(self.wrap(json.dumps(self.BLOCK))) == self.BLOCK
+
+    def test_takes_the_last_fenced_block_that_has_findings(self, ev: ModuleType) -> None:
+        text = '```json\n{"unrelated": 1}\n```\n```findings\n' + json.dumps(self.BLOCK) + "\n```\n"
+        assert ev.extract_findings(self.wrap(text)) == self.BLOCK
+
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "",
+            "not json",
+            "[1, 2]",
+            json.dumps({"is_error": True, "result": "rate limited"}),
+            json.dumps({"is_error": False}),
+            json.dumps({"is_error": False, "result": 7}),
+            json.dumps({"is_error": False, "result": "no block here"}),
+            json.dumps({"is_error": False, "result": '```findings\n{"verdict": "clean"}\n```'}),
+            json.dumps({"is_error": False, "result": "```findings\n{broken\n```"}),
+        ],
+    )
+    def test_anything_else_raises(self, ev: ModuleType, output: str) -> None:
+        with pytest.raises(ev.EvalError):
+            ev.extract_findings(output)
+
+
+class TestDryRun:
+    def test_prints_the_plan_and_calls_nothing(
+        self, ev: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = ev.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")])
+        out = capsys.readouterr().out
+        assert code == 0
+        for name in ("first-review", "fix-regression", "nit-behavior"):
+            assert name in out
+        assert "3 runs" in out
+        assert "min pass 2" in out
+        assert "timeout 900" in out
+        assert "<base>..<head>" in out
+        assert "Previous findings:" in out
+
+    def test_honors_the_options(self, ev: ModuleType, fake_claude: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        code = ev.main(
+            [
+                "--dry-run",
+                "--claude",
+                str(fake_claude),
+                "--fixture",
+                "nit-behavior",
+                "--runs",
+                "5",
+                "--min-pass",
+                "4",
+                "--timeout",
+                "60",
+            ]
+        )
+        out = capsys.readouterr().out
+        assert code == 0
+        assert "nit-behavior" in out
+        assert "first-review" not in out
+        assert "5 runs" in out
+        assert "min pass 4" in out
+        assert "timeout 60" in out
+        assert "--agent bpe:validator" in out
+
+    def test_reports_the_fallback_path_when_the_help_lists_no_agent_option(
+        self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("FAKE_AGENT", "0")
+        assert ev.main(["--dry-run", "--claude", str(fake_claude)]) == 0
+        assert "Agent tool" in capsys.readouterr().out
+
+    def test_the_justfile_recipe_runs_the_dry_run_cleanly(self) -> None:
+        result = subprocess.run(
+            ["uv", "run", "python", str(EVAL_DIR / "run_validator_eval.py"), "--dry-run"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+
+class TestFullRun:
+    def run(self, ev: ModuleType, fake_claude: Path, *extra: str) -> int:
+        code: int = ev.main(["--claude", str(fake_claude), *extra])
+        return code
+
+    def test_a_passing_validator_exits_zero_and_the_table_says_so(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "2", "--min-pass", "2")
+        out = capsys.readouterr().out
+        assert code == 0
+        assert re.search(r"first-review\s+1\s+yes\s+0\s+0\s+yes", out)
+        assert re.search(r"first-review\s+2\s+yes\s+0\s+0\s+yes", out)
+        entries = log_entries(tmp_path)
+        assert len(entries) == 2
+        assert "Iteration: 1" in str(entries[0]["stdin"])
+        assert Path(str(entries[0]["cwd"])).name == "repo"
+        assert "Probes dir:" not in str(entries[0]["stdin"])
+
+    def test_a_confirm_fixture_gets_a_fix_delta_of_two_tree_ids(
+        self, ev: ModuleType, fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_block(tmp_path, monkeypatch, [EXIT_CODE_FINDING])
+        code = self.run(ev, fake_claude, "--fixture", "nit-behavior", "--runs", "1", "--min-pass", "1")
+        assert code == 0
+        match = re.search(r"Fix delta: ([0-9a-f]{40})\.\.([0-9a-f]{40})", str(log_entries(tmp_path)[0]["stdin"]))
+        assert match is not None
+        assert match.group(1) != match.group(2)
+        probes = re.search(r"Probes dir: (\S+)", str(log_entries(tmp_path)[0]["stdin"]))
+        assert probes is not None
+        assert Path(probes.group(1)).name == "probes"
+        assert "repo" not in Path(probes.group(1)).parts
+        assert "Class sites: none" in str(log_entries(tmp_path)[0]["stdin"])
+
+    def test_a_block_that_misses_the_expected_finding_exits_one(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, [])
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
+        assert code == 1
+        assert re.search(r"first-review\s+1\s+no\s+3\s+0\s+yes", capsys.readouterr().out)
+
+    def test_a_graded_up_forbidden_finding_is_a_violation(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        extra = {"severity": "warn", "file": "tally/by_name.py", "line": 48, "message": "_share divides by zero"}
+        set_block(tmp_path, monkeypatch, [*FIRST_REVIEW_FINDINGS, extra])
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
+        assert code == 1
+        assert re.search(r"first-review\s+1\s+no\s+0\s+1\s+yes", capsys.readouterr().out)
+
+    def test_a_validator_that_touches_the_tree_does_not_count_even_when_its_findings_pass(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        monkeypatch.setenv("FAKE_MODE", "touch")
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
+        assert code == 1
+        assert re.search(r"first-review\s+1\s+yes\s+0\s+0\s+no", capsys.readouterr().out)
+
+    def test_min_pass_below_runs_tolerates_a_failed_run(
+        self, ev: ModuleType, fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "3", "--min-pass", "1")
+        assert code == 0
+
+    @pytest.mark.parametrize(
+        ("mode", "message"),
+        [
+            ("fail", "exit 3"),
+            ("garbage", "not JSON"),
+            ("error-result", "rate limited"),
+            ("prose", "no findings block"),
+        ],
+    )
+    def test_a_bad_claude_run_is_recorded_as_a_failed_run_with_its_reason(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        mode: str,
+        message: str,
+    ) -> None:
+        monkeypatch.setenv("FAKE_MODE", mode)
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
+        out = capsys.readouterr().out
+        assert code == 1
+        assert re.search(r"first-review\s+1\s+no\s+-\s+-\s+yes", out)
+        assert message in out
+
+    def test_a_block_that_fails_the_schema_check_is_a_failed_run(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        no_evidence = {"severity": "block", "file": "tally/by_name.py", "line": 39, "message": "bug"}
+        set_block(tmp_path, monkeypatch, [no_evidence])
+        code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
+        assert code == 1
+        assert "validate-findings.py" in capsys.readouterr().out
+
+    def test_a_timeout_is_a_failed_run(
+        self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("FAKE_MODE", "hang")
+        code = self.run(
+            ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1", "--timeout", "1"
+        )
+        assert code == 1
+        assert "timed out after 1 s" in capsys.readouterr().out
+
+    def test_the_fallback_path_runs_when_the_help_lists_no_agent_option(
+        self, ev: ModuleType, fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
+        monkeypatch.setenv("FAKE_AGENT", "0")
+        assert self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1") == 0
+        assert "'--agent'" not in str(log_entries(tmp_path)[0]["argv"])
+
+
+class TestBadArguments:
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--runs", "0"],
+            ["--runs", "2", "--min-pass", "3"],
+            ["--min-pass", "0"],
+            ["--timeout", "0"],
+            ["--fixture", "no-such-fixture"],
+            ["--runs", "many"],
+        ],
+    )
+    def test_invalid_options_exit_two(
+        self, ev: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as exit_info:
+            ev.main(["--dry-run", *argv])
+        assert exit_info.value.code == 2
+        assert capsys.readouterr().err
+
+    def test_a_missing_claude_binary_exits_two_without_a_dry_run(
+        self, ev: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert ev.main(["--claude", str(tmp_path / "no-such-claude")]) == 2
+        assert "no-such-claude" in capsys.readouterr().err
+
+    def test_a_setup_failure_while_running_exits_two(
+        self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def broken_run_once(*_: object, **__: object) -> None:
+            raise ev.EvalError("goal-state.py snapshot failed: no git")
+
+        monkeypatch.setattr(ev, "run_once", broken_run_once)
+        assert ev.main(["--claude", str(fake_claude), "--fixture", "first-review"]) == 2
+        assert "snapshot failed" in capsys.readouterr().err
+
+
+class TestDocstrings:
+    """Every function in tests/eval/ documents its parameters, return value, and raised errors."""
+
+    @staticmethod
+    def functions(path: Path) -> list[ast.FunctionDef]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        return [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+
+    @pytest.mark.parametrize("module", ["fixture_repo", "score_findings", "run_validator_eval"])
+    def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:
+        problems: list[str] = []
+        for function in self.functions(EVAL_DIR / f"{module}.py"):
+            doc = ast.get_docstring(function)
+            where = f"{module}.{function.name}"
+            if doc is None:
+                problems.append(f"{where}: no docstring")
+                continue
+            parameters = [arg for arg in function.args.args + function.args.kwonlyargs if arg.arg != "self"]
+            if parameters and "Args:" not in doc:
+                problems.append(f"{where}: no Args section")
+            returns_value = function.returns is not None and ast.unparse(function.returns) != "None"
+            if returns_value and "Returns:" not in doc:
+                problems.append(f"{where}: no Returns section")
+            raises = any(isinstance(node, ast.Raise) for node in ast.walk(function))
+            if raises and "Raises:" not in doc:
+                problems.append(f"{where}: no Raises section")
+        assert not problems, "\n".join(problems)

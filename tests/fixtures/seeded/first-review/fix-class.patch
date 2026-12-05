@@ -1,0 +1,22 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index cc7bb2e..ed1a701 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -37,14 +37,14 @@ def main(argv: Sequence[str] | None = None) -> int:
+     """
+     args = build_parser().parse_args(argv)
+ 
+-    if args.by_name:
+-        print("\n".join(format_lines(args.file, args.by_name)))
+-
+     try:
+         rows = read_rows(args.file)
+     except (LedgerError, OSError) as error:
+         print(f"tally: {error}", file=sys.stderr)
+         return EXIT_BAD_INPUT
+ 
++    if args.by_name:
++        print("\n".join(format_lines(args.file, args.by_name)))
++
+     print(f"total: {total(rows)}")
+     return EXIT_OK

@@ -1,0 +1,12 @@
+diff --git a/README.md b/README.md
+index 6c1ea28..5027482 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,6 @@
+ 
+ Sums the amounts in a CSV file of name,amount rows and prints the totl.
+ 
+-Usage: `python -m tally FILE`. That is the whole interface: it takes no options.
++Usage: `python -m tally FILE [--by-name NAME ...]`. `--by-name` also prints the sum for each NAME.
+ 
+ Exit codes: 0 on success, 2 on an unreadable file or a bad row.
