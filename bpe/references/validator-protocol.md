@@ -35,7 +35,8 @@ Sequential dispatches only; never parallel.
      The validator also reads spec.md's fences itself; nothing is passed for that.
      Validator returns a findings block per the schema below.
      Orchestrator runs scripts/validate-findings.py on each block.
-     A malformed block is a hard failure: stop the loop.
+     A structurally malformed block (exit 1) is a hard failure: stop the loop.
+     Exit 3 (length caps only) goes back to the validator to shorten, as the next turn's one dispatch; see Per Turn step 5.
      On iter >= 2 the dispatch also carries Previous findings and Fix delta (see "Validator passes").
 
 5. Inspect aggregated verdict:
@@ -81,14 +82,24 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Fall back to a cold Agent dispatch in the same mode on a SendMessage error, a missing report block, or a continuation `Failure: context exhausted`.
    A cold fallback's returned agent id replaces the recorded one.
    A cold dispatch that returns any `Failure:` follows the normal Failure rules.
-   Track per-batch iter, each validator pass's block+warn count, and the agent id; reset all three when a new batch starts.
+   Track per-batch iter, each validator pass's block+warn count, and the executor's agent id; reset all three when a new batch starts.
+   The validator's agent id is held only for a cap resend (step 5), never across passes.
 5. For a validator dispatch: read the current section's `**Tools:**` block in plan.md (or legacy `**Validator consults:**` line).
    If none or absent, skip validator and dispatch executor mode=finalize next turn.
    Otherwise pass the section name and its Skills, MCPs, and Linters verbatim to bpe:validator with Iteration=iter and Diff source=`git diff HEAD`.
    On iter>=2 also pass `Previous findings:` (the previous pass's validated block) and `Fix delta:` (the `Delta:` value from the latest Fix-Report, unless it is `none`); see "Validator passes".
    After a finalize-red fix (step 7b) the pass before was clean, so `Previous findings:` is the synthesized finalize-test-failure block.
-   Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`; exit 1 => Failure (malformed output), stop.
-   Tree check: before the dispatch run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py snapshot`, and after the report run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare`.
+   Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
+   Exit 1 (structure) => Failure (malformed output), stop.
+   Exit 3 (length caps only) is not a malformed block, and it does not break the one-dispatch-per-turn rule: the cap resend is the next turn's one dispatch.
+   Record the validator's agent id from the dispatch that returned the block, and send the cap errors to it with SendMessage, asking it to shorten the named fields and run the script again until it exits 0.
+   The resend belongs to the same pass: `iter` does not change, and no new snapshot is taken.
+   Pipe the reply's block through the script as above.
+   On a SendMessage error or a reply with no block, redispatch the validator cold with the same `iter` and the same fields, and its new block replaces the long one.
+   The cold redispatch takes no new snapshot either: the pass's one snapshot stays, so `compare` covers every validator run of the pass.
+   A second exit 3 on the resent block, or on the cold redispatch's block, is a Failure: echo the cap errors, echo RESUME, STOP.
+   The recorded validator id is dropped when the pass's block validates (exit 0), and the final sweep follows the same path with its validator.
+   Tree check: before the dispatch run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py snapshot`, and after the report that passes the script (exit 0) run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare`.
    Only the validator runs between the two, because the loop makes one dispatch per turn.
    Exit 0: continue.
    Exit 1 (no snapshot recorded, or a git error): Failure, echo the stderr message, echo RESUME, STOP.
@@ -200,7 +211,8 @@ Every path that ends a batch or a run, and who acts next.
 | The iteration cap stops a batch (see "Iteration cap") | none | Read the unresolved findings in the Failure block, fix the code or the plan's Tools block, then resume with `/goal @goal.md`. |
 | A tree-check violation around a validator dispatch (`repo-state`, or a second violation in the batch) | the repair in Per Turn step 5, once | Read the paths `goal-state.py compare` listed, undo what changed them, then resume. |
 | `goal-state.py compare` exits 1 (no snapshot, or a git error) | none | Read the stderr message, fix the snapshot or git error, then resume. |
-| A findings block fails `validate-findings.py` (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
+| A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
+| A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
 | The validator returns `Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
@@ -287,7 +299,7 @@ Probe rules:
 - Never install into the project environment.
 - No network unless the section's Tools block allows it.
 - A trial fix is made only in `<probes>/tree/`, exported as above. There is no `git worktree`.
-- At its start the validator records `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree` and reports that id and its probes directory in `notes` until the findings schema carries keys for them.
+- At its start the validator records `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree` and reports that id as the top-level `tree` and its probes directory as `probes_dir`.
 
 ## Finalize-red recovery
 
@@ -302,7 +314,7 @@ The orchestrator synthesizes a findings block holding a single finding:
 - `message`: the failing test output trimmed to the failing assertion and the test name.
 - `file`: the failing test file when the output names one, else the plan section name.
 
-The orchestrator builds the block, pipes it through `scripts/validate-findings.py`, sends `step-executor mode=fix` with it to the implement agent (SendMessage, cold fallback per playbook step 4), and then continues the normal validator -> finalize path.
+The orchestrator builds the block, pipes it through `scripts/validate-findings.py` (on exit 3 the orchestrator shortens `message` itself and runs the script again, since no validator exists to resend to), sends `step-executor mode=fix` with it to the implement agent (SendMessage, cold fallback per playbook step 4), and then continues the normal validator -> finalize path.
 The finalize red consumes one fix-loop iteration.
 It gets a fix round only under the base cap; the convergence extension does not apply, because the validator pass before a finalize was clean.
 Halt the loop with RESUME when `iter` is 3 or more, or when the finalize `Failure:` is not a test failure (a commit rejection, a push rejection, or a missing session summary); those cases halt immediately.
@@ -322,7 +334,7 @@ Dispatch `bpe:final-validator` cold with these fields:
 - `Section:` `all`.
 
 The sweep runs even when every section declared `Tools: none`.
-Pipe its findings block through `scripts/validate-findings.py`; exit 1 is a Failure, as for any validator.
+Pipe its findings block through `scripts/validate-findings.py`; exit 1 is a Failure, as for any validator, and exit 3 (length caps only) goes back to the same sweep validator to shorten, as in Per Turn step 5.
 
 Verdict handling:
 
@@ -345,9 +357,25 @@ That is the one exception to the dirty-at-start fix contract; the dispatch still
 
 ## Severity guidance
 
-- `block`: a correctness, security, or contract violation that the user would not want shipped. Triggers a fix loop.
-- `warn`: a strong stylistic or maintainability concern grounded in the consulted skill or MCP. Triggers a fix loop. Use this when the diff works but does something the domain says not to do.
-- `info`: noteworthy context for the commit record. Does not trigger a fix loop. Use sparingly; the commit-message log is not a notebook.
+Severity follows three things: the evidence, who can reach the defect, and who consumes the file.
+
+- **Behavior** is run-time output and any file an agent or a program loads and acts on: code, a skill, an agent prompt, a reference a skill reads, a template, a config.
+- **Written** is what only a maintainer reads: comments, internal names, maintainer docs, test style.
+- In a repo like this one, most of the text is behavior.
+
+The levels:
+
+- `block`: behavior is wrong, the validator can show it, and a user or a producer the spec or the plan names can trigger it. Triggers a fix loop.
+  - Showing it means a command and its output in `evidence`, or static evidence: a `grep` or `diff` proving two loaded files state one rule differently, or that a procedure runs a command its own allowed tools do not cover.
+  - A broken spec fence takes the severity the "Spec fences" table gives it: `block` for the mechanical checks, contract violations, and non-goals, `warn` for pattern or style rules and deferred items.
+  - A cited rule whose violation changes run-time behavior and cannot be staged in scratch (a race, an injection path) is a `block` with `evidence.consequence` stating the consequence.
+- `warn`: something written is wrong while behavior is right, or a declared skill, MCP, or linter rule is broken without a behavior change. Triggers a fix loop.
+- `info`: shown but not reachable by anyone the spec or plan names; outside what the step promised; a suspicion the validator could not show; or a preference. Does not trigger a fix loop.
+  A suspicion may ask for a test of the named case as a follow-up.
+  Use `info` sparingly; the commit-message log is not a notebook.
+
+The rule is symmetrical: a finding whose evidence shows wrong, reachable behavior is never graded below `block`.
+The project supplies the specifics, and the plugin ships no catalog of defect types.
 
 The verdict at the top of a findings block summarizes the worst severity present: `block` if any finding is block, `warn` if any finding is warn and none are block, `clean` if no findings or only info. `scripts/validate-findings.py` enforces this consistency.
 
@@ -362,6 +390,9 @@ The validator emits one JSON object. Top-level keys:
 | `iter` | integer (>=1) | yes | The fix-loop iteration this report belongs to. Starts at 1. |
 | `findings` | list | yes | Zero or more finding objects. |
 | `notes` | string | no | Free-form orchestrator-facing context. At most 80 words. |
+| `batch` | string | no | The batch name from the dispatch prompt. |
+| `tree` | string | no | A 40 or 64 character lowercase hex tree id: the tree the pass reviewed. |
+| `probes_dir` | string | no | Absolute path of the validator's probes directory. |
 
 Each finding object:
 
@@ -374,9 +405,23 @@ Each finding object:
 | `rule` | string | no | Short rule identifier like `"temporal.non-determinism"`. |
 | `suggested_fix` | string | no | Concrete fix the executor can apply. |
 | `reference` | string | no | URL or section pointer the user can follow. |
+| `evidence` | object | block: yes (see below) | Either `{command, expect, observed}` (all strings, at most 300, 240, and 400 characters) or `{consequence}` (a string, at most 240 characters). |
+| `scope` | string | no | `instance` (the default) or `class`. |
+| `sites` | list of strings | class only | Every site of a class finding, complete. A class finding needs `sites` or `sites_command`; an instance finding carries neither. |
+| `sites_command` | string | class only | A command that prints the sites. |
+| `patch_path` | string | no | Absolute path of a trial patch in the probes directory. Comes with `patch_sha256`. |
+| `patch_sha256` | string | no | 64 lowercase hex characters: the digest of the patch file. Comes with `patch_path`. |
 
-`scripts/validate-findings.py` enforces both caps and exits 1 on a longer value.
-Detail beyond the cap belongs in `suggested_fix` or `reference`, not in `message` or `notes`.
+A `block` finding carries `evidence`: the command that was run, what was expected, and what was observed.
+`{consequence}` is the form for a cited rule whose violation cannot be staged.
+A linter finding carries evidence like any other: the linter command and the hit.
+These rules are exempt: any `rule` starting `spec.` (the fence rules in "Spec fences"), `finalize-test-failure`, and `mcp-unavailable`.
+`iter` is the pass number; there is no separate `round` key.
+
+`scripts/validate-findings.py` enforces the caps.
+Detail beyond a cap belongs in `suggested_fix` or `reference`, not in `message`, `notes`, or `evidence`.
+The script exits 0 for a good block, 1 for a structural problem, and 3 when only length caps are exceeded.
+On exit 3 it lists every cap violation on stderr and prints nothing to stdout.
 
 ### Example
 
@@ -385,6 +430,7 @@ Detail beyond the cap belongs in `suggested_fix` or `reference`, not in `message
   "validator": "bpe:validator",
   "verdict": "block",
   "iter": 1,
+  "batch": "schema",
   "findings": [
     {
       "severity": "block",
@@ -392,8 +438,22 @@ Detail beyond the cap belongs in `suggested_fix` or `reference`, not in `message
       "line": 42,
       "rule": "temporal.non-determinism",
       "message": "Direct datetime.now() call inside a workflow",
+      "evidence": {
+        "command": "uv run pytest tests/test_order.py -k replay",
+        "expect": "replay passes",
+        "observed": "NondeterminismError on replay of the first timer"
+      },
       "suggested_fix": "Replace datetime.now() with workflow.now()",
       "reference": "https://docs.temporal.io/workflows#determinism"
+    },
+    {
+      "severity": "warn",
+      "file": "workflows/order.py",
+      "rule": "python.absolute-imports",
+      "message": "Relative import in a module under review",
+      "scope": "class",
+      "sites_command": "grep -rn '^from \\.' workflows/",
+      "suggested_fix": "Use absolute imports; add a ruff rule that bans relative imports"
     }
   ],
   "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
@@ -431,17 +491,17 @@ Action:            <what was tried, what is needed next>
 
 Findings the validator produces by running a declared linter use the same JSON schema as skill- and MCP-sourced findings; there is no linter-specific shape, and all sources land in the same findings block.
 The `rule` field carries the linter check ID (e.g., `vale.OverusedPhrases`, `ansible-lint.no-changed-when`).
-Severity maps from the linter's own levels: `block` for errors, `warn` for warnings, `info` for suggestions; a linter that emits errors only maps every hit to `block`.
+Severity follows "Severity guidance", not the linter's own level: a linter hit is `warn` unless its output shows wrong, reachable behavior, and then it is `block` with the linter command and the hit as `evidence`.
 The parsing and mapping procedure is step 5 of `agents/validator.md` (Run declared linters) and the "Linter Output Mapping" subsection of "Validator Agent Detail (Moved from the Agent)" below.
 Linters are declared per section or per step in plan.md; see the "Tools block" section below for the declaration format.
 A linter that fails to run (not installed, config missing) is recorded in the block's `notes`, not emitted as a finding.
 
 ## MCP-unavailable findings
 
-When a declared MCP cannot be loaded, the validator emits a `warn` finding with `rule: mcp-unavailable` so the orchestrator sees it in the verdict rather than only in free-text `notes`.
+When a declared MCP cannot be loaded, the validator emits an `info` finding with `rule: mcp-unavailable` so the orchestrator carries it into the finalize commit body as an `Info findings:` entry rather than leaving it only in free-text `notes`.
 The `message` names the MCP that could not load and the reason when known; `file` is the plan section name, or `plan.md` when the section is unknown.
 The validator still records the failure in `notes` and continues consulting the rest of the declared tools.
-The finding participates in the fix loop like any other `warn`: the fix is usually a `plan.md` Tools-block correction, or confirming the MCP is configured in the session.
+The finding is `info`, so it never causes a fix round the executor cannot satisfy; the fix is usually a `plan.md` Tools-block correction, or confirming the MCP is configured in the session.
 
 ## Auto-discovery fallback
 
@@ -517,7 +577,7 @@ Checks and the findings they produce:
 | A `## Non-goals` entry | The diff implements something listed there. Judged. | block | `spec.non-goal` |
 | A `**Deferred:**` entry | The diff implements something listed there. Judged. A scope leak, not a bonus: the fix is to remove it, or to promote the item into `## Goals` by a spec change. | warn | `spec.deferred` |
 
-Fence findings use the same schema as every other finding.
+Fence findings use the same schema as every other finding, and their rule ids (`spec.*`) are exempt from the evidence rule.
 `message` names the fence text and the offending file; `reference` points at the spec section.
 A spec that lacks a section has no fence of that kind; do not invent one.
 A section whose Tools block is `none` gets no validator dispatch and relies on the executor's self-check: the plan writer chose that cost trade-off, and the plan itself was drafted inside the fences.
@@ -545,7 +605,7 @@ Read the changed files in full with the Read tool; the diff alone misses surroun
 The executor's `mode=fix` parses your output; the orchestrator gates the fix loop on your verdict.
 Parse the dispatch prompt fields at the top of your turn.
 Echo what you parsed in user-facing text so the orchestrator transcript captures it.
-Verify your understanding of the schema and severity ladder.
+Verify your understanding of the schema and "Severity guidance".
 The executor's finalize run is the test gate; you verify the diff against domain rules, and you may run the code under the probe rules.
 Output is the findings block with no prose preamble and no follow-up offers.
 
@@ -553,7 +613,7 @@ Output is the findings block with no prose preamble and no follow-up offers.
 
 For each `Linters:` entry, run the command as a subprocess via Bash against the working tree. Capture stdout and stderr. Parse the output into findings per "Findings schema (canonical)" above:
 
-- severity: map from the linter's own severity levels. `block` for errors, `warn` for warnings, `info` for suggestions. If the linter emits errors only, treat every hit as `block`.
+- severity: `warn` unless the hit shows wrong, reachable behavior, then `block` with the linter command and the hit as `evidence` (see "Severity guidance").
 - file: the repo-relative path from the linter's output.
 - line: the line number, if the linter emits one.
 - rule: the linter check ID (e.g., `vale.OverusedPhrases`, `ansible-lint.no-changed-when`).

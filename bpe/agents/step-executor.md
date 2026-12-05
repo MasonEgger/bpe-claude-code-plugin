@@ -55,7 +55,7 @@ Contract: dirty tree in and out (a final sweep fix may start clean), no commit, 
 
 Procedure:
 
-1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Exit 1 => `Failure: orchestrator passed malformed findings` and stop.
+1. Pipe the pasted `findings` JSON block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. Any nonzero exit => `Failure: orchestrator passed malformed findings` and stop.
    Then run the tree snapshot command (see below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix; `info` is not fixed here (the orchestrator hands it to finalize).
 3. Apply fixes one at a time, per "Fix Detail". For each block or warn finding:

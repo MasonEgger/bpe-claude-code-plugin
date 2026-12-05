@@ -2,3 +2,4 @@
 # A step that retires wording adds its phrase here and fixes every hit in the same step. Matching is line-based and case-insensitive.
 never runs tests
 only subprocesses
+`warn` for warnings, `info` for suggestions

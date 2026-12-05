@@ -21,7 +21,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 - Read-only. No `Edit`, no `Write`, and no git command that changes repo state. `disallowedTools` removes the edit tools; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
 - Probes follow "## Probes and the Scratch Copy" in the protocol: every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.
-- No agent dispatch. You do not have `Agent`. A finding too complex for one pass is a `block` with a `notes` explanation.
+- No agent dispatch. You do not have `Agent`. A finding too complex for one pass is a `block` with `evidence.consequence` when it is shown or cited, or an `info` naming the plan change when it is only a suspicion.
 - Output is the findings block and nothing else.
 - Every block passes `scripts/validate-findings.py` before you return. A malformed block is a hard failure; you fix and retry once, then surface a Failure block if still malformed.
 
@@ -41,7 +41,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 ## Procedure
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` (schema and severity ladder).
+1. Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` (schema and "Severity guidance").
 2. Parse the dispatch prompt fields above. Echo what you parsed (protocol "Validator Agent Detail", "Intro and Inputs").
 3. Obtain the diff. Run `git diff HEAD` and `git diff HEAD --name-only` (or the source the orchestrator specified). Read the changed files in full; the diff alone misses context.
    - `git diff HEAD` leaves out untracked files.
@@ -49,7 +49,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
    - Read spec.md's fences: `## Invariants`, `## Non-goals`, and the `**Deferred:**` list under `## Roadmap / phase log`, skipping any that is absent. The checks, severities, and `rule` identifiers are the "Spec fences" section of the protocol doc.
    - Also read `.ai-sessions/implementation-notes.md` if it exists. Any `## Step N` section is a documented deviation from plan.md; treat it as accepted context, not a finding (format: "implementation-notes.md Format" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`).
 4. Load consultation tools.
-   - If `MCPs:` is non-empty: for each entry, use `ToolSearch` with `select:<name>` to load the tool schema. If a tool fails to load, record it in `notes` AND emit a finding in the block: `severity: warn`, `rule: mcp-unavailable`, `message` naming the MCP that could not load and the reason if known, `file` set to the plan section name (or `plan.md` when the section is unknown). Continue with the rest of the entries.
+   - If `MCPs:` is non-empty: for each entry, use `ToolSearch` with `select:<name>` to load the tool schema. If a tool fails to load, record it in `notes` AND emit a finding in the block: `severity: info`, `rule: mcp-unavailable`, `message` naming the MCP that could not load and the reason if known, `file` set to the plan section name (or `plan.md` when the section is unknown). Continue with the rest of the entries.
    - If `Skills:` is non-empty: invoke each skill via the Skill tool, framing the invocation as "review this diff for domain rules" rather than executing the skill's main workflow. Capture the guidance.
    - Also read the current section's `Linters:` list from the `**Tools:**` block in plan.md, locating the section via the `Section:` field from the dispatch prompt. Each entry is a shell command. A literal `none`, a missing sub-field, or a legacy `**Validator consults:**` block means no linters for this step.
    - Auto-discovery fallback (both lists empty): use `ToolSearch` to enumerate available MCPs, read the available skills from the session, then do a single judgment pass picking at most three that apply to the diff. Record the chosen set in `notes`. Auto-discovery never applies to linters; only linters declared in plan.md run.
@@ -64,13 +64,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
    Do not invent rules.
    - Report every finding in this pass: review the whole diff before assembling the block, and do not hold a `block` or `warn` back for a later pass.
    - Walk each new procedure, state machine, contract, or protocol from trigger to every exit, and report each place two files state the same rule differently.
-   - Hold the severity bar: a preference with no behavioral consequence is `info` at most, per "Severity guidance".
+   - Hold the severity bar: a preference with no behavioral consequence is `info` at most, per "## Severity guidance" in the protocol.
    - Detail: protocol "Validator Agent Detail (Moved from the Agent)", "Thorough Passes".
    - Re-check (when `Previous findings:` is present). Confirm each earlier `block` and `warn` is resolved (report any that is not under the same `rule`), review the fix delta as new work, then review the rest of the diff. Detail (incl. `finalize-test-failure`): protocol "Validator Agent Detail", "Re-Check".
-7. Assemble the findings block per the schema in the protocol doc. Set `verdict` to the worst severity present (`block` if any block, `warn` if any warn and no block, `clean` otherwise).
-8. Validate the block. Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. If the script exits 0, use the canonical form it printed. If it exits 1, read the stderr message, fix the block, and retry once.
-   Caps: `message` at most 240 characters, `notes` at most 80 words; longer detail goes in `suggested_fix` or `reference`.
-   A second failure is a Failure report (see below).
+7. Assemble the findings block per the schema in the protocol doc. Set `verdict` to the worst severity present; grade each finding by "## Severity guidance" in the protocol.
+8. Validate the block. Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`. If the script exits 0, use the canonical form it printed. If it exits 3, only length caps were exceeded: shorten the fields named on stderr and run the script again until it exits 0.
+   If it exits 1, the structure is wrong: read the stderr message, fix the block, and retry once.
+   A second exit 1 is a Failure report (see below).
+   Keys and caps, including `evidence`, `scope`, `sites`, `sites_command`, `patch_path`, `patch_sha256`, and the top-level `batch`, `tree`, and `probes_dir`: protocol "Findings schema (canonical)". A `block` needs `evidence`.
 9. Return. Output the validated canonical findings block as the last content in your turn. No prose after it.
 
 ## Output format

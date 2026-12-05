@@ -26,10 +26,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: Severity and the Findings Schema
 
-- [ ] Step 1: Characterize validate-findings.py
-- [ ] Step 2: Add the Evidence, Scope, Patch, and Dispatch Keys
-- [ ] Step 3: Separate Length-Cap Failures
-- [ ] Step 4: Rewrite Severity Guidance
+- [x] Step 1: Characterize validate-findings.py
+- [x] Step 2: Add the Evidence, Scope, Patch, and Dispatch Keys
+- [x] Step 3: Separate Length-Cap Failures
+- [x] Step 4: Rewrite Severity Guidance
 
 ## Section 5: Class Findings and the Executor's Self-Check
 
