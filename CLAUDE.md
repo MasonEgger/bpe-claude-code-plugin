@@ -9,7 +9,7 @@ A single-plugin Claude Code marketplace.
 Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`, `.github/ISSUE_TEMPLATE/`) is development material and does not ship.
 
 Most of the plugin is Markdown that instructs an agent: skills, agent prompts, and reference files.
-The only executable code is five Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
+The only executable code is six Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
 
 ## Commands
 
@@ -18,6 +18,7 @@ just check                      # the gate: ruff check, ruff format --check, myp
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
+just validator-eval [runs]      # costs tokens: runs the repo copy of bpe:validator on the seeded fixtures, 3 runs each by default; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
@@ -45,8 +46,15 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires two Python hooks; each has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
+
+### Tests and the Validator Eval
+
+Everything here lives outside `bpe/` and does not ship.
+`tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each has a `change.patch`, the setup patches its `key.json` names, and the answer key) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+`just validator-eval` is the only recipe that calls a model, so it stays out of `just check`.
+Neither agent-selection path of `run_validator_eval.py` has run against a live model yet, and it is untested whether the `--plugin-dir` copy loads in a `claude -p` session once `--settings` disables the installed copy.
 
 ### Fixed Shapes Come From Scripts
 
@@ -89,7 +97,10 @@ The playbook path in `goal.md` is the absolute plugin root, filled in by the ren
 `/bpe:goal` refuses a plan whose sections lack a `**Tools:**` or `**Batch:**` line (`check-artifacts.py plan.md todo.md` must exit 0 first); a section with `**Tools:** none` gets no per-batch validator pass and is covered only by the final sweep.
 The parent session is the orchestrator and makes exactly one dispatch per turn.
 
-Per batch: the executor implements (uncommitted), the read-only validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
+Per batch: the executor implements (uncommitted), the validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
+The loop is review, confirm, confirm, stop: pass 1 hunts, later passes are scoped to the fix delta and what is still open, and the only stop the loop itself produces is a `block` at pass 3 (every other stop is in the playbook's `## Stops` table).
+The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
+Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction does not lose it.
 At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 

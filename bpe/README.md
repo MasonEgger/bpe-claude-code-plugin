@@ -35,7 +35,7 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 | Agent | Model | Purpose |
 |---|---|---|
 | `bpe:step-executor` | sonnet | Worker for `/bpe:goal` autonomous runs. Executes one batch of plan steps per invocation (a batch of one is a step) in `implement`, `fix`, or `finalize` mode. The same agent stays warm across a batch's modes through SendMessage. |
-| `bpe:validator` | opus | Read-only QA reviewer dispatched cold between `implement` and `finalize`. Checks the uncommitted diff against declared skills, MCPs, and linters, and against the spec's fences (Invariants, Non-goals, Deferred); returns a structured findings block. |
+| `bpe:validator` | opus | QA reviewer dispatched cold between `implement` and `finalize`. Never edits the repo, but may run the code in a probes directory and a scratch copy. Checks the uncommitted diff against declared skills, MCPs, and linters, and against the spec's fences (Invariants, Non-goals, Deferred); returns a structured findings block. |
 | `bpe:final-validator` | opus | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff, as an attack pass that runs the code. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
 | `bpe:cheap-research` | sonnet | Fast, cheap external research: tool discovery, docs lookup, quick fact-checks. Dispatched by `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` when they need external info. |
 
@@ -118,16 +118,18 @@ flowchart TD
     D --> E["Parent loop: one dispatch per turn"]
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
-    G -->|yes| H["Agent(bpe:validator), cold<br/>read-only, consults declared<br/>skills/MCPs/linters + the spec's fences"]
-    H -->|"block/warn, then a confirm unless the fix was confined"| I["SendMessage(mode=fix)<br/>to the warm executor"]
-    I --> H
+    G -->|yes| H["Agent(bpe:validator), cold<br/>never edits, may run code in scratch,<br/>consults declared skills/MCPs/linters<br/>+ the spec's fences; tree checked around it"]
+    H -->|"block/warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
+    I -->|"not confined: confirm pass, at most two"| H
+    I -->|"confined fix, or a warn at pass 3"| J
+    H -->|"block at pass 3"| X["Failure: echo evidence and RESUME, STOP"]
     G -->|no| J["SendMessage(mode=finalize)<br/>session summary, one commit per batch, push"]
     H -->|"clean or info-only"| J
     J --> M{"Context at a<br/>threshold?"}
     M -->|"yes"| N["CHECKPOINT: STOP<br/>user runs /clear, then /goal @goal.md"]
     M -->|"no"| K{"Unchecked items<br/>remain?"}
     K -->|yes| E
-    K -->|no| L["Final sweep (full and section runs only)<br/>bpe:final-validator over the whole branch diff"]
+    K -->|no| L["Final sweep (full and section runs only)<br/>bpe:final-validator attack pass over the whole branch diff"]
     L --> Z["/goal evaluator: condition met?"]
 ```
 
@@ -142,7 +144,7 @@ Hard guarantees:
 - **Refuses to run on `main`/`master`.** Create a feature branch first.
 - The subagent commits with `git commit -S -F commit-msg.md`, then `git push`. If push fails, it stops cleanly with a `Failure:` report.
 - Interrupted dispatches (usage-limit pause, crash, killed subagent) never leave half-finished work behind: on the next turn the orchestrator resets the tree to the last commit (`git reset --hard && git clean -fd`; if auto mode denies the reset, it stashes the tree as `goal-resume: <batch> <date>` instead), unchecks the batch's steps, and redoes the batch from `mode=implement`. The commit is the only durable unit.
-- The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
+- The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use against a 1,000,000-token window after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
 - `/goal clear` is the escape hatch. Subagent reports remain in the transcript for review.
 
 The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
@@ -150,7 +152,17 @@ The fix loop is one review, a confirm when a fix was not confined, and one more 
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
 A fix after a warn-only verdict that touches only the files the findings name or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
 Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
-A third pass is the last; the only stop is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
+A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
+A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
+The playbook's `## Stops` table lists every path that ends a batch or a run, with the retry it allows and what the owner does next.
+
+Validators may run the code they review, in a probes directory and a scratch copy of the tree, and never edit the repo.
+Around each validator dispatch the orchestrator runs `goal-state.py snapshot` and `goal-state.py compare`: `compare` reports one of four statuses.
+`same` continues.
+`untracked-only` (the validator added files): the findings stand and the next executor dispatch deletes the added paths first.
+`batch-files` (a file in the snapshot changed or vanished): the pass is void, a `mode=fix` dispatch restores the files, and the validator is dispatched once more.
+`repo-state` (HEAD, the real index, the stash count, or the worktree count changed), or a second violation in the same batch, stops the run.
+The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction loses nothing.
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.
@@ -158,7 +170,7 @@ The sweep is an attack pass: it runs the code and tries to break each new or cha
 If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
 
-`/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook"), and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.
+`/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook") before the first dispatch and again only after a `/clear` or a compaction, and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.
 
 Three hard contracts the orchestrator enforces:
 
@@ -167,6 +179,17 @@ Three hard contracts the orchestrator enforces:
 - **Exactly one commit per finalize dispatch, which is one per batch.** No follow-ups, no fixups, no amends, no `--no-verify`. If a subagent discovers something needs fixing after its commit lands, that's a `Failure:`; the orchestrator does NOT make the follow-up.
 
 Put your session into auto mode before pasting so subagent tool calls don't prompt you mid-loop. The exact mechanism depends on your client (TUI users typically toggle this with a keyboard shortcut).
+
+## Scripts
+
+`scripts/` holds the stdlib-only helpers that skills and the loop call:
+
+- `review-server.py`: serves the `/bpe:review` page.
+- `validate-findings.py`: schema and length-cap check for a validator's findings block.
+- `goal-state.py`: the working-tree tuple and the loop's state file, plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize.
+- `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
+- `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
 
 ## Per-user model profiles
 

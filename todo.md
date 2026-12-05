@@ -56,4 +56,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 9: Docs and Release
 
-- [ ] Step 1: Document the Review Loop and Bump to 0.7.5
+- [x] Step 1: Document the Review Loop and Bump to 0.7.5
