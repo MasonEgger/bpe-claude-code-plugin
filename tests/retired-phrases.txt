@@ -8,3 +8,4 @@ iteration cap
 convergence extension
 cap not reached
 at the start of every turn
+contains any new lessons captured during the run

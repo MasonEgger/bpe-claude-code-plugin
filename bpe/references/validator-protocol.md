@@ -436,6 +436,8 @@ Verdict handling:
 
 - Clean, or only `info`: no fix pass, so a one-line `info` correction is not applied either.
   With no fixes made, there is no sweep commit.
+  The orchestrator lists the sweep's `info` findings in its closing message, which is their only record; they are not committed.
+  The orchestrator writes no lesson and no file of its own for them: `.ai-sessions/lessons.md` is written only by a finalize dispatch, and a run whose Finalize-Reports all say `Lessons: none` is complete without one.
 - `block` or `warn` at pass 1 or 2: dispatch `step-executor` with `mode=fix` and the validated findings.
   The dispatch is cold, because no warm agent spans the whole branch.
   A sweep fix's Fix-Report follows the Self-check return rule of Per Turn step 4, and the return is a cold dispatch too.

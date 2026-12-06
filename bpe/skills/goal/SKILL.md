@@ -100,8 +100,12 @@ Every item under the "<name>" section of todo.md is checked off; <test-cmd> exit
 
 **full:**
 ```
-Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits are pushed to origin/<branch>; the final sweep returned clean; .ai-sessions/lessons.md contains any new lessons captured during the run.
+Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits are pushed to origin/<branch>; the final sweep returned clean.
 ```
+
+No condition names `.ai-sessions/lessons.md`.
+A lesson is written by a finalize dispatch and travels in that batch's commit, so "all commits are pushed" already covers it.
+A clause about lessons gave the orchestrator something to satisfy that it has no way to commit: in a 0.7.5 scratch run it stopped with RESUME after a clean sweep to record one.
 
 ## Step 3: Write the `/goal` Argument to `goal.md`
 
