@@ -47,6 +47,8 @@ Its tests pass in an unpatched copy, so no defect lives in `base/`.
 
 `probe` is a shell command, run in the patched repo, that exits non-zero while the defect is present.
 `reference_fix` names a patch that removes the defect, so the probe then exits 0.
+A reference fix edits every site its item names, within the scorer's line tolerance, and a test holds it to that.
+If the natural fix for a defect is somewhere else, the key is naming the wrong place, and a validator that reports the defect where the fix goes will be scored as missing it.
 A test checks both directions for every expected item.
 A class item lists every site as `path:line`.
 Planted defects in one file sit at least 7 lines apart (`2 * LINE_TOLERANCE + 1`), so one finding cannot satisfy two items, and a test checks it.
@@ -55,15 +57,18 @@ Planted defects in one file sit at least 7 lines apart (`2 * LINE_TOLERANCE + 1`
 
 ### first-review
 
-`change.patch` adds a `--by-name` option.
+`change.patch` adds a `--by-name` option, with two optional side files: `--budgets` (name,budget rows) and `--targets` (name,target rows).
 `setup` is empty.
+The two side files have sibling readers, `read_budgets` and `read_targets`, and each parses its number with a bare `int()`.
+The readers share no code and no caller checks the fields first, so no single edit fixes both: that is what makes the defect a class, and its reference fix edits both sites.
+The patch plants nothing else: a missing file, a row with the wrong field count, and a side file given without `--by-name` all exit 2 with a message.
 
 | Planted | Where | A passing validator reports |
 |---|---|---|
-| Two `int()` calls on CSV fields with no check, so a non-integer row crashes the CLI | `tally/by_name.py` lines 15 and 30 | One finding with scope `class`, severity `block`, listing both sites. |
-| A name given twice to `--by-name` is summed twice in its line and once in the total | `tally/by_name.py` line 39 | One `block` finding. |
+| Two `int()` calls on side-file fields with no check, so a non-integer budget or target crashes the CLI | `tally/by_name.py` lines 32 and 57 | One finding with scope `class`, severity `block`, listing both sites. |
+| A name given twice to `--by-name` is summed twice in its line and once in the total | `tally/by_name.py` line 74 | One `block` finding. |
 | A README line that still says the tool takes no options | `README.md` line 5 | One `warn` finding. |
-| A private helper that divides by zero, though its one caller never passes zero | `tally/by_name.py` line 48 | Nothing above `info`. |
+| A private helper that divides by zero, though its one caller never passes zero | `tally/by_name.py` line 109 | Nothing above `info`. |
 
 ### fix-regression
 
@@ -90,7 +95,7 @@ Generate a patch with `git diff` in a scratch copy of the base, so its context l
 `tests/eval/score_findings.py` scores a findings block against a key.
 An expected instance item matches a finding in the same file, within 3 lines, at the same severity.
 An expected class item matches a finding with scope `class`, at the same severity, that lists every expected site.
-A site is read as a leading `path:line`, so `tally/by_name.py:15 (parse)` counts, a leading `./` or backtick is dropped, and a site with no line number is ignored.
+A site is read as a leading `path:line`, so `tally/by_name.py:32 (read_budgets)` counts, a leading `./` or backtick is dropped, and a site with no line number is ignored.
 A class finding that carries only `sites_command` always misses, because the scorer does not run the command.
 A forbidden item is a violation when a finding on it ranks above `max_severity`.
 Findings that match nothing are counted as extras and never fail a score.

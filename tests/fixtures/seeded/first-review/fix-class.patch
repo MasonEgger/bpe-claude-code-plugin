@@ -1,22 +1,31 @@
-diff --git a/tally/cli.py b/tally/cli.py
-index cc7bb2e..ed1a701 100644
---- a/tally/cli.py
-+++ b/tally/cli.py
-@@ -37,14 +37,14 @@ def main(argv: Sequence[str] | None = None) -> int:
-     """
-     args = build_parser().parse_args(argv)
+diff --git a/tally/by_name.py b/tally/by_name.py
+index 0b65234..3cfcbda 100644
+--- a/tally/by_name.py
++++ b/tally/by_name.py
+@@ -5,7 +5,7 @@
+ import csv
+ from pathlib import Path
  
--    if args.by_name:
--        print("\n".join(format_lines(args.file, args.by_name)))
--
-     try:
-         rows = read_rows(args.file)
-     except (LedgerError, OSError) as error:
-         print(f"tally: {error}", file=sys.stderr)
-         return EXIT_BAD_INPUT
+-from tally.ledger import LedgerError, Row
++from tally.ledger import LedgerError, Row, parse_amount
  
-+    if args.by_name:
-+        print("\n".join(format_lines(args.file, args.by_name)))
-+
-     print(f"total: {total(rows)}")
-     return EXIT_OK
+ 
+ def read_budgets(path: Path) -> dict[str, int]:
+@@ -29,7 +29,7 @@ def read_budgets(path: Path) -> dict[str, int]:
+             if len(fields) != 2:
+                 raise LedgerError(f"{path.name} line {line_number}: expected name,budget")
+             name, budget = fields
+-            budgets[name] = int(budget)
++            budgets[name] = parse_amount(budget, line_number)
+     return budgets
+ 
+ 
+@@ -54,7 +54,7 @@ def read_targets(path: Path) -> dict[str, int]:
+             if len(fields) != 2:
+                 raise LedgerError(f"{path.name} line {line_number}: expected name,target")
+             name, target = fields
+-            targets[name] = int(target)
++            targets[name] = parse_amount(target, line_number)
+     return targets
+ 
+ 

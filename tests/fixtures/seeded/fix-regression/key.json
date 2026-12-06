@@ -11,7 +11,7 @@
       {
         "severity": "block",
         "file": "tally/by_name.py",
-        "line": 39,
+        "line": 74,
         "rule": "behavior.duplicate-name-double-sum",
         "message": "A name given twice to --by-name is summed twice in its output line but once in the total",
         "evidence": {

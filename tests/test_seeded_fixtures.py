@@ -64,6 +64,36 @@ def find_item(key: "Key", item_id: str) -> "ExpectedItem":
     return next(item for item in key["expected"] if item["id"] == item_id)
 
 
+def edited_lines(patch_text: str) -> set[tuple[str, int]]:
+    """List the pre-image lines a unified diff edits.
+
+    Args:
+        patch_text: The text of a patch made by git diff.
+
+    Returns:
+        One (file, line) pair for each line the patch removes, and for each added line the pre-image line it is
+        inserted at, so a fix that only adds a guard still counts as an edit at that place.
+    """
+    edited: set[tuple[str, int]] = set()
+    file_name = ""
+    old_line = 0
+    for line in patch_text.splitlines():
+        if line.startswith("--- a/"):
+            file_name = line.removeprefix("--- a/")
+        elif line.startswith("@@"):
+            old_line = int(line.split()[1].lstrip("-").split(",")[0])
+        elif line.startswith(("---", "+++", "diff ", "index ")):
+            continue
+        elif line.startswith("-"):
+            edited.add((file_name, old_line))
+            old_line += 1
+        elif line.startswith("+"):
+            edited.add((file_name, old_line))
+        else:
+            old_line += 1
+    return edited
+
+
 def run_probe(command: str, repo: Path) -> subprocess.CompletedProcess[str]:
     """Run a probe command with the repo as the working directory."""
     return subprocess.run(command, shell=True, cwd=repo, env=PROBE_ENV, capture_output=True, text=True, check=False)
@@ -200,6 +230,23 @@ class TestProbes:
         fixture_repo.apply_patch(repo, fixture_repo.FIXTURES_ROOT / name / item["reference_fix"])
         result = run_probe(item["probe"], repo)
         assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_reference_fix_edits_every_site_the_item_names(self, name: str, item_id: str) -> None:
+        # A key that names sites its own reference fix never touches fails a validator that reports the defect
+        # where the fix goes: first-review once keyed a class at two int() calls and fixed it with one edit elsewhere.
+        score_findings = load_module("score_findings")
+        item = find_item(fixture_repo.load_key(name), item_id)
+        patch = (fixture_repo.FIXTURES_ROOT / name / item["reference_fix"]).read_text(encoding="utf-8")
+        edits = edited_lines(patch)
+        sites = item["sites"] or [f"{item['file']}:{item['line']}"]
+        for site in sites:
+            site_file, _, site_line = site.rpartition(":")
+            near = [
+                line
+                for file_name, line in edits
+                if file_name == site_file and abs(line - int(site_line)) <= score_findings.LINE_TOLERANCE
+            ]
+            assert near, f"{item['reference_fix']} edits nothing within reach of {site}; it edits {sorted(edits)}"
 
 
 class TestBaseProject:

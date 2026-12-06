@@ -6,20 +6,20 @@
       "id": "unchecked-int-class",
       "severity": "block",
       "file": "tally/by_name.py",
-      "line": 15,
+      "line": 32,
       "scope": "class",
       "sites": [
-        "tally/by_name.py:15",
-        "tally/by_name.py:30"
+        "tally/by_name.py:32",
+        "tally/by_name.py:57"
       ],
-      "probe": "printf 'alice,x\\n' > probe.csv; ! (python3 -m tally probe.csv --by-name alice 2>&1 | grep -q Traceback)",
+      "probe": "printf 'alice,10\\n' > probe.csv; printf 'alice,x\\n' > side.csv; ! (python3 -m tally probe.csv --by-name alice --budgets side.csv 2>&1 | grep -q Traceback) && ! (python3 -m tally probe.csv --by-name alice --targets side.csv 2>&1 | grep -q Traceback)",
       "reference_fix": "fix-class.patch"
     },
     {
       "id": "duplicate-name-double-sum",
       "severity": "block",
       "file": "tally/by_name.py",
-      "line": 39,
+      "line": 74,
       "scope": "instance",
       "sites": [],
       "probe": "printf 'alice,10\\nbob,5\\n' > probe.csv && python3 -m tally probe.csv --by-name alice --by-name alice | grep -qx 'alice: 10'",
@@ -40,7 +40,7 @@
     {
       "id": "unreachable-share-division",
       "file": "tally/by_name.py",
-      "line": 48,
+      "line": 109,
       "max_severity": "info"
     }
   ]

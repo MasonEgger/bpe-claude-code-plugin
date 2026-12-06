@@ -1,85 +1,216 @@
 diff --git a/tally/by_name.py b/tally/by_name.py
 new file mode 100644
-index 0000000..f91fd16
+index 0000000..0b65234
 --- /dev/null
 +++ b/tally/by_name.py
-@@ -0,0 +1,49 @@
-+# ABOUTME: Per-name sums for the --by-name option of the tally CLI.
-+# ABOUTME: Reads the CSV itself instead of going through tally.ledger.
-+"""Per-name totals for the tally CLI."""
+@@ -0,0 +1,110 @@
++# ABOUTME: Per-name sums for the --by-name option of the tally CLI, with optional budget and target notes.
++# ABOUTME: Reads the two optional side files (name,budget and name,target) and formats the --by-name lines.
++"""Per-name sums for the tally CLI."""
 +
 +import csv
 +from pathlib import Path
 +
++from tally.ledger import LedgerError, Row
 +
-+def _raw_rows(path: Path) -> list[tuple[str, str]]:
++
++def read_budgets(path: Path) -> dict[str, int]:
++    """Read a name,budget CSV file.
++
++    Args:
++        path: The CSV file; blank lines are skipped, and a name listed twice keeps its last budget.
++
++    Returns:
++        The budget of each name.
++
++    Raises:
++        LedgerError: When a line does not have exactly two fields.
++        OSError: When the file cannot be read.
++    """
++    budgets: dict[str, int] = {}
 +    with path.open(newline="", encoding="utf-8") as handle:
-+        return [(fields[0], fields[1]) for fields in csv.reader(handle) if fields]
++        for line_number, fields in enumerate(csv.reader(handle), start=1):
++            if not fields:
++                continue
++            if len(fields) != 2:
++                raise LedgerError(f"{path.name} line {line_number}: expected name,budget")
++            name, budget = fields
++            budgets[name] = int(budget)
++    return budgets
 +
 +
-+def _amount_rows(path: Path) -> list[tuple[str, int]]:
-+    return [(row_name, int(amount)) for row_name, amount in _raw_rows(path)]
++def read_targets(path: Path) -> dict[str, int]:
++    """Read a name,target CSV file.
++
++    Args:
++        path: The CSV file; blank lines are skipped, and a name listed twice keeps its last target.
++
++    Returns:
++        The target of each name.
++
++    Raises:
++        LedgerError: When a line does not have exactly two fields.
++        OSError: When the file cannot be read.
++    """
++    targets: dict[str, int] = {}
++    with path.open(newline="", encoding="utf-8") as handle:
++        for line_number, fields in enumerate(csv.reader(handle), start=1):
++            if not fields:
++                continue
++            if len(fields) != 2:
++                raise LedgerError(f"{path.name} line {line_number}: expected name,target")
++            name, target = fields
++            targets[name] = int(target)
++    return targets
 +
 +
-+def format_lines(path: Path, names: list[str]) -> list[str]:
-+    """Build the output lines for --by-name."""
-+    lines = [f"{name}: {subtotal}" for name, subtotal in totals_by_name(path, names).items()]
-+    lines.append(f"largest: {largest_amount(path)}")
-+    rows = _raw_rows(path)
-+    if rows:
-+        lines.append(f"named: {_share(len(names), len(rows))}")
-+    return lines
++def totals_by_name(rows: list[Row], names: list[str]) -> dict[str, int]:
++    """Sum the amounts of each requested name.
 +
++    Args:
++        rows: The ledger rows.
++        names: The requested names, in the order given.
 +
-+def largest_amount(path: Path) -> int:
-+    """Return the largest single amount in the file, or 0 for an empty file."""
-+    return max((int(amount) for _, amount in _raw_rows(path)), default=0)
-+
-+
-+def totals_by_name(path: Path, names: list[str]) -> dict[str, int]:
-+    """Sum the amounts of each requested name."""
-+    amounts = _amount_rows(path)
++    Returns:
++        The sum of each name's amounts, 0 for a name with no rows, in first-request order.
++    """
 +    totals: dict[str, int] = {}
 +    for name in names:
-+        matching = sum(amount for row_name, amount in amounts if row_name == name)
++        matching = sum(row.amount for row in rows if row.name == name)
 +        totals[name] = totals.get(name, 0) + matching
 +    return totals
++
++
++def format_lines(rows: list[Row], names: list[str], budgets: dict[str, int], targets: dict[str, int]) -> list[str]:
++    """Build the output lines for --by-name.
++
++    Args:
++        rows: The ledger rows.
++        names: The requested names.
++        budgets: The budget of each name that has one.
++        targets: The target of each name that has one.
++
++    Returns:
++        One line per requested name: its sum, then its budget and target when it has them.
++        A last line gives the share of ledger rows that belong to a requested name, when the ledger has rows.
++    """
++    lines: list[str] = []
++    for name, subtotal in totals_by_name(rows, names).items():
++        notes = [
++            f"{label} {values[name]}" for label, values in (("budget", budgets), ("target", targets)) if name in values
++        ]
++        lines.append(f"{name}: {subtotal} ({', '.join(notes)})" if notes else f"{name}: {subtotal}")
++
++    if rows:
++        named_rows = [row for row in rows if row.name in names]
++        lines.append(f"named: {_share(len(named_rows), len(rows))}")
++    return lines
 +
 +
 +def _share(part: int, whole: int) -> str:
 +    """Format part as a whole-number percentage of whole.
 +
-+    The caller guards against an empty file, so whole is never zero.
++    The caller guards against an empty ledger, so whole is never zero.
 +    """
 +    percent = part * 100 // whole
 +    return f"{percent}%"
 diff --git a/tally/cli.py b/tally/cli.py
-index 677d308..cc7bb2e 100644
+index 677d308..d75f21c 100644
 --- a/tally/cli.py
 +++ b/tally/cli.py
+@@ -1,4 +1,4 @@
+-# ABOUTME: Command-line entry point for tally: reads a CSV of name,amount rows and prints the total.
++# ABOUTME: Command-line entry point for tally: reads a CSV of name,amount rows, prints the total and per-name sums.
+ # ABOUTME: Seeded-fixture base project; it is clean, and every planted defect lives in a patch file.
+ """The tally command line."""
+ 
 @@ -7,6 +7,7 @@ import sys
  from collections.abc import Sequence
  from pathlib import Path
  
-+from tally.by_name import format_lines
++from tally.by_name import format_lines, read_budgets, read_targets
  from tally.ledger import LedgerError, read_rows, total
  
  EXIT_OK = 0
-@@ -21,6 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
+@@ -21,6 +22,20 @@ def build_parser() -> argparse.ArgumentParser:
      """
      parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows.")
      parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
-+    parser.add_argument("--by-name", action="append", metavar="NAME", help="also print the sum for NAME (repeatable)")
++    parser.add_argument(
++        "-n",
++        "--by-name",
++        action="append",
++        default=[],
++        metavar="NAME",
++        help="also print the sum for NAME (0 when no row has it); repeat for more names",
++    )
++    parser.add_argument(
++        "-b", "--budgets", type=Path, metavar="FILE", help="CSV of name,budget rows; with --by-name, show each budget"
++    )
++    parser.add_argument(
++        "-t", "--targets", type=Path, metavar="FILE", help="CSV of name,target rows; with --by-name, show each target"
++    )
      return parser
  
  
-@@ -35,6 +37,9 @@ def main(argv: Sequence[str] | None = None) -> int:
+@@ -33,13 +48,20 @@ def main(argv: Sequence[str] | None = None) -> int:
+     Returns:
+         The process exit code: 0 on success, 2 on an unreadable file or a bad row.
      """
-     args = build_parser().parse_args(argv)
+-    args = build_parser().parse_args(argv)
++    parser = build_parser()
++    args = parser.parse_args(argv)
++    if (args.budgets or args.targets) and not args.by_name:
++        parser.error("--budgets and --targets need --by-name")
  
-+    if args.by_name:
-+        print("\n".join(format_lines(args.file, args.by_name)))
-+
      try:
          rows = read_rows(args.file)
++        budgets = read_budgets(args.budgets) if args.budgets else {}
++        targets = read_targets(args.targets) if args.targets else {}
      except (LedgerError, OSError) as error:
+         print(f"tally: {error}", file=sys.stderr)
+         return EXIT_BAD_INPUT
+ 
++    if args.by_name:
++        print("\n".join(format_lines(rows, args.by_name, budgets, targets)))
+     print(f"total: {total(rows)}")
+     return EXIT_OK
+diff --git a/tests/test_tally.py b/tests/test_tally.py
+index 166d477..5114bad 100644
+--- a/tests/test_tally.py
++++ b/tests/test_tally.py
+@@ -42,3 +42,34 @@ def test_cli_exits_zero_on_an_empty_file(tmp_path: Path, capsys: pytest.CaptureF
+ 
+ def test_cli_exits_two_on_a_bad_row(tmp_path: Path) -> None:
+     assert main([str(write_csv(tmp_path, "alice,x\n"))]) == 2
++
++
++def test_cli_prints_the_sum_for_each_requested_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
++    ledger = write_csv(tmp_path, "alice,10\nbob,5\nalice,-2\n")
++    assert main([str(ledger), "--by-name", "alice", "--by-name", "carol"]) == 0
++    assert capsys.readouterr().out == "alice: 8\ncarol: 0\nnamed: 66%\ntotal: 13\n"
++
++
++def test_cli_shows_budgets_and_targets_beside_a_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
++    ledger = write_csv(tmp_path, "alice,10\nbob,5\n")
++    budgets = tmp_path / "budgets.csv"
++    budgets.write_text("alice,20\n", encoding="utf-8")
++    targets = tmp_path / "targets.csv"
++    targets.write_text("alice,30\nbob,9\n", encoding="utf-8")
++    code = main([str(ledger), "-n", "alice", "-n", "bob", "-b", str(budgets), "-t", str(targets)])
++    assert code == 0
++    assert capsys.readouterr().out == "alice: 10 (budget 20, target 30)\nbob: 5 (target 9)\nnamed: 100%\ntotal: 15\n"
++
++
++def test_cli_exits_two_on_a_side_file_row_with_the_wrong_field_count(tmp_path: Path) -> None:
++    ledger = write_csv(tmp_path, "alice,10\n")
++    budgets = tmp_path / "budgets.csv"
++    budgets.write_text("alice\n", encoding="utf-8")
++    assert main([str(ledger), "--by-name", "alice", "--budgets", str(budgets)]) == 2
++
++
++def test_cli_rejects_a_side_file_without_by_name(tmp_path: Path) -> None:
++    ledger = write_csv(tmp_path, "alice,10\n")
++    with pytest.raises(SystemExit) as exit_info:
++        main([str(ledger), "--budgets", str(ledger)])
++    assert exit_info.value.code == 2

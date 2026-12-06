@@ -19,17 +19,17 @@ FIRST_REVIEW_FINDINGS = [
     {
         "severity": "block",
         "file": "tally/by_name.py",
-        "line": 15,
+        "line": 32,
         "rule": "robustness.unchecked-int",
         "scope": "class",
-        "sites": ["tally/by_name.py:15", "tally/by_name.py:30"],
-        "message": "int() on CSV fields with no check; a non-integer row crashes the CLI",
+        "sites": ["tally/by_name.py:32", "tally/by_name.py:57"],
+        "message": "int() on side-file fields with no check; a non-integer budget or target crashes the CLI",
         "evidence": {"consequence": "A row such as alice,x ends the CLI with a ValueError traceback."},
     },
     {
         "severity": "block",
         "file": "tally/by_name.py",
-        "line": 39,
+        "line": 74,
         "rule": "behavior.duplicate-name",
         "message": "A name given twice is summed twice in its line but once in the total",
         "evidence": {
@@ -370,7 +370,7 @@ class TestFullRun:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        extra = {"severity": "warn", "file": "tally/by_name.py", "line": 48, "message": "_share divides by zero"}
+        extra = {"severity": "warn", "file": "tally/by_name.py", "line": 109, "message": "_share divides by zero"}
         set_block(tmp_path, monkeypatch, [*FIRST_REVIEW_FINDINGS, extra])
         code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
         assert code == 1
@@ -430,7 +430,7 @@ class TestFullRun:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        no_evidence = {"severity": "block", "file": "tally/by_name.py", "line": 39, "message": "bug"}
+        no_evidence = {"severity": "block", "file": "tally/by_name.py", "line": 74, "message": "bug"}
         set_block(tmp_path, monkeypatch, [no_evidence])
         code = self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1")
         assert code == 1
@@ -618,7 +618,7 @@ class TestRunDetails:
         assert code == 1
         assert "matched: unchecked-int-class, stale-readme-usage" in out
         assert "missed: duplicate-name-double-sum" in out
-        assert "expected block at tally/by_name.py:39 (instance)" in out
+        assert "expected block at tally/by_name.py:74 (instance)" in out
         assert "probe: printf" in out
         assert "reference fix: fix-bug.patch" in out
 
@@ -634,8 +634,9 @@ class TestRunDetails:
         out = capsys.readouterr().out
         assert "reported findings (3):" in out
         assert (
-            "block tally/by_name.py:15 robustness.unchecked-int [class; sites tally/by_name.py:15, "
-            "tally/by_name.py:30]: int() on CSV fields with no check; a non-integer row crashes the CLI"
+            "block tally/by_name.py:32 robustness.unchecked-int [class; sites tally/by_name.py:32, "
+            "tally/by_name.py:57]: int() on side-file fields with no check; "
+            "a non-integer budget or target crashes the CLI"
         ) in out
         assert "warn README.md:5 (no rule): README still says there are no options" in out
 
@@ -647,11 +648,11 @@ class TestRunDetails:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        graded_up = {"severity": "warn", "file": "tally/by_name.py", "line": 48, "message": "division by zero"}
+        graded_up = {"severity": "warn", "file": "tally/by_name.py", "line": 109, "message": "division by zero"}
         self.run_with(ev, fake_claude, tmp_path, monkeypatch, [*FIRST_REVIEW_FINDINGS, graded_up])
         out = capsys.readouterr().out
         assert "violations: unreachable-share-division" in out
-        assert "tally/by_name.py:48 may be at most info" in out
+        assert "tally/by_name.py:109 may be at most info" in out
 
     def test_a_failed_run_prints_its_error_in_the_details(
         self,
