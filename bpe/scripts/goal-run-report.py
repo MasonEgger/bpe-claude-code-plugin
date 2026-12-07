@@ -58,10 +58,11 @@ otherwise batch-<n> in order. Columns:
                         to the step-executor is a fix, not a pass).
     Pass 3              yes when Passes is 3 or more.
     Stop                resume, checkpoint, or cap: the first assistant text after the
-                        batch's last dispatch ends, and before the next batch's first
+                        batch's first dispatch starts, and before the next batch's first
                         dispatch starts, that holds the first line of the RESUME block,
                         a line starting "CHECKPOINT:", or "dispatch cap reached"; empty
-                        when no such message exists.
+                        when no such message exists. A batch that stopped and was rerun
+                        in the same session shows the stop that interrupted it.
     Minutes             summed dispatch minutes.
     Cache-read, Output  summed token usage.
     Idle min            gaps over 10 minutes between the end of one dispatch (its last
@@ -72,6 +73,8 @@ rejections in span. A rejection is a goal_status attachment with met false that
 follows an assistant message announcing a stop (the /goal evaluator turning down a
 RESUME or CHECKPOINT stop), or a stop_hook_summary entry with preventedContinuation
 true. A "not met" after an ordinary turn is the loop continuing and is not counted.
+Each stop message is counted at most once, and the goal_status entry /goal writes
+when a goal is set (sentinel true) is not a verdict on a turn and is never counted.
 
 The Found After Finalize table counts block and warn findings raised by the final
 sweep, by the batch that introduced the code. A batch's commit is the Commit: SHA
@@ -618,9 +621,13 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
                 events.rejections += 1
         elif entry_type == "attachment":
             # The /goal evaluator's verdict. "Not met" right after a stop message is a rejected stop.
+            # The entry written when a goal is set (sentinel true) judges no turn and is skipped.
             verdict = get_dict(entry, "attachment")
-            if get_str(verdict, "type") == "goal_status" and verdict.get("met") is False and last_label:
+            if get_str(verdict, "type") != "goal_status" or verdict.get("sentinel") is True:
+                continue
+            if verdict.get("met") is False and last_label:
                 events.rejections += 1
+            last_label = ""
     events.stops.sort(key=lambda item: item[0])
     return events
 
@@ -674,7 +681,11 @@ def is_review_pass(dispatch: Dispatch) -> bool:
 
     Returns:
         True for a validator-kind dispatch, a sweep-kind dispatch to a reviewer, or a dispatch to a validator agent.
+        False for every continuation: a message sent back to a validator, such as a request to shorten a block
+        that failed a length cap, is part of the pass it answers.
     """
+    if dispatch.continuation:
+        return False
     if dispatch.kind == "validator" or "validator" in dispatch.subagent_type:
         return True
     return dispatch.kind == "sweep" and "step-executor" not in dispatch.subagent_type
@@ -803,14 +814,13 @@ def build_batches(dispatches: list[Dispatch], events: ParentEvents) -> list[Batc
         if batch.is_regular:
             batch.commit = find_commit(events, batch)
 
-        # The stop belongs to the batch it follows: after its last dispatch, before the next batch begins.
-        last_end = max(dispatch.end for dispatch in batch.dispatches)
+        # A stop belongs to the batch it interrupts or ends: from its first dispatch to the next batch's first.
         next_start = starts[index + 1] if index + 1 < len(batches) else None
         batch.stop = next(
             (
                 label
                 for stamp, label in events.stops
-                if label and stamp > last_end and (next_start is None or stamp < next_start)
+                if label and stamp > starts[index] and (next_start is None or stamp < next_start)
             ),
             "",
         )

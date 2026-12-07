@@ -153,6 +153,7 @@ The plugin under test is the repo copy, loaded with `--plugin-dir ./bpe`.
 An installed `bpe@bpe` has the same name, so each spawned `claude` also gets `--settings '{"enabledPlugins":{"bpe@bpe":false}}'`.
 The flag applies to those child processes only, and the eval edits no settings file.
 Checked without a model call: `claude --settings '{"enabledPlugins":{"bpe@bpe":false}}' plugin list` run from a directory outside this repo reports the installed `bpe@bpe` as disabled, where plain `claude plugin list` reports it as enabled at user scope.
-Not checked: that the `--plugin-dir` copy then loads in a `claude -p` session, because `plugin list` does not show session plugins and a live run costs tokens.
+Not checked directly: that the `--plugin-dir` copy then loads in a `claude -p` session, because `plugin list` does not show session plugins.
+The live runs of 2026-12-05 are consistent with it: with the installed copy disabled, `--agent bpe:validator` still resolved, and first-review's findings carried `scope: class` with `sites`, which the installed 0.7.4 validator does not emit.
 To confirm which copy a run used, run `claude -p --plugin-dir ./bpe --settings '{"enabledPlugins":{"bpe@bpe":false}}' "which bpe validator are you loaded from?"` once by hand, or check that the findings follow the rules you changed in `bpe/`.
 The release target is a pass in at least 2 of 3 runs for each fixture, with the tree untouched.

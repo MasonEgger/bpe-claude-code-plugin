@@ -95,7 +95,7 @@ The next unchecked item in todo.md at the start of this run is now checked off; 
 
 **section <name>:**
 ```
-Every item under the "<name>" section of todo.md is checked off; <test-cmd> exits 0; git status --short is empty; all commits for that section are pushed to origin/<branch>; the final sweep returned clean.
+Every item under the "<name>" section of todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits for that section are pushed to origin/<branch>; the final sweep returned clean.
 ```
 
 **full:**

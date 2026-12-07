@@ -20,10 +20,10 @@ def test_the_agents_directory_holds_prompts() -> None:
 
 @pytest.mark.parametrize("agent_file", AGENT_FILES, ids=lambda path: path.name)
 def test_agent_prompt_stays_under_the_tripwire(agent_file: Path) -> None:
-    size = len(agent_file.read_text(encoding="utf-8"))
+    size = len(agent_file.read_bytes())
 
     assert size < AGENT_PROMPT_TRIPWIRE, (
-        f"{agent_file.name} is {size:,} characters, past the {AGENT_PROMPT_TRIPWIRE:,} tripwire. "
+        f"{agent_file.name} is {size:,} bytes (wc -c), past the {AGENT_PROMPT_TRIPWIRE:,} tripwire. "
         "Check whether it restates procedure that lives in bpe/references/ and point at the reference instead. "
         "If the growth is role, invariants, modes, or report formats, raise the tripwire on purpose; "
         "do not shorten wording to fit it."

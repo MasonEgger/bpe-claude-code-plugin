@@ -319,15 +319,29 @@ class RunBuilder:
         """
         self.parent.append({"type": "system", "subtype": subtype, "timestamp": stamp(minute, 50), **fields})
 
-    def goal_status(self, minute: int, *, met: bool) -> None:
+    def goal_status(self, minute: int, *, met: bool, sentinel: bool = False) -> None:
         """Add the attachment entry the /goal evaluator writes for one verdict.
 
         Args:
             minute: Minute of the entry (at second 55, after that minute's message).
             met: The evaluator's verdict.
+            sentinel: True for the entry /goal writes when a goal is set, which is not a verdict on a turn.
         """
-        attachment = {"type": "goal_status", "met": met, "sentinel": True, "condition": "all done"}
+        attachment = {"type": "goal_status", "met": met, "sentinel": sentinel, "condition": "all done"}
         self.parent.append({"type": "attachment", "timestamp": stamp(minute, 55), "attachment": attachment})
+
+    def send(self, minute: int, agent_id: str, summary: str) -> None:
+        """Add a SendMessage continuation to an earlier dispatch's agent.
+
+        Args:
+            minute: Minute the continuation starts.
+            agent_id: The agent the message goes to, as RunBuilder numbered it (agent01, agent02, ...).
+            summary: The continuation summary.
+        """
+        self.count += 1
+        call = send_call(minute, f"call{self.count}", summary)
+        call["message"]["content"][0]["input"]["to"] = agent_id  # type: ignore[index]
+        self.parent.append(call)
 
     def write(self, tmp_path: Path) -> Path:
         """Write the parent transcript and every subagent transcript.
@@ -521,6 +535,37 @@ class TestByBatch:
 
         assert batch.stop == expected
 
+    def test_a_resend_to_the_validator_is_not_a_second_pass(self, report: ModuleType, tmp_path: Path) -> None:
+        # When a findings block fails only a length cap, the orchestrator sends the errors back to the same
+        # validator by SendMessage. That continuation carries the validator's agent type and is not a new pass.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first pass 1", agent_type="bpe:validator")
+        run.send(3, "agent02", "Shorten the findings fields")
+        run.dispatch(5, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_stop_in_the_middle_of_a_batch_that_is_then_rerun_is_shown(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # A RESUME stop followed by a rerun keeps both attempts in one batch, since no finalize came between.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first pass 1", agent_type="bpe:validator")
+        run.say(3, RESUME_LINE)
+        run.dispatch(10, "Implement first")
+        run.dispatch(12, "Validate first pass 1", agent_type="bpe:validator")
+        run.dispatch(15, "Finalize first")
+        run.dispatch(20, "Implement second")
+
+        first, second = load_batches(report, run.write(tmp_path))
+
+        assert first.stop == "resume"
+        assert second.stop == ""
+
     def test_stop_after_the_next_batch_starts_belongs_to_the_later_batch(
         self, report: ModuleType, tmp_path: Path
     ) -> None:
@@ -579,6 +624,27 @@ class TestByBatch:
         events = report.scan_parent_events(run.write(tmp_path), None, None)
 
         assert events.rejections == 2
+
+    def test_the_entry_written_when_a_goal_is_set_is_not_a_rejection(self, report: ModuleType, tmp_path: Path) -> None:
+        # A user who reruns /goal right after a RESUME stop gets a sentinel entry with met false. No turn was judged.
+        run = RunBuilder()
+        run.say(1, RESUME_LINE)
+        run.goal_status(1, met=False, sentinel=True)
+
+        events = report.scan_parent_events(run.write(tmp_path), None, None)
+
+        assert events.rejections == 0
+
+    def test_one_stop_message_is_rejected_at_most_once(self, report: ModuleType, tmp_path: Path) -> None:
+        # A later not-met verdict with no new orchestrator text between is the loop continuing, not a second rejection.
+        run = RunBuilder()
+        run.say(1, RESUME_LINE)
+        run.goal_status(1, met=False)
+        run.goal_status(2, met=False)
+
+        events = report.scan_parent_events(run.write(tmp_path), None, None)
+
+        assert events.rejections == 1
 
 
 class TestByBatchMain:
