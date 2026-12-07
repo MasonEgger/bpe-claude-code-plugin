@@ -319,6 +319,16 @@ class RunBuilder:
         """
         self.parent.append({"type": "system", "subtype": subtype, "timestamp": stamp(minute, 50), **fields})
 
+    def goal_status(self, minute: int, *, met: bool) -> None:
+        """Add the attachment entry the /goal evaluator writes for one verdict.
+
+        Args:
+            minute: Minute of the entry (at second 55, after that minute's message).
+            met: The evaluator's verdict.
+        """
+        attachment = {"type": "goal_status", "met": met, "sentinel": True, "condition": "all done"}
+        self.parent.append({"type": "attachment", "timestamp": stamp(minute, 55), "attachment": attachment})
+
     def write(self, tmp_path: Path) -> Path:
         """Write the parent transcript and every subagent transcript.
 
@@ -493,11 +503,12 @@ class TestByBatch:
             (["CHECKPOINT: Context: 91% of 1M."], "checkpoint"),
             (["Stopping.\ndispatch cap reached"], "cap"),
             (["Batch finalized."], ""),
-            (["Batch finalized.", "CHECKPOINT: Context: 91% of 1M."], ""),
+            (["Batch finalized.", "CHECKPOINT: Context: 91% of 1M."], "checkpoint"),
+            (["Sweep is clean.", "The run is complete.", RESUME_LINE], "resume"),
             ([], ""),
         ],
     )
-    def test_stop_reads_the_first_message_after_the_last_dispatch(
+    def test_stop_reads_the_first_stop_message_after_the_last_dispatch(
         self, report: ModuleType, tmp_path: Path, texts: list[str], expected: str
     ) -> None:
         run = RunBuilder()
@@ -509,6 +520,21 @@ class TestByBatch:
         (batch,) = load_batches(report, run.write(tmp_path))
 
         assert batch.stop == expected
+
+    def test_stop_after_the_next_batch_starts_belongs_to_the_later_batch(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(5, "Finalize first")
+        run.say(6, "Batch finalized.")
+        run.dispatch(10, "Implement second")
+        run.say(12, RESUME_LINE)
+
+        first, second = load_batches(report, run.write(tmp_path))
+
+        assert first.stop == ""
+        assert second.stop == "resume"
 
     def test_idle_sums_gaps_over_ten_minutes_to_the_batch_that_ended(self, report: ModuleType, tmp_path: Path) -> None:
         run = RunBuilder()
@@ -534,6 +560,25 @@ class TestByBatch:
 
         assert events.compactions == 2
         assert events.rejections == 1
+
+    def test_a_not_met_verdict_right_after_a_stop_message_is_a_rejection(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # The /goal evaluator logs each verdict as a goal_status attachment. A "not met" after an ordinary
+        # turn is the loop continuing; a "not met" after a RESUME or CHECKPOINT message is a rejected stop.
+        run = RunBuilder()
+        run.say(1, "Dispatched the implement pass.")
+        run.goal_status(1, met=False)
+        run.say(2, RESUME_LINE)
+        run.goal_status(2, met=False)
+        run.say(3, RESUME_LINE)
+        run.goal_status(3, met=False)
+        run.say(4, RESUME_LINE)
+        run.goal_status(4, met=True)
+
+        events = report.scan_parent_events(run.write(tmp_path), None, None)
+
+        assert events.rejections == 2
 
 
 class TestByBatchMain:
@@ -774,3 +819,21 @@ class TestMain:
         finalize_cells = [cell.strip() for cell in rows[1].strip("|").split("|")]
         assert finalize_cells[5] == "2.0"
         assert finalize_cells[9] == "900"
+
+    def test_a_continuation_row_names_the_agent_and_model_it_continues(
+        self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        parent, sub = warm_batch()
+        session = build_session(tmp_path, parent, sub)
+
+        assert report.main([str(session)]) == 0
+
+        lines = capsys.readouterr().out.splitlines()
+        implement = next(line for line in lines if "Implement batch x" in line)
+        agent, model = (cell.strip() for cell in implement.strip("|").split("|")[1:3])
+        for row in (line for line in lines if "(continuation)" in line):
+            cells = [cell.strip() for cell in row.strip("|").split("|")]
+            assert cells[1] == f"{agent} (continuation)"
+            assert cells[2] == model
+        assert agent != "unknown"
+        assert model == "test-model"

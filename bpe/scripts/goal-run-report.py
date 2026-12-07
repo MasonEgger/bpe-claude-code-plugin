@@ -57,17 +57,21 @@ otherwise batch-<n> in order. Columns:
     Passes              validator passes and final-sweep passes (a sweep-kind dispatch
                         to the step-executor is a fix, not a pass).
     Pass 3              yes when Passes is 3 or more.
-    Stop                resume, checkpoint, or cap when the parent's first assistant
-                        text after the batch's last dispatch ends holds the first line of
-                        the RESUME block, a line starting "CHECKPOINT:", or "dispatch
-                        cap reached"; empty otherwise.
+    Stop                resume, checkpoint, or cap: the first assistant text after the
+                        batch's last dispatch ends, and before the next batch's first
+                        dispatch starts, that holds the first line of the RESUME block,
+                        a line starting "CHECKPOINT:", or "dispatch cap reached"; empty
+                        when no such message exists.
     Minutes             summed dispatch minutes.
     Cache-read, Output  summed token usage.
     Idle min            gaps over 10 minutes between the end of one dispatch (its last
                         subagent entry) and the start of the next, attributed to the
                         batch of the dispatch that ended.
 The Orchestrator table adds Compactions (compact_boundary entries) and Stop-hook
-rejections (stop_hook_summary entries with preventedContinuation true) in span.
+rejections in span. A rejection is a goal_status attachment with met false that
+follows an assistant message announcing a stop (the /goal evaluator turning down a
+RESUME or CHECKPOINT stop), or a stop_hook_summary entry with preventedContinuation
+true. A "not met" after an ordinary turn is the loop continuing and is not counted.
 
 The Found After Finalize table counts block and warn findings raised by the final
 sweep, by the batch that introduced the code. A batch's commit is the Commit: SHA
@@ -530,14 +534,15 @@ def resolve_continuations(dispatches: list[Dispatch]) -> int:
         dispatches: The in-span dispatches, updated in place.
 
     Returns:
-        The number of continuations whose target resolved to neither.
+        The number of continuations whose target resolved to neither. A resolved
+        continuation also takes the agent type and model of the dispatch it continues.
     """
-    known_ids: set[str] = set()
+    by_id: dict[str, Dispatch] = {}
     ids_by_name: dict[str, str] = {}
     for dispatch in dispatches:
         if dispatch.continuation or not dispatch.agent_id:
             continue
-        known_ids.add(dispatch.agent_id)
+        by_id[dispatch.agent_id] = dispatch
         if dispatch.name:
             ids_by_name[dispatch.name] = dispatch.agent_id
 
@@ -546,12 +551,13 @@ def resolve_continuations(dispatches: list[Dispatch]) -> int:
         if not dispatch.continuation:
             continue
         target = dispatch.target or ""
-        if target in known_ids:
-            dispatch.agent_id = target
-        elif target in ids_by_name:
-            dispatch.agent_id = ids_by_name[target]
-        else:
+        continued = by_id.get(ids_by_name.get(target, target))
+        if continued is None:
             unresolved += 1
+            continue
+        dispatch.agent_id = continued.agent_id
+        dispatch.subagent_type = continued.subagent_type
+        dispatch.model = continued.model
     return unresolved
 
 
@@ -588,6 +594,7 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
         <agent-message from="<agentId>"> frame.
     """
     events = ParentEvents()
+    last_label = ""
     for entry in read_entries(session):
         stamp = parse_entry_timestamp(entry.get("timestamp"))
         if stamp is None or (since is not None and stamp < since) or (until is not None and stamp > until):
@@ -596,7 +603,8 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
         if entry_type == "assistant":
             texts = [get_str(block, "text") or "" for block in content_blocks(entry) if block.get("type") == "text"]
             if texts:
-                events.stops.append((stamp, classify_stop("\n".join(texts))))
+                last_label = classify_stop("\n".join(texts))
+                events.stops.append((stamp, last_label))
         elif entry_type == "user":
             content = get_dict(entry, "message").get("content")
             frame = AGENT_MESSAGE.search(content) if isinstance(content, str) else None
@@ -607,6 +615,11 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
             if subtype == "compact_boundary":
                 events.compactions += 1
             elif subtype == "stop_hook_summary" and entry.get("preventedContinuation") is True:
+                events.rejections += 1
+        elif entry_type == "attachment":
+            # The /goal evaluator's verdict. "Not met" right after a stop message is a rejected stop.
+            verdict = get_dict(entry, "attachment")
+            if get_str(verdict, "type") == "goal_status" and verdict.get("met") is False and last_label:
                 events.rejections += 1
     events.stops.sort(key=lambda item: item[0])
     return events
@@ -785,11 +798,22 @@ def build_batches(dispatches: list[Dispatch], events: ParentEvents) -> list[Batc
     """
     batches = group_batches(dispatches)
     name_batches(events, batches)
-    for batch in batches:
+    starts = [min(dispatch.start for dispatch in batch.dispatches) for batch in batches]
+    for index, batch in enumerate(batches):
         if batch.is_regular:
             batch.commit = find_commit(events, batch)
+
+        # The stop belongs to the batch it follows: after its last dispatch, before the next batch begins.
         last_end = max(dispatch.end for dispatch in batch.dispatches)
-        batch.stop = next((label for stamp, label in events.stops if stamp > last_end), "")
+        next_start = starts[index + 1] if index + 1 < len(batches) else None
+        batch.stop = next(
+            (
+                label
+                for stamp, label in events.stops
+                if label and stamp > last_end and (next_start is None or stamp < next_start)
+            ),
+            "",
+        )
     add_idle_minutes(batches)
     return batches
 

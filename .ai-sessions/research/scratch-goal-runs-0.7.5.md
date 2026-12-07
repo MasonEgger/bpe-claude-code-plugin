@@ -87,6 +87,8 @@ Run 1's code was checked by hand afterward: a repeated name prints once, a bad r
    With no fix pass there is no sweep commit, so they have no commit body and no Follow-Ups section; they survive only in the orchestrator's last message.
 4. `goal-run-report.py` did not show run 2's stop: its By Batch table has no stop for any row, and Stop-hook rejections reads 0 although the session was re-prompted four times.
    Its Per-Dispatch table also lists each SendMessage continuation with agent and model `unknown`.
+   Both are fixed after this note's runs: rerun on run 2's transcript, the report shows `resume` on the sweep row, 4 stop-hook rejections, and `bpe:step-executor (continuation)` on `claude-sonnet-5-5` for each continuation.
+   The transcript also shows the evaluator accepting the fifth RESUME stop (`goal_status` met true), so the stop clause works some of the time; see issue #66.
 5. Not exercised by any run: a pass 3, a confined fix delta, a finalize that fails its tests, a tree-check violation, an interrupted dispatch, a fresh-context resume, a CHECKPOINT, a sweep fix pass, and step or section mode.
 6. Run 3's confirm pass proves the orchestrator's side of a fix round, not the validator's: the stand-in did no review.
    The validator's own confirm behavior is covered by the fix-regression and nit-behavior fixtures in `validator-eval-0.7.5.md`.
