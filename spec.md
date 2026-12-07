@@ -1148,8 +1148,10 @@ Mason delegated the open choices on 2026-12-04 with one instruction: pick whatev
 - `deps: frozen`: the scripts and hooks stay stdlib-only; no dependency changes.
 - `paths: bpe/**, tests/**, CLAUDE.md, README.md, justfile, .github/workflows/**`
 - The loop never edits this repo's `spec.md`, which stays in the pre-0.7 layout.
-- The three agent files each stay under 10,000 characters.
-  `validator.md` and `step-executor.md` have 8 and 73 bytes of headroom today, so the plan names what moves out before anything goes in: the duplicated example blocks in `validator.md` and the bundled mode in `step-executor.md`.
+- The three agent files have no character budget.
+  Decided 2026-12-07, replacing the 10,000-character limit this package started with: that limit moved text into the protocol files without removing it, left compressed restatements in the agent files that drifted from the protocols, and had fixes chosen by byte count.
+  An agent file holds the role, the hard invariants, which mode does what, and the report formats it emits; procedure lives in its protocol reference and is not restated in the agent file.
+  `tests/test_agent_prompts.py` trips when an agent file passes 15,000 characters, so growth is noticed; the number is a tripwire, and wording is never shortened to fit it.
 - A rendered `goal.md` stays under 4,000 characters.
 - One dispatch per turn, one commit per batch, SHA verification, and one writer in the tree all hold.
 - A validator never edits, stages, commits, pushes, or cleans the working tree.
@@ -1177,7 +1179,7 @@ The goal loop's gate, checkable by reading files or running commands:
 - `references/session-management.md` defines `## Follow-Ups`.
 - Finalize-red reads in rounds in the playbook, the goal skill, and `templates/goal.md.tmpl`.
 - The Archive routine's Shipped step is conditional on convergence; `just check` and CI name the same Python versions; the playbook names the stash fallback.
-- `wc -c` on the three agent files reports under 10,000 for each.
+- `wc -c` on the three agent files reports under 15,000 for each, the tripwire in `tests/test_agent_prompts.py`.
 - `plugin.json` version is 0.7.5.
 
 Run by hand before the PR, because they cost tokens or need a live loop:

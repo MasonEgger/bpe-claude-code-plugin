@@ -85,7 +85,7 @@ Procedure:
 4. Lessons (optional, conservative). For a novel, durable lesson, apply the "Capturing Lessons" rules in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` inline.
 5. Commit message. Read `${CLAUDE_PLUGIN_ROOT}/skills/commit-message/SKILL.md` and execute its procedure inline. The output is `commit-msg.md` at the repo root.
    The subject names the batch; the body lists each step's title on its own line.
-   ALWAYS overwrite any existing `commit-msg.md`. If the dispatch contained an `Info findings:` block, append each info finding's rule and message to the body, one per line, and list all but `<base>..<head>` pairs in `## Follow-Ups`.
+   ALWAYS overwrite any existing `commit-msg.md`. If the dispatch contained an `Info findings:` block, append each info finding's rule and message to the body, one per line, and list each one under the summary's `## Follow-Ups`, except a `<base>..<head>` pair line, which goes in the commit body only.
 6. Commit. Stage exactly these files; enumerate them, do not use `git add -A`:
    - (a) Every code/test file modified or created during the batch.
    - (b) `todo.md`.

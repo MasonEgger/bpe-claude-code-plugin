@@ -68,6 +68,8 @@ The scripts are stdlib-only with PEP 723 headers; `pyyaml` is a dev dependency u
 ### References Are the Source of Truth
 
 A rule that more than one skill or agent depends on lives in exactly one reference file, and the skills point at it instead of restating it.
+The same holds for the agent files: an agent file holds the role, the hard invariants, which mode does what, and the report formats it emits, and procedure lives in its protocol reference.
+Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 characters so growth is noticed, and wording is never shortened to fit it.
 
 - `session-management.md`: formats for everything in `.ai-sessions/`, plus the spec.md section order and the plan-archive layout.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
