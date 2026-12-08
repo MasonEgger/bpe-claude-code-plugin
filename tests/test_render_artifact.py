@@ -118,6 +118,17 @@ def run_with_stdin(
     return code, captured.out, captured.err
 
 
+def repo_plan_dirs() -> list[Path]:
+    """Directories holding a real plan.md and todo.md pair written for this repo.
+
+    The archived 0.7.4 pair is always present; the root pair exists only while a plan is in flight.
+    """
+    dirs = [REPO_ROOT / ".ai-sessions" / "setup-0.7.4"]
+    if (REPO_ROOT / "plan.md").is_file():
+        dirs.append(REPO_ROOT)
+    return dirs
+
+
 class TestTodo:
     def test_two_section_plan_renders_exact_text(
         self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -160,18 +171,20 @@ class TestTodo:
         assert code == 0
         assert todo.read_text() == EXPECTED_TODO.replace("- [ ] Step 1: Ship it", "- [x] Step 1: Ship it")
 
+    @pytest.mark.parametrize("plan_dir", repo_plan_dirs(), ids=lambda path: path.name)
     def test_repo_plan_reproduces_repo_todo_byte_for_byte(
-        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str]
+        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str], plan_dir: Path
     ) -> None:
-        code, out = run_todo(renderer, REPO_ROOT / "plan.md", capsys)
+        code, out = run_todo(renderer, plan_dir / "plan.md", capsys)
 
         assert code == 0
-        assert out == (REPO_ROOT / "todo.md").read_text()
+        assert out == (plan_dir / "todo.md").read_text()
 
+    @pytest.mark.parametrize("plan_dir", repo_plan_dirs(), ids=lambda path: path.name)
     def test_step_list_agrees_with_the_checker_on_the_repo_plan(
-        self, renderer: ModuleType, checker: ModuleType
+        self, renderer: ModuleType, checker: ModuleType, plan_dir: Path
     ) -> None:
-        plan_path = REPO_ROOT / "plan.md"
+        plan_path = plan_dir / "plan.md"
         text = plan_path.read_text()
 
         _, rendered_steps = renderer.plan_steps(text)
@@ -189,6 +202,12 @@ class TestTodo:
         assert out == ""
 
 
+STOP_CLAUSE = (
+    "This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; "
+    "the user resumes the run with /goal @goal.md."
+)
+
+
 class TestGoal:
     GOAL_INPUT = {
         "condition": "Every item is checked off.",
@@ -203,12 +222,23 @@ class TestGoal:
         code, out, _ = run_with_stdin(renderer, "goal", self.GOAL_INPUT, monkeypatch, capsys)
 
         assert code == 0
-        assert out.startswith("Every item is checked off.\n\nYou're the orchestrator")
+        assert out.startswith("Every item is checked off.\n" + STOP_CLAUSE + "\n\nYou're the orchestrator")
         assert "Mode: full. Test: pytest -q. Branch: release-0.7.4." in out
         plugin_root = RENDERER_PATH.resolve().parent.parent
         assert f"READ {plugin_root}/references/validator-protocol.md" in out
         assert "${CLAUDE_PLUGIN_ROOT}" not in out
         assert not re.search(r"\$(condition|mode|test_cmd|branch)", out)
+
+    def test_stop_clause_follows_the_condition_and_a_long_condition_stays_under_the_cap(
+        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        payload = {**self.GOAL_INPUT, "condition": "x" * 600}
+
+        code, out, _ = run_with_stdin(renderer, "goal", payload, monkeypatch, capsys)
+
+        assert code == 0
+        assert out.startswith("x" * 600 + "\n" + STOP_CLAUSE + "\n")
+        assert len(out) < 4000
 
     def test_over_the_cap_exits_1_with_the_length_and_empty_stdout(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

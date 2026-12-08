@@ -83,6 +83,13 @@ _Omit this section entirely if the session was not driven by `/goal` / `/bpe:goa
 - {Interesting patterns, noteworthy moments, or highlights}
 - ...
 
+## Follow-Ups
+
+_Optional. Leave this section out when the batch has no `info` findings._
+
+- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding}
+- ...
+
 ## Suggested Skills for Next Session
 
 - {Skill name (e.g. `python:python`): one-line note on why it matters for the likely next step}
@@ -344,11 +351,11 @@ It is the project's rulebook: the constraints that hold across every phase, as o
 
 ## Roadmap / Phase Log Section (spec.md)
 
-`/bpe:brainstorm` and `/bpe:retrofit` write this section at spec creation; merge-mode brainstorm and the plan route of `/bpe:gh-issue` add `**Upcoming:**` items later; the Archive routine in `/bpe:plan --archive` appends each `**Shipped:**` line when a plan is retired and, in its fold-in, removes the converged `**Upcoming:**` item.
+`/bpe:brainstorm` and `/bpe:retrofit` write this section at spec creation; merge-mode brainstorm and the plan route of `/bpe:gh-issue` add `**Upcoming:**` items later; the Archive routine in `/bpe:plan --archive` appends a `**Shipped:**` line when a converged plan is retired and, in its fold-in, removes the converged `**Upcoming:**` item.
 spec.md is permanent and edited in place, so its body always describes current intent and never accumulates history.
 This section is the one place the spec points at that history.
 
-- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds the named work items that `Planned (ITEM):` sentences in `## Goals` refer to; it may be empty.
+- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds the named work items that `Planned (ITEM):` sentences in `## Goals` refer to; it may be empty.
 The user can edit it by hand, and `/bpe:brainstorm` (new-spec mode for the first build's item, merge mode for later changes) and the plan route of `/bpe:gh-issue` add items to it.
 The Archive routine's fold-in removes an item when its plan converged. `**Deferred:**` holds work the project is deliberately not doing now but may do later, one line each as `- <item>: <one-line reason or trigger>`; it is populated by the out-of-scope pass in `/bpe:brainstorm` and `/bpe:retrofit` (user-confirmed) and may read `- none`. At creation, `**Shipped:**` reads `- none yet` unless the repo already has archives.
 - **Placement**: after `## Available tooling`, before `## Goals`.

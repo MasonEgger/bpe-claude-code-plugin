@@ -1,0 +1,490 @@
+# ABOUTME: Tests for bpe/scripts/validate-findings.py, run as a subprocess with the block on stdin.
+# ABOUTME: Pins the findings schema checks, the length caps, and the canonical key order.
+"""Tests for the findings-block validator script."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_PATH = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
+PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
+TREE_ID = "a" * 40
+EVIDENCE = {"command": "uv run pytest -q", "expect": "exit 0", "observed": "exit 1"}
+
+
+def run_script(stdin: str) -> subprocess.CompletedProcess[str]:
+    """Run validate-findings.py with `stdin` as the block.
+
+    Args:
+        stdin: The text piped to the script.
+
+    Returns:
+        The completed process with text stdout and stderr.
+    """
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH)],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def run_block(block: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    """Run the script on a block given as a dict.
+
+    Args:
+        block: The findings block.
+
+    Returns:
+        The completed process.
+    """
+    return run_script(json.dumps(block))
+
+
+def make_finding(**overrides: object) -> dict[str, object]:
+    """Build a valid warn-severity finding with optional overrides.
+
+    Args:
+        **overrides: Keys that replace or extend the defaults.
+
+    Returns:
+        A finding dict.
+    """
+    finding: dict[str, object] = {
+        "severity": "warn",
+        "file": "bpe/scripts/example.py",
+        "message": "Something is off",
+    }
+    finding.update(overrides)
+    return finding
+
+
+def make_block(findings: list[dict[str, object]] | None = None, **overrides: object) -> dict[str, object]:
+    """Build a valid findings block with a matching verdict.
+
+    Args:
+        findings: The findings list; defaults to one warn finding.
+        **overrides: Top-level keys that replace or extend the defaults.
+
+    Returns:
+        A block dict.
+    """
+    items = [make_finding()] if findings is None else findings
+    severities = {f["severity"] for f in items}
+    verdict = "block" if "block" in severities else "warn" if "warn" in severities else "clean"
+    block: dict[str, object] = {"validator": "bpe:validator", "verdict": verdict, "iter": 1, "findings": items}
+    block.update(overrides)
+    return block
+
+
+class TestValidBlocks:
+    """A well-formed block exits 0 and prints the canonical block."""
+
+    def test_valid_block_exits_zero_and_prints_json(self) -> None:
+        result = run_block(make_block())
+
+        assert result.returncode == 0
+        assert json.loads(result.stdout) == make_block()
+
+    def test_clean_block_with_no_findings(self) -> None:
+        result = run_block(make_block([]))
+
+        assert result.returncode == 0
+        assert json.loads(result.stdout)["verdict"] == "clean"
+
+    def test_file_argument_is_read(self, tmp_path: Path) -> None:
+        path = tmp_path / "block.json"
+        path.write_text(json.dumps(make_block()))
+
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), str(path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert result.returncode == 0
+
+    def test_canonical_output_key_order(self) -> None:
+        finding = {
+            "reference": "spec.md",
+            "suggested_fix": "Do the thing",
+            "message": "Something is off",
+            "rule": "x.y",
+            "line": 3,
+            "file": "a.py",
+            "severity": "warn",
+        }
+        block = {
+            "notes": "context",
+            "findings": [finding],
+            "iter": 1,
+            "verdict": "warn",
+            "validator": "bpe:validator",
+        }
+
+        result = run_block(block)
+
+        assert result.returncode == 0
+        out = json.loads(result.stdout)
+        assert list(out) == ["validator", "verdict", "iter", "findings", "notes"]
+        assert list(out["findings"][0]) == [
+            "severity",
+            "file",
+            "line",
+            "rule",
+            "message",
+            "suggested_fix",
+            "reference",
+        ]
+
+
+class TestTopLevelFailures:
+    """Missing or wrong top-level keys exit 1."""
+
+    def test_each_missing_required_key_exits_one(self) -> None:
+        for key in ("validator", "verdict", "findings", "iter"):
+            block = make_block()
+            del block[key]
+
+            result = run_block(block)
+
+            assert result.returncode == 1, key
+            assert key in result.stderr
+
+    def test_unknown_top_level_key_exits_one(self) -> None:
+        result = run_block(make_block(bogus=1))
+
+        assert result.returncode == 1
+        assert "unknown top-level keys" in result.stderr
+
+    def test_unknown_verdict_exits_one(self) -> None:
+        result = run_block(make_block(verdict="fail"))
+
+        assert result.returncode == 1
+        assert "verdict" in result.stderr
+
+    def test_iter_must_be_a_positive_integer(self) -> None:
+        for bad in (0, -1, "1", True):
+            result = run_block(make_block(iter=bad))
+
+            assert result.returncode == 1, bad
+
+    def test_non_object_top_level_exits_one(self) -> None:
+        result = run_script("[]")
+
+        assert result.returncode == 1
+
+    def test_fenced_block_exits_one(self) -> None:
+        fenced = "```findings\n" + json.dumps(make_block()) + "\n```"
+
+        result = run_script(fenced)
+
+        assert result.returncode == 1
+        assert "not valid JSON" in result.stderr
+
+
+class TestFindingFailures:
+    """Wrong finding shapes exit 1."""
+
+    def test_unknown_severity_exits_one(self) -> None:
+        block = make_block([make_finding(severity="fatal")], verdict="warn")
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+        assert "severity" in result.stderr
+
+    def test_missing_finding_key_exits_one(self) -> None:
+        finding = make_finding()
+        del finding["message"]
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 1
+        assert "message" in result.stderr
+
+    def test_unknown_finding_key_exits_one(self) -> None:
+        result = run_block(make_block([make_finding(bogus=1)]))
+
+        assert result.returncode == 1
+        assert "unknown keys" in result.stderr
+
+    def test_line_must_be_a_positive_integer(self) -> None:
+        result = run_block(make_block([make_finding(line=0)]))
+
+        assert result.returncode == 1
+
+
+class TestVerdictConsistency:
+    """The verdict must match the worst severity present."""
+
+    def test_block_finding_with_warn_verdict_exits_one(self) -> None:
+        block = make_block([make_finding(severity="block", rule="x.y", evidence=EVIDENCE)], verdict="warn")
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+        assert "verdict mismatch" in result.stderr
+
+    def test_warn_finding_with_clean_verdict_exits_one(self) -> None:
+        result = run_block(make_block([make_finding()], verdict="clean"))
+
+        assert result.returncode == 1
+        assert "verdict mismatch" in result.stderr
+
+    def test_info_only_with_warn_verdict_exits_one(self) -> None:
+        block = make_block([make_finding(severity="info")], verdict="warn")
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+
+
+class TestCaps:
+    """A length-cap violation exits 3, apart from structural failures (exit 1)."""
+
+    def test_message_at_the_cap_passes(self) -> None:
+        result = run_block(make_block([make_finding(message="x" * 240)]))
+
+        assert result.returncode == 0
+
+    def test_message_over_the_cap_exits_three(self) -> None:
+        result = run_block(make_block([make_finding(message="x" * 241)]))
+
+        assert result.returncode == 3
+        assert "240-character cap" in result.stderr
+
+    def test_notes_at_the_cap_passes(self) -> None:
+        result = run_block(make_block(notes=" ".join(["word"] * 80)))
+
+        assert result.returncode == 0
+
+    def test_notes_over_the_cap_exits_three(self) -> None:
+        result = run_block(make_block(notes=" ".join(["word"] * 81)))
+
+        assert result.returncode == 3
+        assert "80-word cap" in result.stderr
+
+
+class TestCapFailures:
+    """Cap violations are collected, and structure outranks them."""
+
+    def test_every_cap_violation_is_listed(self) -> None:
+        block = make_block(
+            [
+                make_finding(message="x" * 241),
+                make_finding(message="y" * 300, evidence=EVIDENCE | {"observed": "o" * 401}),
+            ],
+            notes=" ".join(["word"] * 81),
+        )
+
+        result = run_block(block)
+
+        assert result.returncode == 3
+        assert result.stderr.count("cap") >= 4
+        assert "findings[0].message" in result.stderr
+        assert "findings[1].message" in result.stderr
+        assert "findings[1].evidence.observed" in result.stderr
+        assert "notes" in result.stderr
+
+    def test_structural_problem_with_a_cap_problem_exits_one(self) -> None:
+        block = make_block([make_finding(message="x" * 241)], verdict="clean")
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+
+    def test_cap_only_block_writes_nothing_to_stdout(self) -> None:
+        result = run_block(make_block([make_finding(message="x" * 241)]))
+
+        assert result.returncode == 3
+        assert result.stdout == ""
+        assert result.stderr.startswith("validate-findings:")
+
+
+class TestNewKeys:
+    """The evidence, scope, patch, and dispatch keys."""
+
+    def finding_result(self, **overrides: object) -> subprocess.CompletedProcess[str]:
+        return run_block(make_block([make_finding(**overrides)]))
+
+    def test_evidence_with_three_strings_passes(self) -> None:
+        assert self.finding_result(evidence=EVIDENCE).returncode == 0
+
+    def test_evidence_with_missing_subkey_exits_one(self) -> None:
+        for missing in EVIDENCE:
+            evidence = {key: value for key, value in EVIDENCE.items() if key != missing}
+
+            assert self.finding_result(evidence=evidence).returncode == 1, missing
+
+    def test_evidence_with_non_string_value_exits_one(self) -> None:
+        assert self.finding_result(evidence=EVIDENCE | {"expect": 0}).returncode == 1
+
+    def test_evidence_must_be_an_object(self) -> None:
+        assert self.finding_result(evidence="ran it").returncode == 1
+
+    def test_evidence_with_unknown_subkey_exits_one(self) -> None:
+        assert self.finding_result(evidence=EVIDENCE | {"extra": "x"}).returncode == 1
+
+    def test_consequence_evidence_passes(self) -> None:
+        assert self.finding_result(evidence={"consequence": "the loop never stops"}).returncode == 0
+
+    def test_consequence_must_be_a_string(self) -> None:
+        assert self.finding_result(evidence={"consequence": 1}).returncode == 1
+
+    def test_evidence_caps_exit_three(self) -> None:
+        cases = {
+            "command": "c" * 301,
+            "expect": "e" * 241,
+            "observed": "o" * 401,
+        }
+        for key, value in cases.items():
+            result = self.finding_result(evidence=EVIDENCE | {key: value})
+
+            assert result.returncode == 3, key
+            assert f"evidence.{key}" in result.stderr
+
+        result = self.finding_result(evidence={"consequence": "c" * 241})
+
+        assert result.returncode == 3
+        assert "evidence.consequence" in result.stderr
+
+    def test_evidence_at_the_caps_passes(self) -> None:
+        evidence = {"command": "c" * 300, "expect": "e" * 240, "observed": "o" * 400}
+
+        assert self.finding_result(evidence=evidence).returncode == 0
+
+    def test_scope_must_be_instance_or_class(self) -> None:
+        assert self.finding_result(scope="instance").returncode == 0
+        assert self.finding_result(scope="file").returncode == 1
+
+    def test_class_finding_needs_sites_or_sites_command(self) -> None:
+        assert self.finding_result(scope="class").returncode == 1
+        assert self.finding_result(scope="class", sites=["a.py:1", "b.py:2"]).returncode == 0
+        assert self.finding_result(scope="class", sites_command="grep -rn foo bpe/").returncode == 0
+
+    def test_class_sites_must_be_a_non_empty_list_of_strings(self) -> None:
+        assert self.finding_result(scope="class", sites=[]).returncode == 1
+        assert self.finding_result(scope="class", sites=[1]).returncode == 1
+        assert self.finding_result(scope="class", sites="a.py").returncode == 1
+        assert self.finding_result(scope="class", sites_command=1).returncode == 1
+
+    def test_instance_finding_with_sites_exits_one(self) -> None:
+        assert self.finding_result(scope="instance", sites=["a.py:1"]).returncode == 1
+        assert self.finding_result(sites=["a.py:1"]).returncode == 1
+
+    def test_patch_keys_come_together(self) -> None:
+        patch = {"patch_path": "/tmp/probes/fix.patch", "patch_sha256": "f" * 64}
+
+        assert self.finding_result(**patch).returncode == 0
+        assert self.finding_result(patch_path=patch["patch_path"]).returncode == 1
+        assert self.finding_result(patch_sha256=patch["patch_sha256"]).returncode == 1
+
+    def test_patch_path_must_be_absolute_and_digest_64_hex(self) -> None:
+        assert self.finding_result(patch_path="fix.patch", patch_sha256="f" * 64).returncode == 1
+        assert self.finding_result(patch_path="/tmp/fix.patch", patch_sha256="f" * 63).returncode == 1
+        assert self.finding_result(patch_path="/tmp/fix.patch", patch_sha256="g" * 64).returncode == 1
+
+    def test_top_level_dispatch_keys_pass(self) -> None:
+        block = make_block(batch="schema", tree=TREE_ID, probes_dir="/tmp/probes")
+
+        assert run_block(block).returncode == 0
+
+    def test_tree_accepts_sha256_length(self) -> None:
+        assert run_block(make_block(tree="b" * 64)).returncode == 0
+
+    def test_wrong_dispatch_key_types_exit_one(self) -> None:
+        assert run_block(make_block(batch=1)).returncode == 1
+        assert run_block(make_block(tree="abc")).returncode == 1
+        assert run_block(make_block(tree="z" * 40)).returncode == 1
+        assert run_block(make_block(probes_dir="relative/dir")).returncode == 1
+        assert run_block(make_block(probes_dir=3)).returncode == 1
+
+    def test_block_finding_needs_evidence(self) -> None:
+        block = make_block([make_finding(severity="block", rule="x.y")])
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+        assert "evidence" in result.stderr
+
+    def test_block_finding_without_rule_needs_evidence(self) -> None:
+        assert run_block(make_block([make_finding(severity="block")])).returncode == 1
+
+    def test_exempt_rules_need_no_evidence(self) -> None:
+        for rule in ("spec.paths", "spec.deps-frozen", "finalize-test-failure", "mcp-unavailable"):
+            result = run_block(make_block([make_finding(severity="block", rule=rule)]))
+
+            assert result.returncode == 0, rule
+
+    def test_warn_and_info_need_no_evidence(self) -> None:
+        assert run_block(make_block([make_finding(severity="warn")])).returncode == 0
+        assert run_block(make_block([make_finding(severity="info")])).returncode == 0
+
+    def test_canonical_output_keeps_every_new_key_in_order(self) -> None:
+        finding = {
+            "patch_sha256": "f" * 64,
+            "reference": "spec.md",
+            "patch_path": "/tmp/fix.patch",
+            "suggested_fix": "Guard it",
+            "sites_command": "grep -rn foo bpe/",
+            "sites": ["a.py:1"],
+            "scope": "class",
+            "evidence": EVIDENCE,
+            "message": "m",
+            "rule": "x.y",
+            "line": 2,
+            "file": "a.py",
+            "severity": "block",
+        }
+        block = {
+            "notes": "n",
+            "findings": [finding],
+            "probes_dir": "/tmp/probes",
+            "tree": TREE_ID,
+            "batch": "schema",
+            "iter": 1,
+            "verdict": "block",
+            "validator": "bpe:validator",
+        }
+
+        result = run_block(block)
+
+        assert result.returncode == 0
+        out = json.loads(result.stdout)
+        assert list(out) == ["validator", "verdict", "iter", "batch", "tree", "probes_dir", "findings", "notes"]
+        assert list(out["findings"][0]) == [
+            "severity",
+            "file",
+            "line",
+            "rule",
+            "message",
+            "evidence",
+            "scope",
+            "sites",
+            "sites_command",
+            "suggested_fix",
+            "patch_path",
+            "patch_sha256",
+            "reference",
+        ]
+
+
+class TestProtocolExample:
+    """The example block in validator-protocol.md validates."""
+
+    def test_example_block_exits_zero(self) -> None:
+        text = PROTOCOL_PATH.read_text()
+        after_heading = text.split("### Example", 1)[1]
+        block = after_heading.split("```json", 1)[1].split("```", 1)[0]
+
+        result = run_script(block)
+
+        assert result.returncode == 0, result.stderr
+        findings = json.loads(result.stdout)["findings"]
+        assert any("evidence" in finding for finding in findings)
+        assert any(finding.get("scope") == "class" for finding in findings)

@@ -19,7 +19,7 @@ jobs:
         uses: extractions/setup-just@v2
 
       - name: Set up Python
-        run: uv python install 3.14
+        run: uv python install 3.11 3.12 3.13 3.14
 
       - name: Install dependencies
         run: uv sync --dev

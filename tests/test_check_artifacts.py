@@ -390,11 +390,25 @@ class TestOutputAndExit:
         assert rules_of(printed) == ["artifact-missing"]
 
 
+def repo_plan_dirs() -> list[Path]:
+    """Directories holding a real plan.md and todo.md pair written for this repo.
+
+    The archived 0.7.4 pair is always present; the root pair exists only while a plan is in flight.
+    """
+    dirs = [REPO_ROOT / ".ai-sessions" / "setup-0.7.4"]
+    if (REPO_ROOT / "plan.md").is_file():
+        dirs.append(REPO_ROOT)
+    return dirs
+
+
 class TestThisRepo:
     """The checker accepts the plan and todo this repo is developed with."""
 
-    def test_own_plan_and_todo_pass(self, checker: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-        exit_code, printed = run_checker(checker, capsys, [REPO_ROOT / "plan.md", REPO_ROOT / "todo.md"])
+    @pytest.mark.parametrize("plan_dir", repo_plan_dirs(), ids=lambda path: path.name)
+    def test_own_plan_and_todo_pass(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], plan_dir: Path
+    ) -> None:
+        exit_code, printed = run_checker(checker, capsys, [plan_dir / "plan.md", plan_dir / "todo.md"])
 
         assert printed == []
         assert exit_code == 0

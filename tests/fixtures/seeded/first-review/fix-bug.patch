@@ -1,0 +1,13 @@
+diff --git a/tally/by_name.py b/tally/by_name.py
+index 0b65234..cd759c6 100644
+--- a/tally/by_name.py
++++ b/tally/by_name.py
+@@ -71,7 +71,7 @@ def totals_by_name(rows: list[Row], names: list[str]) -> dict[str, int]:
+     totals: dict[str, int] = {}
+     for name in names:
+         matching = sum(row.amount for row in rows if row.name == name)
+-        totals[name] = totals.get(name, 0) + matching
++        totals[name] = matching
+     return totals
+ 
+ 

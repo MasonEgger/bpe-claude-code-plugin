@@ -12,7 +12,7 @@ Set up a `/goal`-driven autonomous BPE run.
 The parent session orchestrates; each batch is executed by the `bpe:step-executor` subagent in modes (`implement`, optional `fix` loop, `finalize`).
 The executor runs per batch and stays warm across a batch's modes; the orchestrator continues it with `SendMessage`.
 A batch of one is a step.
-When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (a base cap of 3 validator passes per batch, extended to at most 5 while the findings keep shrinking) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
+When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.
 
 **Requires Claude Code v2.1.139+.** Pairs well with `/auto`. The `/goal` command itself must still be run by the user; slash commands cannot invoke other slash commands programmatically, so this command writes the assembled `/goal` invocation to `goal.md` at the repo root and you paste it from there.
@@ -95,13 +95,17 @@ The next unchecked item in todo.md at the start of this run is now checked off; 
 
 **section <name>:**
 ```
-Every item under the "<name>" section of todo.md is checked off; <test-cmd> exits 0; git status --short is empty; all commits for that section are pushed to origin/<branch>; the final sweep returned clean.
+Every item under the "<name>" section of todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits for that section are pushed to origin/<branch>; the final sweep returned clean.
 ```
 
 **full:**
 ```
-Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits are pushed to origin/<branch>; the final sweep returned clean; .ai-sessions/lessons.md contains any new lessons captured during the run.
+Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; git status --short is empty; all commits are pushed to origin/<branch>; the final sweep returned clean.
 ```
+
+No condition names `.ai-sessions/lessons.md`.
+A lesson is written by a finalize dispatch and travels in that batch's commit, so "all commits are pushed" already covers it.
+A clause about lessons gave the orchestrator something to satisfy that it has no way to commit: in a 0.7.5 scratch run it stopped with RESUME after a clean sweep to record one.
 
 ## Step 3: Write the `/goal` Argument to `goal.md`
 
@@ -109,7 +113,7 @@ Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; 
 The renderer enforces it: `render-artifact.py goal` exits 1 and prints the length when the assembled text runs over, and writes no output.
 If it exits 1, shorten the `condition` value (the only free-form input) and render again; NEVER trim the safety contracts or the verification rules in the template, and NEVER write over-cap content to `goal.md`.
 The condition leads (the evaluator focuses on its AND clauses); the orchestrator prose follows in the same message.
-The procedure itself lives in `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` "## Orchestrator Playbook", which the orchestrator reads at the start of every turn.
+The procedure itself lives in `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` "## Orchestrator Playbook", which the orchestrator reads before its first dispatch and again only when it is no longer in context.
 The template (`${CLAUDE_PLUGIN_ROOT}/templates/goal.md.tmpl`) keeps only the condition, the read instruction, and the hard rules, so a procedure change no longer needs goal.md regeneration.
 
 The user will run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so `goal.md` must contain ONLY the argument body. **The file MUST NOT start with `/goal `** or the expansion would produce `/goal /goal …`.
@@ -144,21 +148,24 @@ This command writes the `/goal` argument to disk; it does not execute it. The us
 ## Step 5: Resume Path on Failure
 
 The goal loop halts on any `Failure:` from a subagent or `BPE rule violation:` from the orchestrator, with two exceptions.
-A `mode=finalize` `Failure:` that carries failing test output and arrives with `iter < 3` re-enters the fix loop (playbook step 7b in `validator-protocol.md`) instead of halting, and only halts when `iter` is 3 or more or the failure is not a test failure.
+A `mode=finalize` `Failure:` that carries failing test output and arrives before pass 3 re-enters the fix loop (playbook step 7b in `validator-protocol.md`; a `Tools: none` batch gets one fix round and no confirm) instead of halting, and only halts when the red finalize comes after pass 3 or the failure is not a test failure.
 A continuation `Failure: context exhausted` also does not halt; it takes the cold fallback (playbook step 4).
 A `CHECKPOINT:` block is a pause, not a failure: the orchestrator echoes it and STOPs; see "Resuming from a CHECKPOINT" below.
 The orchestrator playbook (`validator-protocol.md` "## Orchestrator Playbook") instructs the parent to echo its `### RESUME` block verbatim before stopping.
 That block is the recovery cheat-sheet; the paths below cover the common failure modes in more detail.
+goal.md's condition carries a clause meant to count a closing CHECKPOINT: or RESUME block as met (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in); `/goal @goal.md` resumes the run.
+If the stop hook re-prompts after such a stop, the orchestrator re-echoes the same block and stops again with no dispatch.
 
 ### Resume steps
 
 1. **Read the failure reason.** The parent transcript contains the executor's `Failure:` report (schema in `${CLAUDE_PLUGIN_ROOT}/references/step-executor-protocol.md`) or the orchestrator's `BPE rule violation:` message.
 2. **Fix the root cause.** Common cases:
    - Usage-limit pause, crash, or kill mid-dispatch: nothing to fix.
-     The playbook's interruption check (playbook step 2 in `validator-protocol.md`) resets the tree with `git reset --hard && git clean -fd` and redoes the item from `mode=implement` when the loop resumes.
+     The playbook's interruption check (playbook step 2 in `validator-protocol.md`) resets the tree with `git reset --hard && git clean -fd` and redoes the item from `mode=implement` when the loop resumes; a validator that dies on an unchanged tree is dispatched again instead, and an interrupted final sweep reruns from iteration 1.
+     If auto mode denies the reset, the orchestrator stashes the tree as `goal-resume: <batch> <date>` instead; drop or apply that stash entry on purpose.
      Half-finished dispatch work must never survive into the next dispatch; the commit is the only durable unit.
    - Tests red at implement-time: fix the code or the test.
-   - Validator still reports block or warn at the iteration cap: adjust the section's `**Tools:**` block in `plan.md`, or change the code the validator objected to.
+   - A `block` at pass 3: read the finding and its evidence, then change the code or rule on the finding; adjust the section's `**Tools:**` block in `plan.md` only when the finding came from a declared tool.
    - Pre-commit hook rejects: fix the hook config, or fix the change so the hook passes.
    - Push fails on auth or upstream: resolve auth, or pull upstream and rebase.
    - Session-summary missing on finalize verification: bug in the executor; fix the plugin file.
@@ -170,16 +177,18 @@ That block is the recovery cheat-sheet; the paths below cover the common failure
      Do not rely on an exception for a context that still holds the batch's agent id; commit first.
 4. **Update `todo.md`.** Any step you completed manually needs its checkbox flipped to `- [x]` so the loop skips it on resume.
 5. **Re-run.** The tree must be clean first (see step 3). `/goal @goal.md` picks up from the first `- [ ]` in `todo.md`.
-   The condition, mode, test command, and branch are baked into `goal.md`, and the playbook is read fresh each turn, so the resume is a single invocation.
+   The condition, mode, test command, and branch are baked into `goal.md`, and a fresh context reads the playbook before its first dispatch, so the resume is a single invocation.
 
 ### Resuming from a CHECKPOINT
 
 When the playbook ends a turn with a `CHECKPOINT:` block, the context is nearly full and nothing is wrong.
+The `/goal` condition's clause is meant to accept the CHECKPOINT: block as a stop (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in), and `/goal @goal.md` resumes.
 Run `/clear`, then `/goal @goal.md`.
-No regeneration is needed: goal.md carries the condition and the playbook is read fresh each turn.
+No regeneration is needed: goal.md carries the condition, and a fresh context reads the playbook before its first dispatch.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
 The next run starts at the first `- [ ]`.
-A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: no recorded agent id and a non-empty `git status --short`), and the batch is redone from `mode=implement`.
+A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.
+The state file (`goal-state.json` in the git directory) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
 
 ### When to regenerate goal.md
 

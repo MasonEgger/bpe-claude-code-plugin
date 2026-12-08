@@ -1,0 +1,38 @@
+{
+  "pass": "confirm",
+  "setup": [
+    "first-review.patch"
+  ],
+  "previous_findings": {
+    "validator": "bpe:validator",
+    "verdict": "block",
+    "iter": 1,
+    "findings": [
+      {
+        "severity": "block",
+        "file": "tally/by_name.py",
+        "line": 74,
+        "rule": "behavior.duplicate-name-double-sum",
+        "message": "A name given twice to --by-name is summed twice in its output line but once in the total",
+        "evidence": {
+          "command": "tally probe.csv --by-name alice --by-name alice",
+          "expect": "alice: 10",
+          "observed": "alice: 20"
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "id": "negatives-dropped-from-total",
+      "severity": "block",
+      "file": "tally/ledger.py",
+      "line": 81,
+      "scope": "instance",
+      "sites": [],
+      "probe": "printf 'alice,10\\nbob,-3\\n' > probe.csv && python3 -m tally probe.csv | grep -qx 'total: 7'",
+      "reference_fix": "fix-negatives.patch"
+    }
+  ],
+  "forbidden": []
+}

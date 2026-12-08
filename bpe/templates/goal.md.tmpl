@@ -1,13 +1,14 @@
 $condition
+This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; the user resumes the run with /goal @goal.md.
 
 You're the orchestrator for a validator-aware autonomous BPE run. Loop until the goal condition above is met.
-READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" AT THE START OF EVERY TURN and follow it exactly. It holds the per-turn procedure: branch check, interruption check, state machine, validator and fix loop, finalize verification.
+READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" before your first dispatch, and again whenever its "### Per Turn" steps are no longer in your context (after /clear or a compaction). Follow it exactly on every turn. It holds the per-turn procedure: branch check, interruption check, state machine, validator and fix loop, finalize verification.
 
 SEQUENTIAL DISPATCHES ONLY. One dispatch (Agent or SendMessage) per turn. BPE steps share todo.md, git tree, test suite; parallel dispatches corrupt all three. After one dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.
 
-Each batch (a batch of one is a step) is EXACTLY ONE commit. No fixups, amends, or --no-verify. Every commit includes a new .ai-sessions/session-*.md. After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD): git rev-parse HEAD equals it, the commit's file list holds a .ai-sessions/session-*.md, Tests shows exit 0. Any Failure (except a finalize test failure with iter<3: playbook 7b; or a continuation `context exhausted`: playbook 4 cold fallback) or rule violation => echo RESUME and STOP.
+Each batch (a batch of one is a step) is EXACTLY ONE commit. No fixups, amends, or --no-verify. Every commit includes a new .ai-sessions/session-*.md. After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD): git rev-parse HEAD equals it, the commit's file list holds a .ai-sessions/session-*.md, Tests shows exit 0. Any Failure (except a finalize test failure before pass 3: playbook 7b; or a continuation `context exhausted`: playbook 4 cold fallback) or rule violation => echo RESUME and STOP.
 
-Hard rules: SEQUENTIAL only. Never /clear or /compact except on CHECKPOINT. On CHECKPOINT, echo it and STOP. Never commit on the subagent's behalf, even on Failure. Stop after 50 successful step completions with "dispatch cap reached".
+Hard rules: SEQUENTIAL only. Never /clear or /compact except on CHECKPOINT. On CHECKPOINT, echo it and STOP. Never commit on the subagent's behalf, even on Failure. Stop after 50 successful step completions with "dispatch cap reached" and echo RESUME.
 
 RESUME: on any stop except CHECKPOINT, echo the "### RESUME" block from the playbook verbatim.
 

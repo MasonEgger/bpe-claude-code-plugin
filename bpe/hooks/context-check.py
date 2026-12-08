@@ -9,7 +9,7 @@ script does not depend on which tool matched.
 
 Output: one hookSpecificOutput JSON object on stdout carrying
 `additionalContext` of the form `Context: NN% of <window>`, where NN is a
-rounded integer and <window> is 200000 or 1000000.
+rounded integer and <window> is 1000000.
 
 Exit contract: always exit 0. On a missing or unreadable transcript, a missing
 field, malformed JSON, or any other exception, print nothing. This hook
@@ -22,9 +22,7 @@ from __future__ import annotations
 import json
 import sys
 
-DEFAULT_WINDOW = 200_000
-LARGE_WINDOW = 1_000_000
-LARGE_WINDOW_MARKER = "[1m]"
+CONTEXT_WINDOW = 1_000_000
 TOKEN_FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -63,7 +61,7 @@ def context_reading(entry: dict[str, object]) -> str:
         entry: An assistant entry from `last_assistant_entry`.
 
     Returns:
-        The reading, for example `Context: 95% of 200000`.
+        The reading, for example `Context: 19% of 1000000`.
 
     Raises:
         KeyError: When the entry lacks a usable message or usage object.
@@ -74,10 +72,7 @@ def context_reading(entry: dict[str, object]) -> str:
         raise KeyError("usage")
     usage = message["usage"]
     total = sum(usage.get(name) or 0 for name in TOKEN_FIELDS)
-    model = entry.get("requestedModel")
-    large = isinstance(model, str) and LARGE_WINDOW_MARKER in model
-    window = LARGE_WINDOW if large else DEFAULT_WINDOW
-    return f"Context: {round(total * 100 / window)}% of {window}"
+    return f"Context: {round(total * 100 / CONTEXT_WINDOW)}% of {CONTEXT_WINDOW}"
 
 
 def main() -> None:

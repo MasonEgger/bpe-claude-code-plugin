@@ -35,6 +35,7 @@ Populate every required section. Pull content from this conversation:
 - Prompt inventory (table of user prompts → actions → outcomes)
 - Efficiency insights, process improvements, observations
 - Suggested skills for next session (which skills the next `/bpe:execute-plan` should invoke at its hardened skill-loading step; see "Suggested Skills Populating Rule" in the reference)
+- Follow-Ups (only when the dispatch carried `Info findings:`)
 
 If `.ai-sessions/implementation-notes.md` exists and contains a `## Step <N>` section for the step this summary covers, extract its bullets and add a `## Deviations from Plan` section to the session summary with them.
 Then remove that `## Step N` section from `implementation-notes.md`: keep the file if other sections remain, else delete the file.
@@ -66,7 +67,7 @@ Otherwise, detect whether this session was driven by `/goal` per the "Goal Conte
 - `todo.md` has a non-zero count of checked top-level items.
 
 If all hold, ask: "Archive plan.md and todo.md to `.ai-sessions/<slug>/`?"
-- On yes: follow the Archive routine in `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` inline, including its slug confirmation, through the `**Shipped:**` line and the fold-in into Goals (which waits for the user's confirmation of the spec diff). Stop before the routine's last step (generating a fresh plan); that belongs to `/bpe:plan`.
+- On yes: follow the Archive routine in `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` inline, including its slug confirmation, through the `**Shipped:**` line (written only for a converged plan) and the fold-in into Goals (which waits for the user's confirmation of the spec diff). Stop before the routine's last step (generating a fresh plan); that belongs to `/bpe:plan`.
 - On no: leave `plan.md` and `todo.md` at the repo root, and note that the next `/bpe:plan` invocation will refuse until they are archived (or discarded with `--regen`).
 
 If any condition fails, skip silently.

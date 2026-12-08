@@ -1,0 +1,11 @@
+# Phrases a past contract change retired. A test fails when one reappears under bpe/, README.md, or CLAUDE.md.
+# A step that retires wording adds its phrase here and fixes every hit in the same step. Matching is line-based and case-insensitive.
+never runs tests
+only subprocesses
+`warn` for warnings, `info` for suggestions
+validator-only
+iteration cap
+convergence extension
+cap not reached
+at the start of every turn
+contains any new lessons captured during the run

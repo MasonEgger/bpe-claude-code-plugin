@@ -12,7 +12,7 @@ The orchestrator playbook (`references/validator-protocol.md`, `### Checkpoint`)
 After every `Agent` or `SendMessage` tool call the script injects one line as `additionalContext`:
 
 ```text
-Context: 95% of 200000
+Context: 19% of 1000000
 ```
 
 Reading it:
@@ -22,7 +22,9 @@ Reading it:
 2. The script finds the last entry with `type == "assistant"` and a `message.usage` object, skipping entries marked `isSidechain` so a subagent's usage never stands in for the parent's.
 3. It sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` from that usage.
    Output tokens are not part of the next request's input, so they are left out.
-4. The window is 1,000,000 when that entry's `requestedModel` contains `[1m]`, else 200,000.
+4. The window is always 1,000,000.
+   The transcript records the model id and the token usage but not the window size, so the script cannot read the real limit.
+   A session on a model with a smaller window gets a low reading and no checkpoint; it fails at its own limit, and the playbook's interruption check recovers the batch.
 5. NN is the sum over the window, as a rounded integer percent.
 
 The output shape is `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}`, the shape the hook-development skill documents for context injection.
@@ -55,10 +57,8 @@ Static checks, no session reload needed (write the synthetic transcript to a scr
 
 ```bash
 # Last assistant entry: 10,000 input + 150,000 cache_read + 30,000 cache_creation,
-# requestedModel claude-opus-5-5: expect "Context: 95% of 200000".
+# any requestedModel: expect "Context: 19% of 1000000".
 echo '{"transcript_path":"<scratch-file>","tool_name":"Agent"}' | python3 bpe/hooks/context-check.py
-
-# Same usage with requestedModel claude-opus-5-5[1m]: expect "Context: 19% of 1000000".
 
 # Missing transcript: expect no output, exit 0.
 echo '{"transcript_path":"/nonexistent"}' | python3 bpe/hooks/context-check.py; echo "exit=$?"

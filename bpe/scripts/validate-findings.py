@@ -9,30 +9,69 @@ Usage:
     validate-findings.py FILE       # read JSON from FILE
     validate-findings.py -          # read JSON from stdin (explicit)
 
-Caps (a longer value is malformed, exit 1):
-    finding message  at most 240 characters (MAX_MESSAGE_CHARS)
-    top-level notes  at most 80 words (MAX_NOTES_WORDS)
+Length caps (CAPS holds them all):
+    finding message       at most 240 characters
+    top-level notes       at most 80 words
+    evidence.command      at most 300 characters
+    evidence.expect       at most 240 characters
+    evidence.observed     at most 400 characters
+    evidence.consequence  at most 240 characters
 
 Exit codes:
     0  Input is well-formed; canonical JSON is written to stdout.
-    1  Input is malformed; a human-readable error is written to stderr.
+    1  Input is malformed (structure); a human-readable error is written to stderr.
+    3  Structure is sound and only length caps are exceeded; every cap violation is
+       written to stderr and nothing to stdout. Shorten the named fields and run again.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import NoReturn
 
 SEVERITIES = frozenset({"block", "warn", "info"})
 VERDICTS = frozenset({"block", "warn", "clean"})
+SCOPES = frozenset({"instance", "class"})
 REQUIRED_TOP = frozenset({"validator", "verdict", "findings", "iter"})
-OPTIONAL_TOP = frozenset({"notes"})
+OPTIONAL_TOP = frozenset({"notes", "batch", "tree", "probes_dir"})
 REQUIRED_FINDING = frozenset({"severity", "file", "message"})
-OPTIONAL_FINDING = frozenset({"line", "rule", "suggested_fix", "reference"})
-MAX_MESSAGE_CHARS = 240
-MAX_NOTES_WORDS = 80
+OPTIONAL_FINDING = frozenset(
+    {
+        "line",
+        "rule",
+        "suggested_fix",
+        "reference",
+        "evidence",
+        "scope",
+        "sites",
+        "sites_command",
+        "patch_path",
+        "patch_sha256",
+    }
+)
+RUN_EVIDENCE_KEYS = ("command", "expect", "observed")
+CONSEQUENCE_KEY = "consequence"
+EVIDENCE_EXEMPT_RULES = frozenset({"finalize-test-failure", "mcp-unavailable"})
+EVIDENCE_EXEMPT_PREFIX = "spec."
+TREE_PATTERN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+
+# Every length cap in one place: name -> (limit, unit).
+CAPS: dict[str, tuple[int, str]] = {
+    "message": (240, "character"),
+    "notes": (80, "word"),
+    "command": (300, "character"),
+    "expect": (240, "character"),
+    "observed": (400, "character"),
+    "consequence": (240, "character"),
+}
+MAX_MESSAGE_CHARS = CAPS["message"][0]
+MAX_NOTES_WORDS = CAPS["notes"][0]
+
+cap_violations: list[str] = []
 
 
 def fail(msg: str) -> NoReturn:
@@ -45,6 +84,25 @@ def fail(msg: str) -> NoReturn:
     sys.exit(1)
 
 
+def check_cap(where: str, cap_name: str, value: str) -> None:
+    """Record a violation when `value` is longer than its cap.
+
+    Args:
+        where: Path of the field in the block, used in the error.
+        cap_name: Key into `CAPS`.
+        value: The string to measure.
+    """
+    limit, unit = CAPS[cap_name]
+    size = len(value.split()) if unit == "word" else len(value)
+    if size > limit:
+        cap_violations.append(f"{where}: {size} {unit}s exceeds the {limit}-{unit} cap")
+
+
+def is_absolute(value: object) -> bool:
+    """Return whether `value` is a non-empty string holding an absolute path."""
+    return isinstance(value, str) and value != "" and Path(value).is_absolute()
+
+
 def check_top(data: object) -> dict[str, object]:
     """Check the top-level object of a findings block and each finding in it.
 
@@ -52,9 +110,9 @@ def check_top(data: object) -> dict[str, object]:
         data: The parsed JSON value.
 
     Returns:
-        The same object, narrowed to a dict, when it is well-formed.
-        Exits 1 through `fail` otherwise, including when `notes` exceeds
-        `MAX_NOTES_WORDS` words or a finding fails `check_finding`.
+        The same object, narrowed to a dict, when it is structurally well-formed.
+        Exits 1 through `fail` otherwise. Length-cap violations are recorded in
+        `cap_violations` instead of failing.
     """
     if not isinstance(data, dict):
         fail(f"top-level value must be a JSON object, got {type(data).__name__}")
@@ -76,9 +134,10 @@ def check_top(data: object) -> dict[str, object]:
     if "notes" in data and not isinstance(data["notes"], str):
         fail(f"notes: must be a string, got {type(data['notes']).__name__}")
     if "notes" in data:
-        words = len(data["notes"].split())
-        if words > MAX_NOTES_WORDS:
-            fail(f"notes: {words} words exceeds the {MAX_NOTES_WORDS}-word cap")
+        check_cap("notes", "notes", str(data["notes"]))
+    check_batch(data)
+    check_tree(data)
+    check_probes_dir(data)
 
     # Check each finding here, where `findings` is known to be a list.
     for finding_index, finding in enumerate(data["findings"]):
@@ -86,41 +145,153 @@ def check_top(data: object) -> dict[str, object]:
     return data
 
 
-def check_finding(idx: int, f: object) -> None:
+def check_batch(data: dict[str, object]) -> None:
+    """Check the optional top-level `batch` key: a non-empty string."""
+    if "batch" in data and (not isinstance(data["batch"], str) or not data["batch"]):
+        fail(f"batch: must be a non-empty string, got {data['batch']!r}")
+
+
+def check_tree(data: dict[str, object]) -> None:
+    """Check the optional top-level `tree` key: a 40 or 64 character lowercase hex id."""
+    if "tree" in data and not (isinstance(data["tree"], str) and TREE_PATTERN.fullmatch(data["tree"])):
+        fail(f"tree: must be 40 or 64 lowercase hex characters, got {data['tree']!r}")
+
+
+def check_probes_dir(data: dict[str, object]) -> None:
+    """Check the optional top-level `probes_dir` key: an absolute path."""
+    if "probes_dir" in data and not is_absolute(data["probes_dir"]):
+        fail(f"probes_dir: must be an absolute path, got {data['probes_dir']!r}")
+
+
+def check_evidence(prefix: str, evidence: object) -> None:
+    """Check a finding's `evidence` object.
+
+    Two forms are valid: {command, expect, observed} (all strings) and {consequence} (a string).
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        evidence: The parsed value.
+    """
+    if not isinstance(evidence, dict):
+        fail(f"{prefix}.evidence: must be an object, got {type(evidence).__name__}")
+    keys = set(evidence.keys())
+    if keys == {CONSEQUENCE_KEY}:
+        form: tuple[str, ...] = (CONSEQUENCE_KEY,)
+    elif keys == set(RUN_EVIDENCE_KEYS):
+        form = RUN_EVIDENCE_KEYS
+    else:
+        fail(
+            f"{prefix}.evidence: keys must be exactly {list(RUN_EVIDENCE_KEYS)} or ['{CONSEQUENCE_KEY}'], "
+            f"got {sorted(keys)}"
+        )
+    for key in form:
+        value = evidence[key]
+        if not isinstance(value, str) or not value:
+            fail(f"{prefix}.evidence.{key}: must be a non-empty string")
+        check_cap(f"{prefix}.evidence.{key}", key, value)
+
+
+def check_scope(prefix: str, finding: dict[str, object]) -> None:
+    """Check `scope`, `sites`, and `sites_command` together.
+
+    A class finding needs a non-empty list of strings in `sites` or a string in `sites_command`.
+    An instance finding (the default) carries neither.
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        finding: The finding object.
+    """
+    scope = finding.get("scope", "instance")
+    if scope not in SCOPES:
+        fail(f"{prefix}.scope: expected one of {sorted(SCOPES)}, got {scope!r}")
+    if "sites" in finding:
+        sites = finding["sites"]
+        if not isinstance(sites, list) or not sites or not all(isinstance(site, str) and site for site in sites):
+            fail(f"{prefix}.sites: must be a non-empty list of non-empty strings")
+    if "sites_command" in finding and (not isinstance(finding["sites_command"], str) or not finding["sites_command"]):
+        fail(f"{prefix}.sites_command: must be a non-empty string")
+    if scope == "class" and "sites" not in finding and "sites_command" not in finding:
+        fail(f"{prefix}: a class finding needs sites or sites_command")
+    if scope == "instance" and ("sites" in finding or "sites_command" in finding):
+        fail(f"{prefix}: sites and sites_command belong to scope 'class'")
+
+
+def check_patch(prefix: str, finding: dict[str, object]) -> None:
+    """Check `patch_path` and `patch_sha256`, which come together.
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        finding: The finding object.
+    """
+    has_path = "patch_path" in finding
+    has_digest = "patch_sha256" in finding
+    if has_path != has_digest:
+        fail(f"{prefix}: patch_path and patch_sha256 must come together")
+    if has_path and not is_absolute(finding["patch_path"]):
+        fail(f"{prefix}.patch_path: must be an absolute path, got {finding['patch_path']!r}")
+    if has_digest and not (
+        isinstance(finding["patch_sha256"], str) and SHA256_PATTERN.fullmatch(finding["patch_sha256"])
+    ):
+        fail(f"{prefix}.patch_sha256: must be 64 lowercase hex characters, got {finding['patch_sha256']!r}")
+
+
+def check_evidence_required(prefix: str, finding: dict[str, object]) -> None:
+    """Require evidence on a block finding unless its rule is exempt.
+
+    Exempt rules start with `spec.` or are `finalize-test-failure` or `mcp-unavailable`.
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        finding: The finding object.
+    """
+    if finding["severity"] != "block" or "evidence" in finding:
+        return
+    rule = finding.get("rule")
+    if isinstance(rule, str) and (rule.startswith(EVIDENCE_EXEMPT_PREFIX) or rule in EVIDENCE_EXEMPT_RULES):
+        return
+    fail(f"{prefix}: a block finding needs evidence unless its rule starts with 'spec.' or is an exempt rule")
+
+
+def check_finding(idx: int, finding: object) -> None:
     """Check one finding object.
 
     Args:
         idx: Position of the finding in the `findings` list, used in errors.
-        f: The parsed finding value.
+        finding: The parsed finding value.
 
     Returns:
-        None when the finding is well-formed. Exits 1 through `fail`
-        otherwise, including when `message` exceeds `MAX_MESSAGE_CHARS`
-        characters.
+        None when the finding is structurally well-formed. Exits 1 through
+        `fail` otherwise. A `message` over its cap is recorded in `cap_violations`.
     """
     prefix = f"findings[{idx}]"
-    if not isinstance(f, dict):
-        fail(f"{prefix}: must be an object, got {type(f).__name__}")
-    keys = set(f.keys())
+    if not isinstance(finding, dict):
+        fail(f"{prefix}: must be an object, got {type(finding).__name__}")
+    keys = set(finding.keys())
     missing = REQUIRED_FINDING - keys
     if missing:
         fail(f"{prefix}: missing required keys: {sorted(missing)}")
     unknown = keys - REQUIRED_FINDING - OPTIONAL_FINDING
     if unknown:
         fail(f"{prefix}: unknown keys: {sorted(unknown)}")
-    if f["severity"] not in SEVERITIES:
-        fail(f"{prefix}.severity: expected one of {sorted(SEVERITIES)}, got {f['severity']!r}")
-    if not isinstance(f["file"], str) or not f["file"]:
+    if finding["severity"] not in SEVERITIES:
+        fail(f"{prefix}.severity: expected one of {sorted(SEVERITIES)}, got {finding['severity']!r}")
+    if not isinstance(finding["file"], str) or not finding["file"]:
         fail(f"{prefix}.file: must be a non-empty string")
-    if not isinstance(f["message"], str) or not f["message"]:
+    if not isinstance(finding["message"], str) or not finding["message"]:
         fail(f"{prefix}.message: must be a non-empty string")
-    if len(f["message"]) > MAX_MESSAGE_CHARS:
-        fail(f"{prefix}.message: {len(f['message'])} characters exceeds the {MAX_MESSAGE_CHARS}-character cap")
-    if "line" in f and (not isinstance(f["line"], int) or isinstance(f["line"], bool) or f["line"] < 1):
-        fail(f"{prefix}.line: must be a positive integer, got {f['line']!r}")
+    check_cap(f"{prefix}.message", "message", finding["message"])
+    if "line" in finding and (
+        not isinstance(finding["line"], int) or isinstance(finding["line"], bool) or finding["line"] < 1
+    ):
+        fail(f"{prefix}.line: must be a positive integer, got {finding['line']!r}")
     for opt in ("rule", "suggested_fix", "reference"):
-        if opt in f and not isinstance(f[opt], str):
-            fail(f"{prefix}.{opt}: must be a string, got {type(f[opt]).__name__}")
+        if opt in finding and not isinstance(finding[opt], str):
+            fail(f"{prefix}.{opt}: must be a string, got {type(finding[opt]).__name__}")
+    if "evidence" in finding:
+        check_evidence(prefix, finding["evidence"])
+    check_scope(prefix, finding)
+    check_patch(prefix, finding)
+    check_evidence_required(prefix, finding)
 
 
 def finding_items(data: dict[str, object]) -> list[dict[str, object]]:
@@ -157,6 +328,24 @@ def check_consistency(data: dict[str, object]) -> None:
         fail(f"verdict mismatch: no 'block' or 'warn' findings, so verdict must be 'clean'; got {verdict!r}")
 
 
+FINDING_KEY_ORDER = (
+    "severity",
+    "file",
+    "line",
+    "rule",
+    "message",
+    "evidence",
+    "scope",
+    "sites",
+    "sites_command",
+    "suggested_fix",
+    "patch_path",
+    "patch_sha256",
+    "reference",
+)
+TOP_DISPATCH_KEYS = ("batch", "tree", "probes_dir")
+
+
 def canonicalize(data: dict[str, object]) -> dict[str, object]:
     """Rebuild a validated block with keys in canonical order.
 
@@ -171,20 +360,13 @@ def canonicalize(data: dict[str, object]) -> dict[str, object]:
         "validator": data["validator"],
         "verdict": data["verdict"],
         "iter": data["iter"],
-        "findings": canon_findings,
     }
+    for key in TOP_DISPATCH_KEYS:
+        if key in data:
+            canon[key] = data[key]
+    canon["findings"] = canon_findings
     for f in finding_items(data):
-        cf: dict[str, object] = {"severity": f["severity"], "file": f["file"]}
-        if "line" in f:
-            cf["line"] = f["line"]
-        if "rule" in f:
-            cf["rule"] = f["rule"]
-        cf["message"] = f["message"]
-        if "suggested_fix" in f:
-            cf["suggested_fix"] = f["suggested_fix"]
-        if "reference" in f:
-            cf["reference"] = f["reference"]
-        canon_findings.append(cf)
+        canon_findings.append({key: f[key] for key in FINDING_KEY_ORDER if key in f})
     if "notes" in data:
         canon["notes"] = data["notes"]
     return canon
@@ -204,6 +386,11 @@ def main() -> None:
         fail(f"input is not valid JSON: {e}")
     data = check_top(data)
     check_consistency(data)
+    if cap_violations:
+        sys.stderr.write("validate-findings: length caps exceeded; shorten these and run again:\n")
+        for violation in cap_violations:
+            sys.stderr.write(f"  {violation}\n")
+        sys.exit(3)
     canon = canonicalize(data)
     sys.stdout.write(json.dumps(canon, indent=2, sort_keys=False) + "\n")
 

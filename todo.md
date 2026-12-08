@@ -1,45 +1,59 @@
-# Todo: bpe 0.7.4 Setup, Issue Format, and Spec Goals
+# Todo: bpe 0.7.5 Review Loop
 
 Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
-## Section 1: Loop Follow-Ups (#58)
+## Section 1: #63 Fixes and the Stops Table
 
-- [x] Step 1: Resume a Fully Checked todo.md into the Final Sweep
-- [x] Step 2: Attribute SendMessage Continuation Usage in goal-run-report.py
-- [x] Step 3: Correct the Batch-Mode Comparison with Continuation Usage
-- [x] Step 4: Trim agents/step-executor.md Under 10,000 Characters
-- [x] Step 5: Trim agents/validator.md Under 10,000 Characters
+- [x] Step 1: Record What the /goal Stop Hook Accepts
+- [x] Step 2: Add the Stops Table and the Stop Rules
+- [x] Step 3: Write No Shipped Line for an Unconverged Plan
+- [x] Step 4: Run the Same Python Versions Locally and in CI
 
-## Section 2: Deterministic Artifact Checks and Templates
+## Section 2: Measurement
 
-- [x] Step 1: check-artifacts.py for plan.md and todo.md
-- [x] Step 2: check-artifacts.py for spec.md
-- [x] Step 3: render-artifact.py for todo and goal
-- [x] Step 4: render-artifact.py for accomplishment
-- [x] Step 5: Wire the Checker and Renderer into the Skills
+- [x] Step 1: Report Passes, Stops, Idle Time, and Compactions per Batch
+- [x] Step 2: Count Findings Raised After a Batch Finalized
+- [x] Step 3: Write the Baseline Note
 
-## Section 3: Structured Issue Format (#48)
+## Section 3: Validators Run the Code
 
-- [x] Step 1: issue-format.md, the GitHub Template, and the Sync Test
-- [x] Step 2: render-artifact.py for issue
-- [x] Step 3: The /bpe:new-issue Skill
-- [x] Step 4: /bpe:gh-issue Routes on the Format
+- [x] Step 1: Make Room in the Agent Prompts
+- [x] Step 2: Add goal-state.py with the Tree Tuple
+- [x] Step 3: Add State, Stale-Block, and Confined-Delta Commands
+- [x] Step 4: Write the Probe Rules and Lift the Ban
+- [x] Step 5: Check the Tree Around Every Validator Dispatch
+- [x] Step 6: Guard Retired Phrases
 
-## Section 4: What the Permanent Spec's Goals Holds (#55)
+## Section 4: Severity and the Findings Schema
 
-- [x] Step 1: The Goals Definition in session-management.md
-- [x] Step 2: Brainstorm Writes Entries, Not Phases
-- [x] Step 3: Plan From the Marker, Fold In on Archive
-- [x] Step 4: gh-issue Routes Through Merge Mode and Planned Sentences
-- [x] Step 5: Retrofit Builds and Checks Goals
-- [x] Step 6: Review Units and README for Goals
+- [x] Step 1: Characterize validate-findings.py
+- [x] Step 2: Add the Evidence, Scope, Patch, and Dispatch Keys
+- [x] Step 3: Separate Length-Cap Failures
+- [x] Step 4: Rewrite Severity Guidance
 
-## Section 5: /bpe:init (#28)
+## Section 5: Class Findings and the Executor's Self-Check
 
-- [x] Step 1: The YAML Tier-Map Block and Its Test
-- [x] Step 2: The /bpe:init Skill
-- [x] Step 3: Retire the Example Profile File
+- [x] Step 1: Make the Reviewer Own a Class
+- [x] Step 2: Run the Self-Check Before Every Report
 
-## Section 6: Docs and Release
+## Section 6: Review, Confirm, Confirm, Stop
 
-- [x] Step 1: CLAUDE.md, READMEs, and Version 0.7.4
+- [x] Step 1: Write the Rounds into the Protocol
+- [x] Step 2: Retire the Cap Everywhere Else
+- [x] Step 3: Rewrite Finalize-Red in Rounds and Guard the Commit
+- [x] Step 4: Keep Loop State in the State File
+
+## Section 7: Follow-Ups and the Final Sweep
+
+- [x] Step 1: Record Follow-Ups
+- [x] Step 2: Make the Final Sweep an Attack Pass
+
+## Section 8: Seeded Fixtures
+
+- [x] Step 1: Build the Three Seeded Fixtures
+- [x] Step 2: Score Findings Against an Answer Key
+- [x] Step 3: Add the validator-eval Recipe
+
+## Section 9: Docs and Release
+
+- [x] Step 1: Document the Review Loop and Bump to 0.7.5

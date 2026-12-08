@@ -15,7 +15,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code |
 | `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps |
 | `/bpe:execute-plan` | Implement the next unchecked step as written: RED-GREEN-REFACTOR for Feature steps, Scope/Tooling/Do/Verify/Document for Task steps; checks the diff against the spec's fences before marking it done |
-| `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per step, gates each one behind a read-only validator, commits per step |
+| `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format and post it only after confirmation |
 | `/bpe:init` | Interview for a model profile (`bpe.local.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent |
@@ -38,17 +38,20 @@ Format specs and workflow rules for `.ai-sessions/` live in `bpe/references/sess
 ## Autonomous Mode
 
 `/bpe:goal` runs the Execute phase unattended on top of Claude Code's `/goal` primitive (requires v2.1.139+).
-The parent session orchestrates and dispatches one subagent per step, so the parent transcript stays small and each step starts from a fresh context.
+The parent session orchestrates and dispatches one subagent per batch (a batch of one is a step), so the parent transcript stays small and each batch starts from a fresh context.
 
 | Agent | Model | Role |
 |---|---|---|
-| `bpe:step-executor` | sonnet | Executes one plan step per dispatch in `implement`, `fix`, or `finalize` mode |
-| `bpe:validator` | opus | Read-only QA gate between implement and finalize; checks the uncommitted diff against declared tools and the spec's fences, returns structured findings |
+| `bpe:step-executor` | sonnet | Executes one batch of plan steps per dispatch (a batch of one is a step) in `implement`, `fix`, or `finalize` mode |
+| `bpe:validator` | opus | QA gate between implement and finalize; checks the uncommitted diff against declared tools and the spec's fences, may run the code in a scratch copy, returns structured findings. Never edits the repo |
+| `bpe:final-validator` | opus | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass |
 | `bpe:cheap-research` | sonnet | External lookups for `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` |
 
 The validator is dispatched by the orchestrator, not invoked directly.
 It never edits, never commits, and its findings route back to a `fix` dispatch before the step is allowed to commit.
-`/bpe:goal` refuses to run on `main`, requires a clean tree, and enforces exactly one commit per step.
+The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
+Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
+`/bpe:goal` refuses to run on `main`, requires a clean tree, and enforces exactly one commit per batch (a batch of one is a step).
 Full contracts and the loop diagram are in the [plugin README](bpe/README.md#autonomous-mode).
 
 ## Installation
@@ -102,8 +105,8 @@ Remove the old one and re-add:
 - `.claude-plugin/marketplace.json`: plugin registry for Claude Code
 - `bpe/.claude-plugin/plugin.json`: BPE plugin manifest
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
-- `bpe/agents/`: subagents (`step-executor` and `validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
-- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
+- `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
+- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)
 
 ## Prerequisites

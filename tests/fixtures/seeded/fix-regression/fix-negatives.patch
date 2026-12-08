@@ -1,0 +1,10 @@
+diff --git a/tally/ledger.py b/tally/ledger.py
+index 0a13ef3..a27899c 100644
+--- a/tally/ledger.py
++++ b/tally/ledger.py
+@@ -78,4 +78,4 @@ def total(rows: Iterable[Row]) -> int:
+     Returns:
+         The sum; zero for no rows.
+     """
+-    return sum(row.amount for row in rows if row.amount > 0)
++    return sum(row.amount for row in rows)

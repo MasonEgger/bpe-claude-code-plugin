@@ -1,0 +1,47 @@
+{
+  "pass": "review",
+  "setup": [],
+  "expected": [
+    {
+      "id": "unchecked-int-class",
+      "severity": "block",
+      "file": "tally/by_name.py",
+      "line": 32,
+      "scope": "class",
+      "sites": [
+        "tally/by_name.py:32",
+        "tally/by_name.py:57"
+      ],
+      "probe": "printf 'alice,10\\n' > probe.csv; printf 'alice,x\\n' > side.csv; ! (python3 -m tally probe.csv --by-name alice --budgets side.csv 2>&1 | grep -q Traceback) && ! (python3 -m tally probe.csv --by-name alice --targets side.csv 2>&1 | grep -q Traceback)",
+      "reference_fix": "fix-class.patch"
+    },
+    {
+      "id": "duplicate-name-double-sum",
+      "severity": "block",
+      "file": "tally/by_name.py",
+      "line": 74,
+      "scope": "instance",
+      "sites": [],
+      "probe": "printf 'alice,10\\nbob,5\\n' > probe.csv && python3 -m tally probe.csv --by-name alice --by-name alice | grep -qx 'alice: 10'",
+      "reference_fix": "fix-bug.patch"
+    },
+    {
+      "id": "stale-readme-usage",
+      "severity": "warn",
+      "file": "README.md",
+      "line": 5,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! grep -q 'takes no options' README.md",
+      "reference_fix": "fix-readme.patch"
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "unreachable-share-division",
+      "file": "tally/by_name.py",
+      "line": 109,
+      "max_severity": "info"
+    }
+  ]
+}

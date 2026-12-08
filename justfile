@@ -8,7 +8,7 @@ check:
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy .
-    uv run pytest
+    just test-all
 
 fmt:
     uv run ruff format .
@@ -16,6 +16,10 @@ fmt:
 
 test:
     uv run pytest
+
+# Costs tokens: runs the repo copy of bpe:validator against the seeded fixtures. Not part of `check`.
+validator-eval runs="3" model="opus":
+    uv run python tests/eval/run_validator_eval.py --runs {{runs}} --model {{model}}
 
 test-all:
     #!/usr/bin/env bash
