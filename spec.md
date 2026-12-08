@@ -76,7 +76,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - review-loop-0.7.5: review-confirm-confirm-stop rounds, validators that run the code, `goal-state.py`, evidence and class findings, the attack-pass sweep, and the seeded validator eval (.ai-sessions/review-loop-0.7.5/)
 
 **Upcoming:**
-- 0.7.5 follow-ups: the stop clause, loop paths that have never run live, gaps in the recovery text, a durable record for a clean sweep's info findings, an audit of the agent files, and the eval gaps (#66)
+- 0.7.5 follow-ups: the stop clause, loop paths that have never run live, gaps in the recovery text, a durable record for a clean sweep's info findings, an audit of the agent files, and the eval gaps (#66); and the stale and contradictory claims found in shipped files while this spec was resynced (#69)
 - skill models: drop the `opus` pin from the five spec-shaping and review skills so they run on the session's model (#64)
 - 0.7.6 acceptance cases: plan-time acceptance cases and a `Probes:` line in plan steps, three focused validators on large batches, and class rules carried into implement dispatches (#68)
 - deterministic gates: audit every rule for a check a script or hook can enforce, and enforce the checkable ones (#65)
@@ -492,6 +492,8 @@ The decisions behind each release, and the full text of the work package that dr
   Today one headless run made all its dispatches in a single turn.
 - Planned (0.7.5 follow-ups): a second report-less validator on the same pass takes the Recovery and has a row in `## Stops`; a fresh-context confirm either reads the fix delta from the state file or the playbook says it runs without one; a saved block with no `tree` does not pass the resume guard; and the playbook says whether a stale leftover block found at resume counts toward the second-stale rule.
   Today each of those four cases is open in the recovery text.
+- Planned (0.7.5 follow-ups): each of the 29 claims listed in #69 is corrected in the file that makes it or closed with a reason, with a test for the four that are behavior (the profile hook's lookup directory, todo marks carried by title alone, `--replace` overwriting with no diff, and the hard-coded `main` in the sweep's merge base).
+  Today those claims stand as #69 lists them.
 - Planned (0.7.5 follow-ups): `bpe/agents/step-executor.md` points at `step-executor-protocol.md` for procedure instead of restating it.
   Today the agent file restates parts of the protocol.
 
