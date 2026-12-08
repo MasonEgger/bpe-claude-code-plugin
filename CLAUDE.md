@@ -116,7 +116,7 @@ A pinned model ID reaches a seat only through a user's `bpe.local.md` profile, w
 ## Repo Conventions
 
 - This repo uses its own plugin on itself: `spec.md`, `plan.md`, `todo.md`, and `.ai-sessions/` here are BPE artifacts for developing BPE.
-- `spec.md` at the root is still in the pre-0.7 layout, with dated work packages appended at the bottom. Do not run `/bpe:retrofit --resync` on it mid-release; the migration would archive packages a plan is about to read.
+- `spec.md` at the root is in the canonical layout: `## Goals` is indexed by feature, and a release's work is the `Planned (ITEM):` sentences of one `**Upcoming:**` item. The text of each past release's work package is in its archive at `.ai-sessions/<slug>/spec-package.md`.
 - Releases are patch bumps to `version` in `bpe/.claude-plugin/plugin.json`, one release branch and one squash-merged PR per release. A docs-only change does not bump the version.
 - The repo had no test harness before November 2026, so most plan steps are task-shaped and end in a concrete check (`grep`, an exit code, `claude plugin validate`). Python behavior changes are test-first.
 - `commit-msg.md`, `goal.md`, `.ai-sessions/implementation-notes.md`, and `.claude/*.local.md` are gitignored working files.
