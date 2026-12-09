@@ -2,11 +2,11 @@
 
 This file is the canonical schema documentation for `.claude/bpe.local.md` profile files, the per-user settings layer that overrides skill and subagent `model:` frontmatter at runtime.
 Any BPE component that resolves a model for a skill invocation or a subagent dispatch (including the `profile-check` UserPromptSubmit hook, documented in `bpe/hooks/profile-check.md`) conforms to the schema and precedence rules defined here.
-The design rationale lives in spec.md Goal 11.
+The shipped tiers and the rules behind them are listed in spec.md under `### Setup and Model Profiles`.
 
 ## Purpose
 
-Skill and agent frontmatter ships fixed `model:` tiers (`opus` and `sonnet` per the Goal 11 tables; `haiku` remains a valid override value).
+Skill and agent frontmatter ships fixed `model:` tiers (`opus` and `sonnet` per the frontmatter of each file under `skills/` and `agents/`; `haiku` remains a valid override value).
 Aliases resolve to the latest available model in each family, which handles the automatic case but gives the user no lever for "use this specific model ID for brainstorm on my personal machine."
 Profiles provide that lever: a settings file maps skill and agent names to model values per named profile, and the user switches profiles per machine, per project, or per shell.
 
@@ -74,7 +74,7 @@ That single name selects the profile in both files, even when a skill or agent l
 1. **`BPE_PROFILE` env var.** When set, it names the active profile and overrides both files' `active_profile` fields. Enables shell-scoped switching (`BPE_PROFILE=work claude`). When unset, the active profile name comes from the files as described above.
 2. **Per-project `.claude/bpe.local.md` at the repo root.** Consulted before the user-global `~/.claude/bpe.local.md`. If the per-project file is absent, or its copy of the active profile has no entry for the skill or agent being resolved, fall through to the user-global file.
 3. **The active profile's override map.** Look up the skill name under `skills:` or the agent name under `agents:` in the active profile. A hit resolves the model.
-4. **Skill or agent frontmatter `model:` field.** The shipped default tiers (spec.md Goal 11 tables). Always present; the chain terminates here.
+4. **Skill or agent frontmatter `model:` field.** The shipped default tiers (the `model:` line of each skill and agent file). Always present; the chain terminates here.
 
 Fall-through consequences worth spelling out:
 
@@ -84,7 +84,7 @@ Fall-through consequences worth spelling out:
 
 ## Example
 
-Matches the canonical example in spec.md Goal 11.
+Matches the example profile `/bpe:init` builds.
 The `personal` profile pins specific skills and agents to an explicit model ID; the `work` profile uses the `opus` alias so the same overrides resolve to whatever Opus the work environment offers.
 
 ```markdown

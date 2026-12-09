@@ -496,13 +496,14 @@ class TestSpecRules:
         assert exit_code == 0
         assert rules_of(printed) == ["spec-pre-0.7"]
 
-    def test_this_repos_spec_exits_zero_with_only_the_pre_07_warning(
+    def test_this_repos_spec_passes_with_no_warnings(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str]
     ) -> None:
+        # The repo's own spec is in the canonical layout, so it is held to every spec rule, Goals shape included.
         exit_code, printed = run_checker(checker, capsys, [REPO_ROOT / "spec.md"])
 
         assert exit_code == 0
-        assert rules_of(printed) == ["spec-pre-0.7"]
+        assert rules_of(printed) == []
 
     def test_sections_out_of_order_fail(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
