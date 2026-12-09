@@ -158,6 +158,100 @@ class TestTree:
         assert capsys.readouterr().out.strip() == gs.tree_id(repo)
 
 
+class TestBase:
+    @staticmethod
+    def fork_with_commit_on_work(repo: Path) -> str:
+        """Commit once more on work and return the fork commit (the init commit).
+
+        Args:
+            repo: The test repo, on branch work.
+
+        Returns:
+            The fork commit id.
+        """
+        fork = git(repo, "rev-parse", "HEAD")
+        (repo / "b.txt").write_text("b\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work")
+        return fork
+
+    def test_origin_head_names_the_default_branch(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/trunk", fork)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_origin_head_wins_over_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/trunk", fork)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        git(repo, "branch", "main", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_a_dangling_origin_head_falls_through_to_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        git(repo, "branch", "main", fork)
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_local_master_is_used_when_it_is_the_only_one(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "master", fork)
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_main_wins_over_master(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "main", fork)
+        git(repo, "branch", "master", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_it_prints_the_merge_base_not_the_branch_tip(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "branch", "main", fork)
+        git(repo, "checkout", "-q", "main")
+        (repo / "m.txt").write_text("m\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "main moves")
+        git(repo, "checkout", "-q", "work")
+        (repo / "w.txt").write_text("w\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work moves")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_no_default_branch_is_an_error_naming_what_was_tried(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "base") == EXIT_ERROR
+        err = capsys.readouterr().err
+        assert "origin/HEAD" in err
+        assert "main" in err
+        assert "master" in err
+
+    def test_it_changes_nothing(self, gs: ModuleType, repo: Path) -> None:
+        git(repo, "branch", "main", "HEAD")
+        (repo / "untracked.txt").write_text("u\n")
+        index = repo / ".git" / "index"
+        before = (index.read_bytes(), git(repo, "status", "--porcelain"))
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert (index.read_bytes(), git(repo, "status", "--porcelain")) == before
+
+
 def recorded_tree(repo: Path) -> str:
     """Read the tree id of the recorded tuple.
 
@@ -292,6 +386,22 @@ class TestSubprocess:
         result = run_script(repo, "compare")
         assert result.returncode == EXIT_MISMATCH
         assert json.loads(result.stdout) == {"status": "batch-files", "paths": ["a.txt"]}
+
+    def test_base_prints_the_fork_commit_from_a_feature_branch(self, repo: Path) -> None:
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "branch", "main", fork)
+        (repo / "b.txt").write_text("b\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work")
+        result = run_script(repo, "base")
+        assert result.returncode == EXIT_OK
+        assert result.stdout.strip() == fork
+
+    def test_base_without_a_default_branch_exits_1_with_a_message(self, repo: Path) -> None:
+        result = run_script(repo, "base")
+        assert result.returncode == EXIT_ERROR
+        assert "goal-state.py:" in result.stderr
+        assert result.stdout == ""
 
     def test_outside_a_git_repo_exits_1_with_a_message(self, tmp_path: Path) -> None:
         result = run_script(tmp_path, "tree")

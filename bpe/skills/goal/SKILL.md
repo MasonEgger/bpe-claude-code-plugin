@@ -41,7 +41,8 @@ grep -q '^commit-msg\.md$' .gitignore && echo "gitignore commit-msg.md: ok" || e
 grep -q '^goal\.md$' .gitignore && echo "gitignore goal.md: ok" || echo "gitignore goal.md: MISSING"
 grep -cE '^\*\*(Tools|Validator consults):\*\*' plan.md 2>/dev/null || echo 0
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md
-git log --format=%s "$(git merge-base main HEAD)"..HEAD | grep -cE '^(Apply final sweep fixes|Record final sweep follow-ups)$' || echo 0
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base
+git log --format=%s "$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)"..HEAD | grep -cE '^(Apply final sweep fixes|Record final sweep follow-ups)$' || echo 0
 ```
 
 Then resolve the verification command through a three-stage cascade:
@@ -62,8 +63,9 @@ The resolved command need not be a test runner; for a prose or config project it
 - `git status --short` is non-empty. Tell the user: "Refusing to start with uncommitted or untracked changes. The goal loop's interruption recovery resets the tree to HEAD (`git reset --hard && git clean -fd`) and would destroy them. Commit or stash first."
 - `plan.md` or `todo.md` is missing.
 - `check-artifacts.py plan.md todo.md` exits 1. Print its output and tell the user to repair plan.md or todo.md and re-run (re-render todo.md with `render-artifact.py todo --output todo.md` after a plan fix). This includes a legacy plan with no `**Tools:**` line (a `**Validator consults:**` block only) or no `**Batch:**` line; the fix is to add those lines to each section.
-- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" or "Record final sweep follow-ups" exists on the branch since main. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed."
+- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" or "Record final sweep follow-ups" exists on the branch since the default branch. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed."
 - Zero unchecked items in `todo.md` in step mode. Tell the user: "Step mode has no final sweep; there is nothing left to run."
+- `goal-state.py base` exits 1 in full or section mode (step mode has no final sweep and skips this check). Tell the user: "No default branch found (origin/HEAD, main, or master); the final sweep needs one to diff against. Run `git remote set-head origin --auto` or create the branch."
 - `commit-msg.md` is not gitignored. Tell the user to add it and re-run.
 - `goal.md` is not gitignored. Tell the user to add it and re-run; this command writes the `/goal` block there as a working artifact.
 - The verification-command cascade resolves nothing: no manifest match, no `**Verification command:**` field in spec.md, and the user didn't supply one.

@@ -18,3 +18,4 @@ written before 0.7.3
 a note on stderr, and exit code 0
 The validator returns `Failure:`
 which is their only record
+merge-base main HEAD

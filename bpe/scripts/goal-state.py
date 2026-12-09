@@ -8,6 +8,7 @@
 
 Usage:
     goal-state.py [--state PATH] tree
+    goal-state.py [--state PATH] base
     goal-state.py [--state PATH] snapshot
     goal-state.py [--state PATH] compare
     goal-state.py [--state PATH] path
@@ -22,6 +23,10 @@ tree
     Print a tree id for the working tree, untracked files included and ignored
     files left out. The id comes from a temporary copy of the index, so the real
     index and every file stay as they were.
+base
+    Print the merge base of HEAD and the default branch, which is origin/HEAD
+    when it resolves, else main, else master. Exits 1 when none exists. It reads only,
+    so a validator may run it.
 snapshot
     Record the tuple {tree, head, index_tree, stash_count, worktree_count} under
     the "tuple" key of the state file and print it as JSON. index_tree is the
@@ -78,6 +83,7 @@ Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
 """
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -187,6 +193,46 @@ def tree_id(repo: Path) -> str:
         The tree id.
     """
     return temp_index_tree(repo, add_all=True)
+
+
+def default_branch(repo: Path) -> str:
+    """Resolve the default branch: origin/HEAD when it resolves, else local main, else local master.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        A ref name that git can resolve.
+
+    Raises:
+        GoalStateError: When none of origin/HEAD, main, or master exists.
+    """
+    candidates: list[str] = []
+    with contextlib.suppress(GoalStateError):
+        candidates.append(git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"))
+    candidates += [f"refs/heads/{name}" for name in ("main", "master")]
+    for ref in candidates:
+        try:
+            git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        except GoalStateError:
+            continue
+        return ref
+    raise GoalStateError("no default branch found; tried origin/HEAD, main, and master")
+
+
+def merge_base(repo: Path) -> str:
+    """Find the merge base of HEAD and the default branch.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        The merge base commit id.
+
+    Raises:
+        GoalStateError: When there is no default branch or no merge base.
+    """
+    return git(repo, "merge-base", default_branch(repo), "HEAD")
 
 
 def head_id(repo: Path) -> str:
@@ -466,6 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state", type=Path, default=None, help="state file (default: <git-dir>/bpe/goal-state.json)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tree", help="print a tree id for the working tree")
+    commands.add_parser("base", help="print the merge base of HEAD and the default branch")
     commands.add_parser("snapshot", help="record the tuple and print it")
     commands.add_parser("compare", help="compare the repository with the recorded tuple")
     commands.add_parser("path", help="print the state file path")
@@ -503,6 +550,9 @@ def run(args: argparse.Namespace, repo: Path) -> int:
     command: str = args.command
     if command == "tree":
         print(tree_id(repo))
+        return EXIT_OK
+    if command == "base":
+        print(merge_base(repo))
         return EXIT_OK
     path = state_path(repo, args.state)
     if command == "path":

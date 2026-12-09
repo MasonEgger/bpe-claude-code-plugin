@@ -368,7 +368,7 @@ The ban, for both validators:
 
 - No `Edit` or `Write`, and no dispatching agents.
 - No git command that changes HEAD, a ref, the real index, the stash, or the working tree.
-- Allowed git: any command that changes none of HEAD, refs, the real index, the stash, or the working tree, such as `diff`, `status`, `log`, `show`, `blame`, `merge-base`, `rev-parse`, and `ls-files`, plus the temporary-index commands below, plus `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree`.
+- Allowed git: any command that changes none of HEAD, refs, the real index, the stash, or the working tree, such as `diff`, `status`, `log`, `show`, `blame`, `merge-base`, `rev-parse`, and `ls-files`, plus the temporary-index commands below, plus `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree`, plus `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base`.
 
 The temporary-index commands, with `<probes>` the validator's probes directory:
 
@@ -422,7 +422,7 @@ The sweep is an attack pass, and it follows "## Probes and the Scratch Copy" ove
 At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
 
 1. It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
-2. It reads every `## Follow-Ups` section in the summaries added on the branch (`git diff --name-only --diff-filter=A $(git merge-base main HEAD) -- '.ai-sessions/session-*.md'`) and checks each bullet against the branch as it stands.
+2. It reads every `## Follow-Ups` section in the summaries added on the branch (`git diff --name-only --diff-filter=A $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- '.ai-sessions/session-*.md'`) and checks each bullet against the branch as it stands.
    A bullet that is still true is reported at the severity its reach earns (see "## Severity guidance"), and one that no longer holds is dropped.
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
@@ -431,7 +431,7 @@ Passes 2 and 3 are confirms scoped as "## Rounds" says, and the three tasks abov
 
 Dispatch `bpe:final-validator` cold with these fields:
 
-- `Diff source:` `git diff $(git merge-base main HEAD)` (branch base against the working tree, so uncommitted fixes from a sweep `mode=fix` pass are visible), plus `git status --short` for untracked files, with `--name-only` for the fence checks.
+- `Diff source:` `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)` (branch base against the working tree, so uncommitted fixes from a sweep `mode=fix` pass are visible), plus `git status --short` for untracked files, with `--name-only` for the fence checks.
 - `Iteration:` the sweep's own counter, starting at 1.
 - `Section:` `all`.
 - `Unconfirmed deltas:` at pass 1, the `unconfirmed_deltas` list from `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show`, or `none`.

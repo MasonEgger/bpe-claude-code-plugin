@@ -21,8 +21,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: The Default Branch for the Sweep's Merge Base
 
-- [ ] Step 1: Add goal-state.py base
-- [ ] Step 2: Point the Sweep and Pre-Flight at goal-state.py base
+- [x] Step 1: Add goal-state.py base
+- [x] Step 2: Point the Sweep and Pre-Flight at goal-state.py base
 
 ## Section 5: Run Report Passes and Stops
 
