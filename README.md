@@ -112,7 +112,8 @@ Remove the old one and re-add:
 ## Prerequisites
 
 - **`/bpe:gh-issue`**: `gh` CLI installed and authenticated
-- **`/bpe:review`**: Python 3 (uses stdlib only; no extra packages). If `tailscale` is installed and the daemon is up, the review server binds to the local tailnet IP so the page is reachable from other tailnet devices (phone, second laptop). Otherwise it binds to `127.0.0.1`.
+- **`/bpe:review`**: Python 3 (uses stdlib only; no extra packages). If `tailscale` is installed and the daemon is up, the review server binds to the local tailnet IP so the page is reachable from other tailnet devices (phone, second laptop).
+  When the tailnet address cannot be resolved it exits with the reason and does not fall back; pass `--bind 127.0.0.1` to serve on loopback.
 
 ## License
 

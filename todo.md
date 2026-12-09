@@ -49,9 +49,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 9: Stale Claims in Wording
 
-- [ ] Step 1: Fix the Review Page and Issue Claims
-- [ ] Step 2: Fix the Setup, Profile, and Session Record Claims
-- [ ] Step 3: Fix the Planning and Spec Skill Claims
+- [x] Step 1: Fix the Review Page and Issue Claims
+- [x] Step 2: Fix the Setup, Profile, and Session Record Claims
+- [x] Step 3: Fix the Planning and Spec Skill Claims
 
 ## Section 10: Agent File Audit
 

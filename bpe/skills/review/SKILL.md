@@ -148,7 +148,7 @@ Hard requirements (do not deviate; the save script and stylesheet key off them):
 - The per-unit comment is `<textarea class="review-comment" data-section-comment="section-N">`; the final global one is `<textarea id="global-comment" class="review-comment">`. The save script blocks the reviewer from saving if any unit decided as `update`, `redirect`, or `reject` has an empty comment; `apply-review` has nothing to act on without one, and we'd rather catch that at Save time than mid-apply. The inverse holds for `ship`: the injected script disables and clears the comment box while Ship it is selected, because `apply-review` leaves shipped units untouched and a comment there would never be read.
 - The save button is `<button id="bpe-save-btn">`. In the progress line, replace "N" with the count of **decision units** (sections that have buttons; exclude heading dividers and the Overall block).
 
-**Do NOT generate the save fetch logic, the scroll-spy, the progress bar, or the decision-state coloring.** The server injects standardized JavaScript that wires `#bpe-save-btn` to collect feedback and POST to `/save`, highlights the active TOC entry on scroll, drives `.reading-progress`, stamps `data-decision` onto units and TOC dots as the reviewer chooses, and locks a unit's comment box while Ship it is selected. Generating your own will conflict.
+**Do NOT generate the save fetch logic, the Copy JSON and Download JSON buttons, the scroll-spy, the progress bar, or the decision-state coloring.** The server injects standardized JavaScript that wires `#bpe-save-btn` to collect feedback and POST to `/save`, adds the Copy JSON and Download JSON buttons beside it, highlights the active TOC entry on scroll, drives `.reading-progress`, stamps `data-decision` onto units and TOC dots as the reviewer chooses, and locks a unit's comment box while Ship it is selected. Generating your own will conflict.
 
 ### Filling in the content
 
@@ -195,7 +195,8 @@ The script:
 - Serves on a predictable port: it tries 9000 first and counts down (8999, 8998, ...) to the first free port, so a second concurrent review lands on the next port down rather than a random one.
 - Writes the URL to `/tmp/bpe-review-<key>.url` (same `<key>` as the PID file) for Step 4 to read, then removes the file on clean shutdown.
 - Inlines `review.css` (the authoritative design layer), Tailwind, and Mermaid into the page `<head>`.
-- Injects the save, scroll-spy, progress-bar, and decision-sync JavaScript into the HTML.
+- Injects the save, scroll-spy, progress-bar, and decision-sync JavaScript into the HTML, plus Copy JSON and Download JSON buttons beside Save.
+  Neither button runs the missing-comment check, and a Save that fails on the network downloads the feedback instead.
 - Auto-opens the URL in the user's default browser **only** when bound to `127.0.0.1`; on a tailnet binding the browser is more likely to live on a different device, so we print the URL instead of guessing.
 - Validates incoming feedback against the schema in `/bpe:apply-review` and rejects malformed payloads with HTTP 400.
 - Writes feedback JSON on `POST /save`, then exits.

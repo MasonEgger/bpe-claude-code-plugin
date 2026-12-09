@@ -19,7 +19,7 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | `/bpe:init` | Interview for a model profile (`bpe.local.md`, from the newest tier map in `references/model-profiles.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:session-summary` | Generate session recap and capture lessons learned |
-| `/bpe:handoff` | Compact the current conversation into an ephemeral handoff document for a fresh agent |
+| `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
 | `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
 | `/bpe:lessons` | View, search, and manage accumulated lessons |

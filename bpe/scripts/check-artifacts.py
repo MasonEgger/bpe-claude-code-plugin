@@ -55,6 +55,7 @@ A heading check has false positives ("### OAuth 2.0 Login" reads as a version) a
 Exit codes:
     0  No hard failure was found; warnings, if any, were printed.
     1  At least one hard failure was found.
+    2  Bad arguments (an argparse usage error).
 """
 
 from __future__ import annotations

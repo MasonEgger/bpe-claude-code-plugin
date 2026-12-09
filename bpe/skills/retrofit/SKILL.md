@@ -134,7 +134,7 @@ Content is preserved or moved with the user's confirmation, never silently dropp
    Propose moving each into the `.ai-sessions/<slug>/` archive of the phase it drove (or `.ai-sessions/research/` for research material), one confirmation per section.
    The moves are written only after the step 5 diff of the spec is confirmed; on a no, nothing moves.
 3. Create the missing sections.
-   `## Starting context` absent: ask the one context question from Procedure step 3 now and date the answer, so a later reader knows it was recorded at migration rather than at project start.
+   `## Starting context` absent: ask the one context question from Procedure step 3 now and record it with the dated lead line that "Starting Context Section" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines, so a later reader knows it was recorded at migration rather than at project start.
    `## Invariants`: derive candidates from the repo-state read plus everything the old spec stated as mandatory or forbidden, and confirm them in one question.
    `## Goals`: when the old spec has no project-level requirements (or only phase-named subsections), build it from the repo: the Feature Status table and `### Rules Every Feature Follows` first, then one entry per feature from the Procedure step 2 read, confirmed in groups, with the staging from Resync step 3.
    Behavior the old spec described as planned becomes a `Planned (ITEM):` sentence under an `**Upcoming:**` item the user names.

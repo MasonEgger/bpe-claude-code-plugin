@@ -1,6 +1,6 @@
 ---
 name: init
-description: This skill should be used when the user asks to "set up bpe", "bpe init", "configure bpe models", "update my bpe models", or wants the BPE model profile and repo pre-flight files created or refreshed. Interviews the user, then writes a bpe.local.md model profile and fixes what /bpe:goal pre-flight refuses on, each write behind consent. It is not the built-in /init, which writes CLAUDE.md.
+description: Interviews the user, then writes a bpe.local.md model profile and fixes what /bpe:goal pre-flight refuses on, each write behind consent. It is not the built-in /init, which writes CLAUDE.md.
 argument-hint: "[profile | repo]"
 allowed-tools: AskUserQuestion, Read, Write, Edit, Bash(git:*), Bash(test:*), Bash(grep:*), Bash(ls:*), Bash(mkdir:*), Bash(mktemp:*), Bash(diff:*), Bash(printenv:*)
 model: sonnet

@@ -124,7 +124,7 @@ Feature step titles carry no marker.
 
 7. Update documentation with [specific updates]
 
-8. Verify meaningful test coverage of YOUR application logic and run `just check`
+8. Verify meaningful test coverage of YOUR application logic and run the project's verification command (the one /bpe:goal resolves)
 ```
 
 ### Task template (non-TDD generic)
@@ -243,7 +243,6 @@ Write the whole spec with the new section to `<scratch-dir>/spec.md` (a `mktemp 
 On a no, keep the candidates for this run only and say so.
 Keep each candidate on its own line in the agent's `<name> :: <note> :: <source>` shape so provenance survives.
 On later `/bpe:plan` runs, skip Pass 2 when `## External tool candidates` is already populated and reuse the cached list.
-(Re-running discovery with a `--refresh-discover` flag is future work, not yet implemented.)
 A `no relevant results` return caches nothing: leave spec.md untouched and tell the user discovery found nothing.
 
 ## Per-section Tools block

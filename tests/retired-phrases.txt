@@ -22,3 +22,10 @@ merge-base main HEAD
 dispatches it through the Agent tool
 step 5 overwrites the file
 append them to spec.md
+Otherwise it binds to `127.0.0.1`
+the #17 generation path
+loops without a limit
+refresh-discover
+and run `just check`
+No network unless the section's Tools block allows it
+This skill should be used when the user asks to "set up bpe"

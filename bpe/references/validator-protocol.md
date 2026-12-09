@@ -385,7 +385,7 @@ Probe rules:
 - The working directory is the repo root only when the code needs it.
 - Set `PYTHONDONTWRITEBYTECODE=1` and pass `-p no:cacheprovider` to pytest; use the equivalent for other tools.
 - Never install into the project environment.
-- No network unless the section's Tools block allows it.
+- No network, except what a tool the section's Tools block names needs (an MCP, a skill's lookup, or a Linters command).
 - A trial fix is made only in `<probes>/tree/`, exported as above. There is no `git worktree`.
 - At its start the validator records `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree` and reports that id as the top-level `tree` and its probes directory as `probes_dir`.
 

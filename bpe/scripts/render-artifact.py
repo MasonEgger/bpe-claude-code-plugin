@@ -42,9 +42,10 @@ Kinds.
                     Absent optional sections are skipped; a missing required section or an unknown heading exits 1.
 
 Exit codes:
-    0  The artifact was rendered to stdout.
+    0  The artifact was rendered to stdout, or written to the --output file.
     1  The plan or the JSON input was unreadable, a required key was missing, goal.md ran over the cap,
        or an issue had a missing or unknown section, an empty section body, or a title that is not one line.
+    2  Bad arguments (an argparse usage error).
 """
 
 from __future__ import annotations

@@ -60,12 +60,12 @@ Add a retry limit to the review server
 
 ## What Is Wanted
 
-The review server stops after three failed port binds instead of looping.
+The review server stops after three failed port binds instead of trying 50 ports.
 
 ## What We Already Know
 
 `bpe/scripts/review-server.py` counts down to the next port on a bind failure.
-With every port busy it loops without a limit.
+With every port busy it tries 50 ports before it exits 1.
 
 ## Out of Scope
 
@@ -74,6 +74,6 @@ Choosing the port range.
 ## Acceptance Criteria
 
 - [ ] A bind failure on three ports in a row exits with code 1.
-- [ ] The error message names the ports tried.
+- [ ] The default attempt limit is three, not 50.
 - [ ] A test covers the exit.
 ```
