@@ -43,9 +43,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 8: Stale Claims That Are Behavior
 
-- [ ] Step 1: Find the Per-Project Profile From the Repo Root
-- [ ] Step 2: Carry Todo Marks by Section and Title
-- [ ] Step 3: Send Every spec.md Write Through Scratch, Check, Diff, and Confirm
+- [x] Step 1: Find the Per-Project Profile From the Repo Root
+- [x] Step 2: Carry Todo Marks by Section and Title
+- [x] Step 3: Send Every spec.md Write Through Scratch, Check, Diff, and Confirm
 
 ## Section 9: Stale Claims in Wording
 

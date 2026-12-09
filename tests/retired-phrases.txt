@@ -20,3 +20,5 @@ The validator returns `Failure:`
 which is their only record
 merge-base main HEAD
 dispatches it through the Agent tool
+step 5 overwrites the file
+append them to spec.md

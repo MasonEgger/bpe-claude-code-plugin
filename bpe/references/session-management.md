@@ -314,6 +314,8 @@ This list is canonical; the two skills conform to it.
 `## Project overview` carries the project's mission, what it is and where it is going; there is no separate mission section.
 `## Starting context`, `## Available tooling`, `## Invariants`, `## Roadmap / phase log`, and `## Goals` are each defined in their own section below.
 `## Goals` is the What: the project as it behaves today, one entry per feature, edited in place as the project evolves rather than appended to (see "Goals Section (spec.md)").
+`## External tool candidates` is optional.
+`/bpe:plan` writes it, directly after `## Available tooling`, to cache tool discovery results; it is not a canonical section and the checker ignores it there.
 `## Non-goals` records what the project deliberately does not do, permanently.
 `## Component boundaries` is a standing description of the project's independently implementable components, with their inputs, outputs, and responsibilities, edited in place.
 `## Success criteria` is a standing description of how a reader tells the project works, edited in place.

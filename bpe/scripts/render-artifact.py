@@ -22,8 +22,8 @@ Kinds.
                     plan title minus its "Plan: " prefix, one fixed intro line, then per section a `## ` heading
                     and one `- [ ] Step N: <title>` line per step.
                     A step title ends without its ` (task)` marker.
-                    When a todo.md sits beside the plan, a step whose title is checked there stays `[x]`;
-                    a step whose title changed comes out unchecked.
+                    When a todo.md sits beside the plan, a step checked there under the same section heading and title
+                    stays `[x]`; a step whose title or section heading changed comes out unchecked.
     goal            Reads a JSON object from stdin with the keys condition, mode, test_cmd, and branch, and emits
                     goal.md, with the absolute plugin root filled in where the playbook path goes.
                     /goal caps its argument at 4000 characters; a longer result prints its length to stderr,
@@ -106,16 +106,23 @@ def plan_steps(text: str) -> tuple[str, list[tuple[str, int, str]]]:
     return title, steps
 
 
-def checked_titles(todo_text: str) -> set[str]:
-    """Collect the titles of the steps an existing todo.md has checked off.
+def checked_steps(todo_text: str) -> set[tuple[str, str]]:
+    """Collect the steps an existing todo.md has checked off, keyed by section heading and title.
 
     Args:
         todo_text: The todo.md contents.
 
     Returns:
-        The step titles on `- [x]` lines, without their `Step N: ` prefix.
+        One (section heading, step title) pair per `- [x]` line, the title without its `Step N: ` prefix.
     """
-    return {match[1] for line in todo_text.splitlines() if (match := CHECKED_ITEM.match(line))}
+    heading = ""
+    checked: set[tuple[str, str]] = set()
+    for line in todo_text.splitlines():
+        if line.startswith("## "):
+            heading = line.removeprefix("## ").strip()
+        elif match := CHECKED_ITEM.match(line):
+            checked.add((heading, match[1]))
+    return checked
 
 
 def render_todo(plan_path: Path) -> str:
@@ -138,7 +145,7 @@ def render_todo(plan_path: Path) -> str:
         raise RenderError(f"{plan_path} has no '### Step N: <title>' headings under a '## ' section")
 
     todo_path = plan_path.with_name("todo.md")
-    checked = checked_titles(todo_path.read_text(encoding="utf-8")) if todo_path.is_file() else set()
+    checked = checked_steps(todo_path.read_text(encoding="utf-8")) if todo_path.is_file() else set()
 
     lines: list[str] = []
     current_heading = ""
@@ -146,7 +153,7 @@ def render_todo(plan_path: Path) -> str:
         if heading != current_heading:
             lines.extend(["", f"## {heading}", ""])
             current_heading = heading
-        mark = "x" if step_title in checked else " "
+        mark = "x" if (heading, step_title) in checked else " "
         lines.append(f"- [{mark}] Step {number}: {step_title}")
 
     header = Template((TEMPLATES_DIR / "todo.md.tmpl").read_text(encoding="utf-8")).substitute(title=title)

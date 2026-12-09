@@ -9,7 +9,7 @@ Resolution semantics are defined in `references/model-profiles.md`, the canonica
 
 1. On every prompt submission, the script reads the hook-input JSON from stdin and inspects the submitted prompt text.
 2. Prompts that do not start with `/bpe:` (after optional leading whitespace) pass through untouched: the script exits 0 with no output and contributes nothing to the transcript.
-3. When neither `.claude/bpe.local.md` under the session's `cwd` nor `~/.claude/bpe.local.md` exists, the script also stays silent, even for `/bpe:` invocations. This is the fresh-install fast path; frontmatter defaults apply and no context is injected.
+3. When neither `.claude/bpe.local.md` at the repo root (the nearest directory at or above the session's `cwd` that holds `.git`, or `cwd` itself outside a repo) nor `~/.claude/bpe.local.md` exists, the script also stays silent, even for `/bpe:` invocations. This is the fresh-install fast path; frontmatter defaults apply and no context is injected.
 4. For a `/bpe:<name>` invocation with at least one profile file present, the script extracts the skill name and injects `additionalContext` instructing the session agent to:
    1. Re-confirm the profile files exist and skip silently if not (cheap, and keeps the injected instructions self-contained).
    2. Resolve the active profile name once: `BPE_PROFILE` env var when set (checked via Bash), else `active_profile` in the per-project file, else in the user-global file.
@@ -53,6 +53,9 @@ printf '{"prompt":"hello there","cwd":"."}' | python3 bpe/hooks/profile-check.py
 
 # BPE invocation with a profile file present: expect one JSON object on stdout.
 printf '{"prompt":"/bpe:brainstorm","cwd":"<repo-with-.claude/bpe.local.md>"}' | python3 bpe/hooks/profile-check.py
+
+# BPE invocation from a subdirectory of a repo that holds .claude/bpe.local.md at its root: expect one JSON object.
+printf '{"prompt":"/bpe:plan","cwd":"<repo>/some/subdir"}' | python3 bpe/hooks/profile-check.py
 
 # Garbage stdin: expect no output, exit 0.
 echo "not json" | python3 bpe/hooks/profile-check.py

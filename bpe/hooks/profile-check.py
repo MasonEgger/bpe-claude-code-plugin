@@ -38,8 +38,24 @@ ADDITIONAL_CONTEXT = (
 )
 
 
+def repo_root(cwd: str) -> str:
+    """Return the nearest directory at or above cwd that holds .git, else cwd.
+
+    .git may be a directory or a file (worktrees and submodules use a file).
+    """
+    current = os.path.abspath(cwd)
+    while True:
+        if os.path.exists(os.path.join(current, ".git")):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return cwd
+        current = parent
+
+
 def profile_file_exists(cwd: str) -> bool:
-    project_exists = bool(cwd) and os.path.isfile(os.path.join(cwd, ".claude", "bpe.local.md"))
+    project_file = os.path.join(repo_root(cwd), ".claude", "bpe.local.md") if cwd else ""
+    project_exists = bool(project_file) and os.path.isfile(project_file)
     user_global = os.path.expanduser("~/.claude/bpe.local.md")
     return project_exists or os.path.isfile(user_global)
 

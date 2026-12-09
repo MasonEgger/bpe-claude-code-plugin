@@ -51,6 +51,29 @@ Not a section.
 1. Ship.
 """
 
+SAME_TITLE_PLAN = """# Plan: Same
+
+## Section 1: A
+
+**Tools:** none
+
+**Batch:** one
+
+### Step 1: Write the docs (task)
+
+1. Write.
+
+## Section 2: B
+
+**Tools:** none
+
+**Batch:** two
+
+### Step 1: Write the docs (task)
+
+1. Write.
+"""
+
 EXPECTED_TODO = """# Todo: Demo Plan
 
 Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
@@ -157,6 +180,54 @@ class TestTodo:
         assert "- [x] Step 1: Build the thing" in out
         assert "- [ ] Step 1: Ship it" in out
         assert "- [x] Step 1: Ship it" not in out
+
+    def test_a_title_checked_in_one_section_stays_unchecked_in_another(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        first, second = out.split("## Section 2: B")
+        assert "- [x] Step 1: Write the docs" in first
+        assert "- [ ] Step 1: Write the docs" in second
+        assert "- [x]" not in second
+
+    def test_a_step_under_a_renamed_section_comes_out_unchecked(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN.replace("## Section 1: A", "## Section 1: Alpha"))
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert "- [x]" not in out
+
+    def test_output_flag_keeps_exactly_the_one_check_on_a_same_title_plan(
+        self, renderer: ModuleType, tmp_path: Path
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        todo = tmp_path / "todo.md"
+        todo.write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        code = renderer.main(["todo", "--plan", str(plan), "--output", str(todo)])
+
+        assert code == 0
+        assert todo.read_text().count("- [x]") == 1
+        assert todo.read_text().count("- [ ]") == 1
 
     def test_output_flag_refreshes_an_existing_todo_and_keeps_its_checks(
         self, renderer: ModuleType, tmp_path: Path

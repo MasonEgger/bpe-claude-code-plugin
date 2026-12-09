@@ -237,8 +237,10 @@ Use the flag when the session pool already covers the project domain or when the
 
 ### Caching results to spec.md
 
-After Pass 2 returns usable results, append them to spec.md under a `## External tool candidates` section.
+After Pass 2 returns usable results, add them to spec.md under a `## External tool candidates` section, without writing spec.md directly.
 If the section is absent, create it directly after `## Available tooling`.
+Write the whole spec with the new section to `<scratch-dir>/spec.md` (a `mktemp -d` directory), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` on it and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms.
+On a no, keep the candidates for this run only and say so.
 Keep each candidate on its own line in the agent's `<name> :: <note> :: <source>` shape so provenance survives.
 On later `/bpe:plan` runs, skip Pass 2 when `## External tool candidates` is already populated and reuse the cached list.
 (Re-running discovery with a `--refresh-discover` flag is future work, not yet implemented.)
