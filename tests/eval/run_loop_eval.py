@@ -655,7 +655,15 @@ def run_scenario(
         summary = summarize(transcript, prepared.project)
     except (HarnessError, fixture_repo.FixtureError, OSError, ValueError) as error:
         # An empty, unreadable or odd transcript is this scenario's result; the other scenarios still run.
-        return Outcome(scenario, False, None, minutes, cost_usd, scratch, f"transcript not read: {error}")
+        return Outcome(
+            scenario,
+            False,
+            None,
+            minutes,
+            cost_usd,
+            scratch,
+            f"transcript not read: {error}" + (f" ({problem})" if problem else ""),
+        )
     return Outcome(scenario, reached(scenario, summary), summary, minutes, cost_usd, scratch, problem)
 
 

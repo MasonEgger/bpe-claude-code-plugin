@@ -3,7 +3,7 @@ $condition
 You're the orchestrator for a validator-aware autonomous BPE run. Loop until the goal condition above is met.
 READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" before your first dispatch, and again whenever its "### Per Turn" steps are no longer in your context (after /clear or a compaction). Follow it exactly on every turn. It holds the per-turn procedure: branch check, interruption check, state machine, validator and fix loop, finalize verification.
 
-SEQUENTIAL DISPATCHES ONLY. One dispatch (Agent or SendMessage) per turn. BPE steps share todo.md, git tree, test suite; parallel dispatches corrupt all three. After one dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.
+SEQUENTIAL DISPATCHES ONLY. One dispatch at a time (Agent or SendMessage), each sent only after the previous report has returned and its playbook steps have run; never two outstanding. BPE steps share todo.md, git tree, test suite; parallel dispatches corrupt all three. After a dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.
 
 Each batch (a batch of one is a step) is EXACTLY ONE commit. No fixups, amends, or --no-verify. Every commit includes a new .ai-sessions/session-*.md. After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD): git rev-parse HEAD equals it, the commit's file list holds a .ai-sessions/session-*.md, Tests shows exit 0. Any Failure (except a finalize test failure before pass 3: playbook 7b; or a continuation `context exhausted`: playbook 4 cold fallback) or rule violation => echo RESUME and STOP.
 

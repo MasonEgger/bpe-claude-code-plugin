@@ -192,6 +192,7 @@ The tree must be clean or hold only the interrupted batch's work: commit any edi
 The next run starts at the first `- [ ]`.
 A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.
 The state file (`goal-state.json` in the git directory) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
+A saved block the orchestrator synthesized after a red finalize (`finalize-test-failure`) names no tree and is resumed by resending its fix, not by a validator pass.
 
 ### When to regenerate goal.md
 

@@ -204,7 +204,7 @@ The checks (a to d) and the stop behavior are listed once, in `references/valida
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Every commit in the loop includes a new `.ai-sessions/session-*.md`.
 - Exactly one commit per finalize dispatch. No amends, no fixups, no `--no-verify`.
-- Sequential dispatches only: one dispatch per orchestrator turn, an `Agent` call or a `SendMessage`.
+- Sequential dispatches only: one dispatch at a time, an `Agent` call or a `SendMessage`, each sent after the previous report has returned and never two outstanding.
 
 ## Procedure Detail
 

@@ -30,3 +30,4 @@ and run `just check`
 No network unless the section's Tools block allows it
 This skill should be used when the user asks to "set up bpe"
 (Moved from the Agent)
+One dispatch (Agent or SendMessage) per turn

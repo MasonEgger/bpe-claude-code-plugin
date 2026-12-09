@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -65,6 +66,22 @@ def isolated_git(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     patches = load_eval_module("build_fixture_patches")
     with patches.isolated_git_environment():
         yield
+
+
+@pytest.fixture(autouse=True)
+def scratch_under_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Send every mkdtemp, in this process and in subprocesses, to a directory under tmp_path.
+
+    Live runs keep their scratch on purpose; only the tests must leave nothing in the system temp directory.
+
+    Returns:
+        The directory mkdtemp now uses.
+    """
+    scratch = tmp_path / "system-tmp"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    return scratch
 
 
 @pytest.fixture(scope="module")
@@ -261,6 +278,10 @@ class TestCannedFindings:
         assert block["verdict"] == "clean"
         assert block["findings"] == []
         assert not (flag_dir / "armed").exists()
+
+    def test_the_probes_directory_sits_under_tmp_path(self, scratch_repo: Path, tmp_path: Path) -> None:
+        block = block_for(scratch_repo, tmp_path / "flags", "confined", 1)
+        assert tmp_path in Path(str(block["probes_dir"])).parents
 
     def test_bad_options_exit_two(self, scratch_repo: Path, tmp_path: Path) -> None:
         assert run_canned(scratch_repo, tmp_path / "flags", "pass3-warn", 4).returncode == 2
@@ -487,7 +508,7 @@ if mode in ("bare-transcript", "empty-transcript", "garbage-transcript"):
     }}[mode]
     with open(os.path.join(transcript_dir, session_id + ".jsonl"), "wb") as transcript:
         transcript.write(body)
-if mode == "fail":
+if mode == "fail" or os.environ.get("FAKE_EXIT"):
     print("boom", file=sys.stderr)
     sys.exit(3)
 print(json.dumps({{"is_error": False, "result": "done", "total_cost_usd": 0.5}}))
@@ -665,6 +686,15 @@ class TestMain:
         assert logged["argv"][1].startswith("/goal Every item in todo.md is checked off")
         assert logged["cwd"].endswith("/project")
 
+    def test_the_kept_scratch_directories_sit_under_tmp_path(
+        self, harness: ModuleType, tmp_path: Path, fake_claude: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        argv = ["--scenario", "confined", "--claude", str(fake_claude), "--projects-dir", str(tmp_path / "projects")]
+        harness.main(argv)
+        printed = re.findall(r"\S*loop-eval-confined-\S+", capsys.readouterr().out)
+        assert printed
+        assert all(tmp_path in Path(path).parents for path in printed)
+
     def test_a_claude_that_exits_non_zero_is_reported_not_raised(
         self,
         harness: ModuleType,
@@ -696,6 +726,24 @@ class TestMain:
         for scenario in VERDICTS:
             assert f"loop-eval-{scenario}-" in out
             assert f"{scenario}: " in out
+
+    def test_an_unreadable_transcript_row_keeps_the_runs_own_problem(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        projects = tmp_path / "projects"
+        monkeypatch.setenv("FAKE_MODE", "garbage-transcript")
+        monkeypatch.setenv("FAKE_EXIT", "1")
+        monkeypatch.setenv("FAKE_PROJECTS", str(projects))
+        argv = ["--scenario", "confined", "--claude", str(fake_claude), "--projects-dir", str(projects)]
+        assert harness.main(argv) == 1
+        row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("confined: "))
+        assert row.startswith("confined: transcript not read: ")
+        assert row.endswith("(claude exited 3)")
 
     @pytest.mark.parametrize("bad", [["--scenario", "unknown"], ["--timeout", "0"], ["--timeout", "soon"]])
     def test_bad_options_exit_two(self, harness: ModuleType, bad: list[str]) -> None:

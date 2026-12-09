@@ -64,6 +64,8 @@ check-block
     they differ. A block with no "tree" is untied: it prints {"status": "untied",
     ...} and exits 2, like a stale block, because a block that names no tree
     cannot vouch for the one on disk.
+    The orchestrator's synthesized finalize-test-failure block is never sent
+    through this command; it names no tree by design.
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
     Prints {"confined": true} when the block holds no block finding, every
