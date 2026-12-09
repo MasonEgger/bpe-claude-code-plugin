@@ -26,8 +26,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: Run Report Passes and Stops
 
-- [ ] Step 1: Count a Cold Redispatch After a Failed Length-Cap Resend as the Same Pass
-- [ ] Step 2: Show Every Stop in a Batch's Window
+- [x] Step 1: Count a Cold Redispatch After a Failed Length-Cap Resend as the Same Pass
+- [x] Step 2: Show Every Stop in a Batch's Window
 
 ## Section 6: Validator Eval Fixes
 
