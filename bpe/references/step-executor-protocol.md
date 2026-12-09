@@ -28,7 +28,7 @@ Each row is a hard promise between the executor and the orchestrator. Violating 
 
 | Field | implement | fix | finalize | bundled |
 |---|---|---|---|---|
-| Tree state at start | clean | dirty (clean for a final sweep fix) | dirty | clean |
+| Tree state at start | clean | dirty (clean for a final sweep fix) | dirty (clean for a sweep follow-ups finalize) | clean |
 | Tree state at end | dirty | dirty | clean | clean |
 | Commits made | 0 | 0 | exactly 1 | exactly 1 |
 | Pushes made | 0 | 0 | exactly 1 | exactly 1 |
@@ -65,6 +65,9 @@ Per-mode additions:
   It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Rounds" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
   It stages the fixed files and the session summary (slug `goal-final-sweep`), leaves todo.md alone, and reports `TodoDelta: none`.
+  The follow-ups case: a `Step: sweep` finalize whose tree is clean and whose prompt carries an `Info findings:` block commits only the new session summary (slug `goal-final-sweep`), skips the lessons step, and stages no other file.
+  The subject is "Record final sweep follow-ups", the findings go in the commit body, and the summary gets one `## Follow-Ups` bullet per finding.
+  It reports `TodoDelta: none`.
 - `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Detail"). EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
 - `bundled`: Runs `implement` then `finalize` inline. No validator handoff between them. Pre-validator legacy path.
 
@@ -310,7 +313,7 @@ A `Linters:` command that exits non-zero is fixed before the report; when it can
 
 Some global pre-commit hooks reject any commit without a new `.ai-sessions/session-*.md`; this is compatible with the one-commit-per-batch rule but incompatible with `--no-verify` shortcuts.
 The final test run is your last chance to catch issues.
-The tree-state check expects a non-empty `git status --short`, since an empty one means there is nothing to commit.
+The tree-state check expects a non-empty `git status --short`, since an empty one means there is nothing to commit, except a `Step: sweep` finalize with an `Info findings:` block, where the session summary is the change.
 The session-summary slug makes files group naturally in `.ai-sessions/`.
 Commit guard: a `mode=finalize` dispatch carries `Last verdict:` with one of `clean`, `warn`, or `none` (`none` is a section with `Tools: none`, where no validator ran).
 When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.

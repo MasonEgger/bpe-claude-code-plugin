@@ -74,7 +74,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Sweep case (full and section modes; step mode has no sweep, so there a dirty tree is a batch case), for this check and for the FRESH-CONTEXT RESET below, when the Exception above did not redispatch a validator: the tree is dirty and HEAD's todo.md (`git show HEAD:todo.md`) has no unchecked item in scope, so every batch is committed and the dirty tree is uncommitted final-sweep work.
    However the orchestrator got there (a sweep fix or finalize dispatch with no report, a final-validator dispatch with no report whose `compare` is not `same`, a CHECKPOINT resume, a crash before or during the sweep commit), the one outcome is the Recovery of "## Interrupted dispatches" with `start-batch sweep`, nothing unchecked and no implement: the final sweep reruns from iteration 1 (step 3).
    Sweep dispatches are always cold (the sweep has no warm agent), so a report-less one is an interruption and never a SendMessage fallback.
-   A clean tree with nothing unchecked is the normal sweep start, a rerun after a landed sweep commit included: the sweep runs from iteration 1 and, with no fix pass, makes no second commit.
+   A clean tree with nothing unchecked is the normal sweep start, a rerun after a landed sweep commit included: the sweep runs from iteration 1 and makes no second commit.
    Otherwise (a batch) the tree is untrusted: reset it per the Recovery of "## Interrupted dispatches" (`start-batch <name>`, redo the batch from mode=implement).
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
    FRESH-CONTEXT RESET: this context made no implement dispatch for the current batch and no sweep fix dispatch (judge by this context's own memory, whatever `executor_id` the state file holds) and `git status --short` is non-empty at turn start?
@@ -334,7 +334,7 @@ Its dispatch carries the same four fields, with the pass 2 block as `Previous fi
 
 Every `mode=finalize` dispatch carries `Last verdict:` with one of three values:
 
-- `clean`: the last validator pass reported `clean`, or only `info` findings.
+- `clean`: the last validator pass reported `clean`, or only `info` findings, and the sweep's follow-ups finalize.
 - `warn`: the batch finalizes after a fix to a `warn` (a confined delta, the pass-3 fix round, or the last fix round after a red finalize in a batch that had a validator).
 - `none`: the section's Tools block is `none`, so no validator ran.
 
@@ -443,8 +443,11 @@ Pipe its findings block through `scripts/validate-findings.py`; exit 1 is a Fail
 Verdict handling:
 
 - Clean, or only `info`: no fix pass, so a one-line `info` correction is not applied either.
-  With no fixes made, there is no sweep commit.
-  The orchestrator lists the sweep's `info` findings in its closing message, which is their only record; they are not committed.
+  With no info findings, there is no sweep commit.
+  With info findings, drop each one that is already a bullet (same file and rule, the line optional) in a `## Follow-Ups` section of a summary the branch added.
+  When any remain, dispatch one cold `mode=finalize` with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, the subject "Record final sweep follow-ups", and the remaining findings as an `Info findings:` block.
+  The executor commits a session summary that lists them under `## Follow-Ups`, writes no lesson, and changes no other file.
+  The orchestrator verifies that commit with playbook checks 7a to 7c, as for "Apply final sweep fixes".
   The orchestrator writes no lesson and no file of its own for them: `.ai-sessions/lessons.md` is written only by a finalize dispatch, and a run whose Finalize-Reports all say `Lessons: none` is complete without one.
 - `block` or `warn` at pass 1 or 2: dispatch `step-executor` with `mode=fix` and the validated findings.
   The dispatch is cold, because no warm agent spans the whole branch.
@@ -458,11 +461,11 @@ Verdict handling:
 - A `block` at pass 3: Failure with the finding and its evidence, then RESUME.
   A `warn` at pass 3 gets one fix round, then the sweep commit.
 
-The sweep is over once it ends clean with no fix pass, or once its commit passes those checks.
+The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.
 The orchestrator then removes the sweep's probes directories and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
 A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
 
-A rerun of a sweep whose commit already landed starts clean, ends clean with no fix pass, and so makes no second commit.
+A rerun after either sweep commit landed starts clean, finds its info findings already listed as bullets, and makes no second commit.
 The sweep runs under the batch key `sweep`: the orchestrator runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
 
 The sweep follows "## Rounds" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm, and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).

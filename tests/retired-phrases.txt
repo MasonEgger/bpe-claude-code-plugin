@@ -17,3 +17,4 @@ Plans written before 0.6.0
 written before 0.7.3
 a note on stderr, and exit code 0
 The validator returns `Failure:`
+which is their only record

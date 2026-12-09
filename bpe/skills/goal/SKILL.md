@@ -41,7 +41,7 @@ grep -q '^commit-msg\.md$' .gitignore && echo "gitignore commit-msg.md: ok" || e
 grep -q '^goal\.md$' .gitignore && echo "gitignore goal.md: ok" || echo "gitignore goal.md: MISSING"
 grep -cE '^\*\*(Tools|Validator consults):\*\*' plan.md 2>/dev/null || echo 0
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md
-git log --format=%s "$(git merge-base main HEAD)"..HEAD | grep -c '^Apply final sweep fixes$' || echo 0
+git log --format=%s "$(git merge-base main HEAD)"..HEAD | grep -cE '^(Apply final sweep fixes|Record final sweep follow-ups)$' || echo 0
 ```
 
 Then resolve the verification command through a three-stage cascade:
@@ -62,7 +62,7 @@ The resolved command need not be a test runner; for a prose or config project it
 - `git status --short` is non-empty. Tell the user: "Refusing to start with uncommitted or untracked changes. The goal loop's interruption recovery resets the tree to HEAD (`git reset --hard && git clean -fd`) and would destroy them. Commit or stash first."
 - `plan.md` or `todo.md` is missing.
 - `check-artifacts.py plan.md todo.md` exits 1. Print its output and tell the user to repair plan.md or todo.md and re-run (re-render todo.md with `render-artifact.py todo --output todo.md` after a plan fix). This includes a legacy plan with no `**Tools:**` line (a `**Validator consults:**` block only) or no `**Batch:**` line; the fix is to add those lines to each section.
-- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" exists on the branch since main. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed its fixes."
+- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" or "Record final sweep follow-ups" exists on the branch since main. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed."
 - Zero unchecked items in `todo.md` in step mode. Tell the user: "Step mode has no final sweep; there is nothing left to run."
 - `commit-msg.md` is not gitignored. Tell the user to add it and re-run.
 - `goal.md` is not gitignored. Tell the user to add it and re-run; this command writes the `/goal` block there as a working artifact.
@@ -71,7 +71,8 @@ The resolved command need not be a test runner; for a prose or config project it
 Zero unchecked items in full or section mode, with no sweep commit on the branch, is not a refusal.
 Say "Every todo item is checked; this run goes straight to the final sweep." and continue.
 In section mode, "zero unchecked items" means zero under the named section.
-A branch whose earlier sweep returned clean has no sweep commit, so a resumed run sweeps it again; that costs one final-validator dispatch and changes nothing.
+A branch whose earlier sweep returned clean with no info findings has no sweep commit, so a resumed run sweeps it again; that costs one final-validator dispatch and changes nothing.
+A clean sweep with new info findings commits them, and one with none commits nothing.
 
 The Tools-block count from pre-flight is informational, not a refusal trigger.
 Every section has a `**Tools:**` line by this point (`check-artifacts.py` refused the plan otherwise); a count of zero means every line reads `none`, and the orchestrator skips the validator loop.

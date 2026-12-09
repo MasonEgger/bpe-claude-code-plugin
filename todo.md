@@ -16,8 +16,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: A Durable Record for a Clean Sweep's Info Findings
 
-- [ ] Step 1: Commit a Clean Sweep's Info Findings in the Playbook
-- [ ] Step 2: Teach Finalize and Pre-Flight the Follow-Ups Commit
+- [x] Step 1: Commit a Clean Sweep's Info Findings in the Playbook
+- [x] Step 2: Teach Finalize and Pre-Flight the Follow-Ups Commit
 
 ## Section 4: The Default Branch for the Sweep's Merge Base
 

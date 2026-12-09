@@ -77,12 +77,12 @@ Detail: protocol "Finalize Detail".
 
 Procedure:
 
-1. Branch + tree-state check. `git rev-parse --abbrev-ref HEAD` (abort on `main`/`master`) AND `git status --short` (abort with `Failure:` if EMPTY). Echo both. A `Last verdict:` of `block`, or a missing line, is `Failure: open block, not committing`; clean, warn, and none commit (bundled is exempt).
+1. Branch + tree-state check. `git rev-parse --abbrev-ref HEAD` (abort on `main`/`master`) AND `git status --short` (abort with `Failure:` if EMPTY; a `Step: sweep` dispatch with an `Info findings:` block may start clean). Echo both. A `Last verdict:` of `block`, or a missing line, is `Failure: open block, not committing`; clean, warn, and none commit (bundled is exempt).
 2. Final test run. Confirm exit 0. Abort with `Failure:` if red.
 3. Per-batch session summary (MANDATORY). Read `${CLAUDE_PLUGIN_ROOT}/skills/session-summary/SKILL.md` and execute its procedure inline. Slug: `goal-batch-<name>`, or `goal-step-N-<short-desc>` when the batch is `single`.
-   For `Step: sweep`, use the slug `goal-final-sweep`, stage the fixed files and the summary, leave todo.md alone, and report `TodoDelta: none`.
+   For `Step: sweep`, use the slug `goal-final-sweep`, stage the fixed files and the summary (for a follow-ups finalize on a clean tree, subject "Record final sweep follow-ups", stage only the summary and write no lesson), leave todo.md alone, and report `TodoDelta: none`.
    The summary MUST be created on every batch and staged in step 6.
-4. Lessons (optional, conservative). For a novel, durable lesson, apply the "Capturing Lessons" rules in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` inline.
+4. Lessons (optional, conservative; skipped in a follow-ups finalize, which stages only the summary). For a novel, durable lesson, apply the "Capturing Lessons" rules in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` inline.
 5. Commit message. Read `${CLAUDE_PLUGIN_ROOT}/skills/commit-message/SKILL.md` and execute its procedure inline. The output is `commit-msg.md` at the repo root.
    The subject names the batch; the body lists each step's title on its own line.
    ALWAYS overwrite any existing `commit-msg.md`. If the dispatch contained an `Info findings:` block, append each info finding's rule and message to the body, one per line, and list each one under the summary's `## Follow-Ups`, except a `<base>..<head>` pair line, which goes in the commit body only.
@@ -90,7 +90,7 @@ Procedure:
    - (a) Every code/test file modified or created during the batch.
    - (b) `todo.md`.
    - (c) The new `.ai-sessions/session-*.md` from step 3. Mandatory.
-   - (d) `.ai-sessions/lessons.md` ONLY if step 4 appended to it.
+   - (d) `.ai-sessions/lessons.md` ONLY if step 4 appended to it (never in a follow-ups finalize).
    NEVER stage `commit-msg.md`. After staging, run `git diff --staged --stat` and verify the file set matches (a)-(d). Then `git commit -S -F commit-msg.md`. Echo the resulting short SHA. If a pre-commit hook rejects the commit, capture its output verbatim in `Failure:` and stop; do NOT retry, amend, bypass with `--no-verify`, or make a follow-up commit.
 7. Push. `git push`, or `git push -u origin HEAD` with no upstream. On failure do NOT retry; capture the error verbatim and stop.
 8. Skip `/init`.
