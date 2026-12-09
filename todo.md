@@ -4,9 +4,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Stop Clause, Release History Wording, and Headless Turns
 
-- [ ] Step 1: Remove the Stop Clause
-- [ ] Step 2: Remove Release History Wording From Shipped Files
-- [ ] Step 3: Say What a Headless Run Does About One Dispatch per Turn
+- [x] Step 1: Remove the Stop Clause
+- [x] Step 2: Remove Release History Wording From Shipped Files
+- [x] Step 3: Say What a Headless Run Does About One Dispatch per Turn
 
 ## Section 2: Recovery Text and Batch State
 

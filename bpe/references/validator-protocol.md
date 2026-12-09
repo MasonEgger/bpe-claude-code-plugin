@@ -150,6 +150,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 8. Echo `git log -1 --format="%h %s"` and `git status --short`.
 9. Checkpoint read: apply "### Checkpoint" to the latest `Context:` reading.
    Under the thresholds, or no reading: YOUR TURN ENDS.
+   In a headless run the next turn may begin at once (see "### Hard Rules").
    At a threshold: echo the CHECKPOINT block and STOP, without dispatching.
 
 ### Checkpoint
@@ -170,6 +171,7 @@ Run /clear, then /goal @goal.md.
 
 Never echo CHECKPOINT while a dispatch is outstanding, that is an `Agent` or `SendMessage` call whose report has not returned; wait for the report, run the playbook steps for it, then read the context.
 Then STOP: no dispatch, and no RESUME block, because a checkpoint is a pause and not a failure.
+A stop-hook re-prompt after the block is answered as "### RESUME" says: the same block again and nothing else.
 Unlike a plain YOUR TURN ENDS, a STOP means the loop does not continue until the user runs the two commands.
 A finalize that failed verification is a RESUME stop, not a checkpoint; the 95 percent rule applies only after the playbook steps for that dispatch have passed.
 No reading (hook absent, failed open, or no `Context:` line yet) means no checkpoint.
@@ -198,12 +200,14 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - Re-run: `/goal @goal.md` (picks up from first `- [ ]`).
 - The loop's state lives in the state file, `$(git rev-parse --git-dir)/bpe/goal-state.json` (`goal-state.py path` prints it); `/goal @goal.md` resumes from it.
   A clean tree starts the batch over with `start-batch`, and a dirty tree is read against the state before any reset (Per Turn step 2).
-- The stop is meant to be accepted by the clause that goal.md appends to the condition (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in): the goal is also met when the last message ends with a CHECKPOINT: or RESUME block, and `/goal @goal.md` resumes.
-  If the stop hook re-prompts after such a stop, re-echo the same block and stop again with no dispatch.
+- A stop is ended by the user: `/goal clear`, or an instruction to continue.
+  If the stop hook re-prompts after a stop, repeat the same block and do nothing else: no dispatch, no state change, no new command.
 
 ### Hard Rules
 
 - SEQUENTIAL dispatches only.
+- In a headless run (`claude -p`) the `/goal` evaluator need not end the turn between dispatches: one recorded headless run made all six of its dispatches in a single turn.
+  What holds in every run is the sequential rule: one dispatch at a time, each sent only after the previous report has returned and its playbook steps have run, and never two outstanding.
 - Never /clear or /compact except on CHECKPOINT (the user runs `/clear` after the block; the orchestrator itself never does).
 - On CHECKPOINT, echo the block and STOP.
 - Never commit on the subagent's behalf, even on Failure.
@@ -667,7 +671,7 @@ A literal `**Tools:** none` disables validator dispatch for every step in that s
 
 ### Transitional read of legacy plans
 
-Plans written before 0.6.0 declare `**Validator consults:**` instead of `**Tools:**`.
+A legacy plan declares `**Validator consults:**` instead of `**Tools:**`.
 `/bpe:goal` refuses such a plan (`check-artifacts.py` exits 1), so the loop never runs one.
 Outside `/bpe:goal`, the validator honors the legacy block name: treat it as a Tools block declaring Skills and MCPs with an empty Linters list.
 New plans emit `**Tools:**` only.
@@ -683,7 +687,7 @@ To split a section into several batches, name them `<name>-a`, `<name>-b`, and s
 Put each name on a per-step `**Batch:**` line placed under the `### Step` heading.
 A per-step line shadows the section line.
 
-A plan with no Batch lines (written before 0.7.3) is refused by `/bpe:goal` (`check-artifacts.py` exits 1); add `**Batch:** single` to each section to keep the per-step loop.
+A plan with no Batch lines is refused by `/bpe:goal` (`check-artifacts.py` exits 1); add `**Batch:** single` to each section to keep the per-step loop.
 
 ## Tool-list propagation
 

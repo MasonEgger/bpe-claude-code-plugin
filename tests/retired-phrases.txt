@@ -9,3 +9,9 @@ convergence extension
 cap not reached
 at the start of every turn
 contains any new lessons captured during the run
+also met, for now
+re-echo
+0.7.5 release run
+0.7.5 scratch run
+Plans written before 0.6.0
+written before 0.7.3

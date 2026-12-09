@@ -105,7 +105,7 @@ Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; 
 
 No condition names `.ai-sessions/lessons.md`.
 A lesson is written by a finalize dispatch and travels in that batch's commit, so "all commits are pushed" already covers it.
-A clause about lessons gave the orchestrator something to satisfy that it has no way to commit: in a 0.7.5 scratch run it stopped with RESUME after a clean sweep to record one.
+A clause about lessons would give the orchestrator something it has no way to commit, and an orchestrator that reads it as unmet stops with RESUME after a clean sweep.
 
 ## Step 3: Write the `/goal` Argument to `goal.md`
 
@@ -153,8 +153,9 @@ A continuation `Failure: context exhausted` also does not halt; it takes the col
 A `CHECKPOINT:` block is a pause, not a failure: the orchestrator echoes it and STOPs; see "Resuming from a CHECKPOINT" below.
 The orchestrator playbook (`validator-protocol.md` "## Orchestrator Playbook") instructs the parent to echo its `### RESUME` block verbatim before stopping.
 That block is the recovery cheat-sheet; the paths below cover the common failure modes in more detail.
-goal.md's condition carries a clause meant to count a closing CHECKPOINT: or RESUME block as met (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in); `/goal @goal.md` resumes the run.
-If the stop hook re-prompts after such a stop, the orchestrator re-echoes the same block and stops again with no dispatch.
+The `/goal` evaluator does not count a stop as met, so it may re-prompt; the orchestrator then repeats its block and does nothing else.
+You end the stop: `/goal clear`, or tell the session to continue once the root cause is fixed.
+The state file keeps the run either way, and `/goal @goal.md` resumes it.
 
 ### Resume steps
 
@@ -182,7 +183,6 @@ If the stop hook re-prompts after such a stop, the orchestrator re-echoes the sa
 ### Resuming from a CHECKPOINT
 
 When the playbook ends a turn with a `CHECKPOINT:` block, the context is nearly full and nothing is wrong.
-The `/goal` condition's clause is meant to accept the CHECKPOINT: block as a stop (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in), and `/goal @goal.md` resumes.
 Run `/clear`, then `/goal @goal.md`.
 No regeneration is needed: goal.md carries the condition, and a fresh context reads the playbook before its first dispatch.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
@@ -200,4 +200,5 @@ Re-run `/bpe:goal` before `/goal @goal.md` if any of these changed since the las
   Editing `references/validator-protocol.md` "## Orchestrator Playbook" takes effect on the next turn with no regeneration.
 - **Template change.** Editing `templates/goal.md.tmpl` still requires re-running `/bpe:goal` to rewrite goal.md.
 
-Do NOT `/goal clear` unless you want to abandon the current goal entirely. `clear` resets the evaluator's state; the next `/goal @goal.md` starts a fresh loop and the transcript loses the failure context.
+`/goal clear` ends the evaluator's loop.
+It does not touch the state file, so the next `/goal @goal.md` resumes the run from the first `- [ ]`; use it to end a stop, and not while a dispatch is outstanding.

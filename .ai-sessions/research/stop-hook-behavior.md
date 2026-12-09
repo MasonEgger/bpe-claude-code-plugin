@@ -42,6 +42,8 @@ Clause, appended to the goal condition on its own line in goal.md:
 
 > This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; the user resumes the run with /goal @goal.md.
 
-Status: untested (see The Test).
-Ship it as written.
-To test it later, run it interactively in a scratch repo: set `/goal` with an unsatisfiable condition plus the clause, ask the session to echo a CHECKPOINT: block, and read the `goal_status` attachment (met true or false) in its transcript.
+## Result
+
+In the interactive 0.7.5 release run the evaluator rejected a RESUME stop 8 times with the clause present and never accepted it.
+In a headless scratch run on 2026-12-05 it returned met false 4 times after a RESUME stop and met true on the 5th, with the same clause and the same block.
+The clause was removed from goal.md.tmpl in 0.7.6, and a stop is now ended by the user.

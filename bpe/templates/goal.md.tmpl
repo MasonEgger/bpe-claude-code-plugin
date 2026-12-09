@@ -1,5 +1,4 @@
 $condition
-This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; the user resumes the run with /goal @goal.md.
 
 You're the orchestrator for a validator-aware autonomous BPE run. Loop until the goal condition above is met.
 READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" before your first dispatch, and again whenever its "### Per Turn" steps are no longer in your context (after /clear or a compaction). Follow it exactly on every turn. It holds the per-turn procedure: branch check, interruption check, state machine, validator and fix loop, finalize verification.
