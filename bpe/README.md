@@ -150,7 +150,7 @@ Hard guarantees:
 The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 `iter` is the pass number on a batch, starting at 1.
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
-A fix after a warn-only verdict that touches only the files the findings name or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
+A fix after a warn-only verdict that touches only the files the findings name (a class finding's `sites` included) or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
 Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
 A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
 A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
@@ -172,7 +172,7 @@ If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
 A sweep that ends clean but reports new `info` findings lands them in one extra commit ("Record final sweep follow-ups"): a session summary whose `## Follow-Ups` lists them, and no other file.
 Findings that already appear as Follow-Ups bullets in the branch's summaries (same file, rule, and message, or same file, line, and rule when both carry a line) are dropped first and named in the closing message, and a sweep with nothing left makes no commit.
-The sweep diffs against `goal-state.py base`, the merge base with the default branch (origin/HEAD, else main, else master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
+The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
 
 `/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook") before the first dispatch and again only after a `/clear` or a compaction, and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.
 

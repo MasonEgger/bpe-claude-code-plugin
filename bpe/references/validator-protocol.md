@@ -137,6 +137,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Record the block's `probes_dir` (`append probes_dir <path>`); later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
+   Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
    When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied, and record its pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
    A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it follows the normal delta check; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
    Confined, or a pass-3 warn: the next turn dispatches finalize, and the delta pair goes on `unconfirmed_deltas` (not in step mode).
@@ -184,7 +185,7 @@ A stop-hook re-prompt after the block is answered as "### RESUME" says: the same
 Unlike a plain YOUR TURN ENDS, a STOP means the loop does not continue until the user runs the two commands.
 A finalize that failed verification is a RESUME stop, not a checkpoint; the 95 percent rule applies only after the playbook steps for that dispatch have passed.
 No reading (hook absent, failed open, or no `Context:` line yet) means no checkpoint.
-The reading covers the context up to the request that issued the call and excludes the returned report, and it can lag a further dispatch when Agent calls return asynchronously; the 5-point gap between the thresholds absorbs that.
+The reading covers the context up to the request that issued the call and excludes that call's report, whether the hook fired when the report came back or at launch (`hooks/context-check.md`, "## When It Fires"); the 5-point gap between the thresholds absorbs that.
 
 Resume is the existing path: `/clear`, then `/goal @goal.md`, which starts at the first `- [ ]`.
 `/clear` drops this context's memory and the dispatch count, but the state file keeps the batch, `iter`, and the saved blocks.
@@ -286,7 +287,7 @@ No counter or tally of findings decides whether another pass runs.
 
 Pass 1 is the review and the only hunt.
 It reports every `block` and `warn` the validator can find; a finding held back costs a full fix round.
-Every fix round is scoped to the findings it received: the executor fixes those findings and any class sites they list, and nothing else.
+Every fix round is scoped to the findings it received: the executor fixes those findings and any class sites they list, and nothing else, except that a repeated class (Per Turn step 6) is closed in full.
 
 After a fix the orchestrator runs this against the validated block the fix applied (the saved block, see "Per Turn"):
 
@@ -295,7 +296,8 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py delta <base> <head> --findin
 ```
 
 `<base>..<head>` is the Fix-Report's `Delta:`; a `Delta: none` is never confined.
-`{"confined": true}` means the verdict held no `block`, every changed file is one a finding names or a test path, and the delta is 40 changed lines or fewer.
+`{"confined": true}` means the verdict held no `block`, every changed file is one a finding names (in its `file`, or as the path part of an entry in its `sites`, the text before the first `:` or space) or a test path, and the delta is 40 changed lines or fewer.
+A file only a `sites_command` would print is not named, because the check runs no command.
 A confined delta finalizes with no further pass, and the orchestrator appends the pair to `unconfirmed_deltas` in the state file (`goal-state.py append unconfirmed_deltas <base>..<head>`) for the final sweep.
 Step mode has no sweep, so a delta is never treated as confined there: every delta check ends in a confirm, and no pair is appended to `unconfirmed_deltas` in step mode.
 The two fix rounds that finalize without one (the pass-3 warn and the last fix after a red finalize) finalize unconfirmed in step mode too, and the orchestrator carries the `<base>..<head>` pair into the finalize prompt as an `Info findings:` line so the commit body records it.
@@ -509,7 +511,7 @@ The verdict at the top of a findings block summarizes the worst severity present
 
 ## Class Findings
 
-The reviewer owns the enumeration of a class; the executor does not sweep for it.
+The reviewer owns the enumeration of a class; the executor does not sweep for it, except for a repeated class (Per Turn step 6).
 When one rule applies at more than one site, the validator reports one finding, not one per site, with `scope: class` and the complete site list:
 
 - `sites`: every site, as a list of strings, when the validator can list them all.
@@ -518,7 +520,7 @@ When one rule applies at more than one site, the validator reports one finding, 
 - `suggested_fix` names a guard: a test that enumerates the sites, or a linter rule.
   Where nothing mechanical can enumerate them, as with prose and layout, it says "no mechanical guard fits".
 
-The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list (step-executor-protocol.md, "Fix Procedure").
+The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list (step-executor-protocol.md, "Fix Procedure"), except when the fix dispatch names a repeated class (Per Turn step 6).
 
 The confirm pass (see "Rounds") confirms a class finding with two checks:
 

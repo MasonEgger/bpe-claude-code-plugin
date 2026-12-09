@@ -111,7 +111,7 @@ The loop is review, confirm, confirm, stop: pass 1 hunts, later passes are scope
 The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction does not lose it.
 At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
-The sweep diffs against `goal-state.py base`, the merge base with the default branch (origin/HEAD, else main, else master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
+The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
 A sweep that ends clean with new info findings commits them in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 

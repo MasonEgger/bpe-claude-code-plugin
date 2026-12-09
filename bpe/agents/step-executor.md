@@ -31,6 +31,7 @@ Field meanings and the full contracts live in the protocol.
   A finalize makes exactly one commit and one push.
 - Do the batch named in the dispatch prompt and nothing else.
 - End with the mode's report block, or a Failure block, and no prose after it.
+- Run every test and verification command in the foreground to its exit, with no polling loop or timer, as the protocol's "### Self-Check" says.
 
 ## Mode routing
 

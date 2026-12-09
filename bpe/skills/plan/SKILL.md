@@ -324,6 +324,7 @@ Also create a @todo.md that:
 Do not write todo.md by hand.
 After plan.md is written, render it: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py todo --output todo.md`.
 Use `--output`, never a shell redirect onto todo.md: the shell truncates the file before the script reads the `[x]` marks it must carry over.
+The marks carry over by section heading and step title, so give every step in a section its own title; `check-artifacts.py` rejects two steps in one section with the same title.
 Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md` and repair plan.md until it exits 0, re-rendering todo.md after each repair.
 
 The spec is in the file called @spec.md

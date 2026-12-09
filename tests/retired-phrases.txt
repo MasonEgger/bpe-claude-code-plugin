@@ -33,3 +33,7 @@ This skill should be used when the user asks to "set up bpe"
 One dispatch (Agent or SendMessage) per turn
 same file and rule, the line optional
 makes no second commit.
+origin/HEAD, else main, else master
+found (origin/HEAD, main, or master)
+Fire timing was not established by running a live session
+it can lag a further dispatch when Agent calls return asynchronously

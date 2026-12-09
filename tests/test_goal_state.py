@@ -203,6 +203,28 @@ class TestBase:
         assert run_main(gs, repo, "base") == EXIT_OK
         assert capsys.readouterr().out.strip() == fork
 
+    def test_a_newer_origin_main_wins_over_a_stale_local_main_when_origin_head_is_unset(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        stale = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "main", stale)
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "update-ref", "refs/remotes/origin/main", fork)
+        (repo / "c.txt").write_text("c\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "more work")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_origin_master_wins_over_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/master", fork)
+        git(repo, "branch", "main", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
     def test_local_master_is_used_when_it_is_the_only_one(
         self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -240,6 +262,8 @@ class TestBase:
         assert run_main(gs, repo, "base") == EXIT_ERROR
         err = capsys.readouterr().err
         assert "origin/HEAD" in err
+        assert "origin/main" in err
+        assert "origin/master" in err
         assert "main" in err
         assert "master" in err
 
@@ -601,6 +625,32 @@ class TestDelta:
     def test_confined_when_a_named_file_and_a_test_change_within_the_bound(self, gs: ModuleType, repo: Path) -> None:
         base, head = commit_change(repo, {"a.txt": "two\n", "tests/test_a.py": "x = 1\n"})
         assert self.run_delta(gs, repo, base, head, [finding("a.txt")]) == {"confined": True}
+
+    def test_confined_when_the_changed_files_are_named_only_in_a_class_findings_sites(
+        self, gs: ModuleType, repo: Path
+    ) -> None:
+        base, head = commit_change(repo, {"docs/guide.md": "two\n", "src/tool.py": "x = 2\n"})
+        class_finding = {
+            **finding("a.txt"),
+            "scope": "class",
+            "sites": [
+                "docs/guide.md:203 (RESUME bullet, 2 sentences)",
+                "src/tool.py:639 via TestMain (5 dirs per run)",
+            ],
+        }
+        assert self.run_delta(gs, repo, base, head, [class_finding]) == {"confined": True}
+
+    def test_a_bare_path_in_sites_names_the_file(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"src/tool.py": "x = 2\n"})
+        class_finding = {**finding("a.txt"), "scope": "class", "sites": ["src/tool.py"]}
+        assert self.run_delta(gs, repo, base, head, [class_finding]) == {"confined": True}
+
+    def test_a_file_named_neither_in_file_nor_in_sites_is_still_not_confined(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"docs/guide.md": "two\n", "other.py": "x = 1\n"})
+        class_finding = {**finding("a.txt"), "scope": "class", "sites": ["docs/guide.md:203 (RESUME bullet)"]}
+        result = self.run_delta(gs, repo, base, head, [class_finding])
+        assert result["confined"] is False
+        assert reasons_of(result) == ["other.py changed but no finding names it and it is not a test path"]
 
     def test_not_confined_with_a_block_finding(self, gs: ModuleType, repo: Path) -> None:
         base, head = commit_change(repo, {"a.txt": "two\n"})

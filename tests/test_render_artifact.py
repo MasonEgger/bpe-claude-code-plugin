@@ -229,6 +229,36 @@ class TestTodo:
         assert todo.read_text().count("- [x]") == 1
         assert todo.read_text().count("- [ ]") == 1
 
+    def test_a_todo_with_no_section_headings_keeps_checks_for_titles_unique_in_the_plan(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(TWO_SECTION_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Demo Plan\n\n"
+            "- [x] Step 1: Build the thing\n- [ ] Step 2: Document the thing\n- [x] Step 1: Ship it\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert out == EXPECTED_TODO.replace("- [ ] Step 1: Build the thing", "- [x] Step 1: Build the thing").replace(
+            "- [ ] Step 1: Ship it", "- [x] Step 1: Ship it"
+        )
+
+    def test_a_todo_with_no_section_headings_leaves_a_title_repeated_in_the_plan_unchecked(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n- [x] Step 1: Write the docs\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert "- [x]" not in out
+        assert out.count("- [ ] Step 1: Write the docs") == 2
+
     def test_output_flag_refreshes_an_existing_todo_and_keeps_its_checks(
         self, renderer: ModuleType, tmp_path: Path
     ) -> None:

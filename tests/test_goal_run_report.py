@@ -262,6 +262,7 @@ class RunBuilder:
         agent_type: str = "bpe:step-executor",
         end: int | None = None,
         text: str = "",
+        prompt: str = "",
     ) -> None:
         """Add an Agent dispatch whose subagent works until minute end.
 
@@ -271,6 +272,7 @@ class RunBuilder:
             agent_type: The subagent_type to record.
             end: Minute of the subagent's last entry; defaults to the start minute.
             text: The subagent's final report, delivered to the parent; none when empty.
+            prompt: The dispatch prompt; none is recorded when empty.
         """
         self.count += 1
         agent_id = f"agent{self.count:02d}"
@@ -278,6 +280,8 @@ class RunBuilder:
         call = agent_call(minute, call_id, description)
         block = call["message"]["content"][0]  # type: ignore[index]
         block["input"]["subagent_type"] = agent_type
+        if prompt:
+            block["input"]["prompt"] = prompt
         result = agent_result(minute, call_id)
         result["toolUseResult"]["agentId"] = agent_id  # type: ignore[index]
         self.parent += [call, result]
@@ -588,6 +592,76 @@ class TestByBatch:
         _, sweep = load_batches(report, run.write(tmp_path))
 
         assert (sweep.name, sweep.passes) == ("sweep", 1)
+
+    def test_a_redispatch_after_a_stale_block_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # check-block exit 2 drops the block, and the validator is dispatched again with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_bold_iteration_label_is_read_like_a_plain_one(self, report: ModuleType, tmp_path: Path) -> None:
+        # Some orchestrators write the field as "**Iteration:** 1"; the same-iteration rule must still apply.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="**Iteration:** 1", text=findings_text())
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="**Iteration:** 1")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_batch_redone_after_a_reset_counts_its_passes_again(self, report: ModuleType, tmp_path: Path) -> None:
+        # A Recovery resets the tree and redoes the batch from implement, so its pass 1 reviews a new tree.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(5, "Implement first")
+        run.dispatch(7, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(9, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 2
+
+    def test_a_redispatch_of_a_report_less_validator_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # A validator that ended with no report, on compare same, is dispatched again alone with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Section: A\nIteration: 2")
+        run.dispatch(5, "Validate first", agent_type="bpe:validator", prompt="Section: A\nIteration: 2")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_redispatch_after_a_voided_pass_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # compare batch-files voids the pass; a Restore fix runs, then the validator goes again with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.send(3, "agent01", "Fix: restore the batch files")
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.send(6, "agent01", "Fix the findings")
+        run.dispatch(8, "Re-validate first", agent_type="bpe:validator", prompt="Iteration: 2")
+        run.dispatch(10, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert (batch.passes, batch.pass_3) == (2, "no")
 
     def test_a_resume_then_a_checkpoint_in_one_batch_shows_both(self, report: ModuleType, tmp_path: Path) -> None:
         run = RunBuilder()

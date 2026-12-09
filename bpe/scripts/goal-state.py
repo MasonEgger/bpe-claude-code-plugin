@@ -24,9 +24,10 @@ tree
     files left out. The id comes from a temporary copy of the index, so the real
     index and every file stay as they were.
 base
-    Print the merge base of HEAD and the default branch, which is origin/HEAD
-    when it resolves, else main, else master. Exits 1 when none exists. It reads only,
-    so a validator may run it.
+    Print the merge base of HEAD and the default branch, the first of these that
+    resolves: origin/HEAD's target, origin/main, origin/master, local main, local
+    master. Remote-tracking refs come first because a local main can be stale.
+    Exits 1 when none exists. It reads only, so a validator may run it.
 snapshot
     Record the tuple {tree, head, index_tree, stash_count, worktree_count} under
     the "tuple" key of the state file and print it as JSON. index_tree is the
@@ -69,8 +70,10 @@ check-block
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
     Prints {"confined": true} when the block holds no block finding, every
-    changed file is named by a finding's "file" or is a test path, and added plus
-    deleted lines total at most --bound (default 40). Otherwise prints
+    changed file is named by a finding (its "file", or the path part of an entry
+    in its "sites": the text before the first ":" or whitespace) or is a test
+    path, and added plus deleted lines total at most --bound (default 40).
+    Otherwise prints
     {"confined": false, "reasons": [...]} with one reason per failing rule.
     A binary file counts as over the bound. Exit code 0 either way.
 
@@ -106,6 +109,8 @@ TUPLE_KEY = "tuple"
 DEFAULT_BOUND = 40
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n```", re.DOTALL)
+# A class finding's site is "path:line (note)", "path via note", or a bare path; the path ends at the first match.
+SITE_PATH_END = re.compile(r"[:\s]")
 # The state schema: start-batch clears BATCH_SCOPED keys and keeps everything else (run-scoped).
 BATCH_SCOPED = (
     "batch",
@@ -198,7 +203,10 @@ def tree_id(repo: Path) -> str:
 
 
 def default_branch(repo: Path) -> str:
-    """Resolve the default branch: origin/HEAD when it resolves, else local main, else local master.
+    """Resolve the default branch, remote-tracking refs before local branches.
+
+    The order is origin/HEAD's target, origin/main, origin/master, local main, local master.
+    A local main can lag the remote, so it is tried only when no remote-tracking ref resolves.
 
     Args:
         repo: Any directory inside the repository.
@@ -207,11 +215,12 @@ def default_branch(repo: Path) -> str:
         A ref name that git can resolve.
 
     Raises:
-        GoalStateError: When none of origin/HEAD, main, or master exists.
+        GoalStateError: When none of origin/HEAD, origin/main, origin/master, main, or master exists.
     """
     candidates: list[str] = []
     with contextlib.suppress(GoalStateError):
         candidates.append(git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"))
+    candidates += [f"refs/remotes/origin/{name}" for name in ("main", "master")]
     candidates += [f"refs/heads/{name}" for name in ("main", "master")]
     for ref in candidates:
         try:
@@ -219,7 +228,7 @@ def default_branch(repo: Path) -> str:
         except GoalStateError:
             continue
         return ref
-    raise GoalStateError("no default branch found; tried origin/HEAD, main, and master")
+    raise GoalStateError("no default branch found; tried origin/HEAD, origin/main, origin/master, main, and master")
 
 
 def merge_base(repo: Path) -> str:
@@ -489,6 +498,11 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     findings = block.get("findings")
     entries = [item for item in findings if isinstance(item, dict)] if isinstance(findings, list) else []
     named = {str(item.get("file", "")).removeprefix("./") for item in entries}
+    # A class finding's sites name files too; a site reads "path:line (note)" or is a bare path.
+    for item in entries:
+        sites = item.get("sites")
+        if isinstance(sites, list):
+            named.update(SITE_PATH_END.split(str(site).strip(), maxsplit=1)[0].removeprefix("./") for site in sites)
     reasons: list[str] = []
     if block.get("verdict") == "block" or any(item.get("severity") == "block" for item in entries):
         reasons.append("a block finding is present")

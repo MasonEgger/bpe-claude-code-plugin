@@ -295,6 +295,8 @@ Numbered steps, run in order.
    Cite the finding's `rule` in your user-facing text.
    A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
    The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
+   One exception: a `Repeated class: <rule>` line in the dispatch means a finding repeats the `rule` of an earlier pass, so close that class in this round.
+   Find every other instance of the same cause, fix them all, and name each one in `Sites:`, because the next pass may be the last.
    Report the sites you fixed in `Sites:`.
    If the tests go red, fix forward within reason.
    If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
@@ -347,6 +349,16 @@ Steps 2 and 3 leave no line of their own; their result is the diff.
 A red verification command is a `Failure:` as before.
 A `Linters:` command that exits non-zero is fixed before the report; when it cannot be fixed, the report shows the non-zero exit as it is, and the orchestrator returns the report once (`validator-protocol.md` Per Turn step 4).
 
+How to run a command.
+These rules hold for the verification command, every `Linters:` command, and every test run in `implement`, `fix`, and `finalize`.
+
+- Run the command in the foreground and wait for it to exit.
+- Report the exit code of the command itself, not of a pipe it feeds: `just check | tail -5` reports the exit of `tail`, so run it unpiped or under `set -o pipefail`.
+- Never wait with a polling loop or a timer.
+  A `pgrep -f "just check"` loop matches its own command line and never exits, and a `sleep` timer wakes you again after the report is sent.
+- Leave no background process running when you emit the report.
+- When the command runs a matrix (one run per Python interpreter, for example), emit the report only after it finished on every interpreter, and say so in the `Tests:` result (for example "passed on 3.11, 3.12, 3.13, 3.14").
+
 ### Finalize Procedure
 
 Numbered steps, run in order.
@@ -359,7 +371,7 @@ Some global pre-commit hooks reject any commit without a new `.ai-sessions/sessi
    When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.
    The bundled flow carries no such field and is exempt.
 2. Final test run.
-   Confirm exit 0.
+   Run it as "### Self-Check" says to run a command, and confirm exit 0.
    Abort with `Failure:` if red; this is your last chance to catch issues.
 3. Per-batch session summary (mandatory).
    Read `${CLAUDE_PLUGIN_ROOT}/skills/session-summary/SKILL.md` and execute its procedure inline.

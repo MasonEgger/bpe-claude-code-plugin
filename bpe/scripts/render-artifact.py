@@ -24,6 +24,8 @@ Kinds.
                     A step title ends without its ` (task)` marker.
                     When a todo.md sits beside the plan, a step checked there under the same section heading and title
                     stays `[x]`; a step whose title or section heading changed comes out unchecked.
+                    A todo.md with no `## ` heading at all (an older file) carries a check by title alone, for a
+                    title that appears once in the plan; a title the plan repeats comes out unchecked.
     goal            Reads a JSON object from stdin with the keys condition, mode, test_cmd, and branch, and emits
                     goal.md, with the absolute plugin root filled in where the playbook path goes.
                     /goal caps its argument at 4000 characters; a longer result prints its length to stderr,
@@ -54,6 +56,7 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from string import Template
 
@@ -115,6 +118,7 @@ def checked_steps(todo_text: str) -> set[tuple[str, str]]:
 
     Returns:
         One (section heading, step title) pair per `- [x]` line, the title without its `Step N: ` prefix.
+        A line above every `## ` heading, or in a todo.md with none, has the empty heading.
     """
     heading = ""
     checked: set[tuple[str, str]] = set()
@@ -146,7 +150,18 @@ def render_todo(plan_path: Path) -> str:
         raise RenderError(f"{plan_path} has no '### Step N: <title>' headings under a '## ' section")
 
     todo_path = plan_path.with_name("todo.md")
-    checked = checked_steps(todo_path.read_text(encoding="utf-8")) if todo_path.is_file() else set()
+    todo_text = todo_path.read_text(encoding="utf-8") if todo_path.is_file() else ""
+    checked = checked_steps(todo_text)
+
+    # An older todo.md with no section headings is matched by title alone, for titles the plan does not repeat.
+    if not any(line.startswith("## ") for line in todo_text.splitlines()):
+        title_counts = Counter(step_title for _, _, step_title in steps)
+        checked_titles = {checked_title for _, checked_title in checked}
+        checked = {
+            (heading, step_title)
+            for heading, _, step_title in steps
+            if step_title in checked_titles and title_counts[step_title] == 1
+        }
 
     lines: list[str] = []
     current_heading = ""
