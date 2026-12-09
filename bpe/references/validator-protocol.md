@@ -65,11 +65,12 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 ### Per Turn
 
 1. `git rev-parse --abbrev-ref HEAD`; abort if main/master: echo the RESUME block and STOP.
-1b. STATE: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show` and treat it as the source of truth for `batch`, `iter`, `executor_id`, `validator_ids`, `probes_dir`, `class_sites`, and `unconfirmed_deltas`; a context that lost its memory starts from this output.
+1b. STATE: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show` and treat it as the source of truth for `batch`, `iter`, `executor_id`, `validator_ids`, `probes_dir`, `class_sites`, `fix_delta`, `reportless_validator`, and `unconfirmed_deltas`; a context that lost its memory starts from this output.
    Start a batch with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py start-batch <name>`, which writes `iter` as 0, then `set iter=1` before the first validator dispatch.
    Record each agent id and each probes directory as it arrives: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), `append validator_ids <id>`, `append probes_dir <path>` (a list; its last entry is the `Probes dir:` for the next confirm), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
-   Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, dispatch the validator again alone, with no reset and the same iter.
+   Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, when the state's `reportless_validator` is not the current iter, run `goal-state.py set reportless_validator=<iter>` and dispatch the validator again alone, with no reset and the same iter.
+   When `reportless_validator` already equals iter, this is the second validator on the pass to end with no report, and it is a Failure: echo that the validator ended with no report twice on one pass, echo RESUME, STOP (no reset, so the marker survives).
    Sweep case (full and section modes; step mode has no sweep, so there a dirty tree is a batch case), for this check and for the FRESH-CONTEXT RESET below, when the Exception above did not redispatch a validator: the tree is dirty and HEAD's todo.md (`git show HEAD:todo.md`) has no unchecked item in scope, so every batch is committed and the dirty tree is uncommitted final-sweep work.
    However the orchestrator got there (a sweep fix or finalize dispatch with no report, a final-validator dispatch with no report whose `compare` is not `same`, a CHECKPOINT resume, a crash before or during the sweep commit), the one outcome is the Recovery of "## Interrupted dispatches" with `start-batch sweep`, nothing unchecked and no implement: the final sweep reruns from iteration 1 (step 3).
    Sweep dispatches are always cold (the sweep has no warm agent), so a report-less one is an interruption and never a SendMessage fallback.
@@ -79,7 +80,8 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    FRESH-CONTEXT RESET: this context made no implement dispatch for the current batch and no sweep fix dispatch (judge by this context's own memory, whatever `executor_id` the state file holds) and `git status --short` is non-empty at turn start?
    Then the tree belongs to work this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
    The sweep case above applies first; for a batch, read the state first: when its `batch` is the first unchecked batch in HEAD's todo.md (`git show HEAD:todo.md`, because the dirty tree already has the batch checked off) and `goal-state.py compare` reports `same`, the tree is the one a validator reviewed.
-   Continue from the recorded `iter` with cold dispatches: re-read the saved block for that `iter` once `goal-state.py check-block <file>` exits 0, and carry on from Per Turn step 6; when no saved block exists, or check-block exits non-zero (a block left by an earlier stopped run describes another tree), dispatch that pass's validator cold.
+   Continue from the recorded `iter` with cold dispatches: re-read the saved block for that `iter` once `goal-state.py check-block <file>` exits 0, and carry on from Per Turn step 6; when no saved block exists, or check-block exits non-zero (a block left by an earlier stopped run describes another tree, or names none), dispatch that pass's validator cold.
+   A leftover dropped here is not counted by the second-stale rule of step 5, which counts only blocks returned by validators this context dispatched for the pass.
    Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
    This never fires mid-batch, because this context's own implement dispatch is what it checks for; a clean tree with no dispatch yet is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
@@ -98,13 +100,13 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    The return is that turn's one dispatch; `iter` and the agent id do not change.
    A second report with a non-zero `Self-check:` exit is a Failure: echo the line, echo RESUME, STOP.
    A SendMessage return with no report block takes the cold fallback above; a cold return with no report block is an interruption (step 2).
-   The report that finally passes supplies the `Delta:` for the next `Fix delta:`.
+   The report that finally passes supplies the `Delta:` for the next `Fix delta:`; every passing Fix-Report's pair is recorded with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none`), a final sweep fix included.
    Track the batch's `iter` in the state file (`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set iter=<n>`) and the executor's agent id; both reset when a new batch starts.
    The validator's agent id is held only for a length-cap resend (step 5), never across passes.
 5. For a validator dispatch: read the current section's `**Tools:**` block in plan.md (or legacy `**Validator consults:**` line).
    If none or absent, skip validator and dispatch executor mode=finalize next turn.
    Otherwise pass the section name and its Skills, MCPs, and Linters verbatim to bpe:validator with Iteration=iter and Diff source=`git diff HEAD`.
-   On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (unless the latest Fix-Report says `Delta: none`), `Probes dir:`, and `Class sites:`; see "Rounds".
+   On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (from the state's `fix_delta`, left out when it is `none` or absent, so a cold confirm in a fresh context carries it), `Probes dir:`, and `Class sites:`; see "Rounds".
    After a finalize-red fix (step 7b) the batch had reached finalize, so `Previous findings:` is the synthesized finalize-test-failure block.
    Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
    Exit 1 (structure) => Failure (malformed output), stop.
@@ -120,16 +122,17 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Only the validator runs between the two, because the loop makes one dispatch per turn.
    Exit 0: continue.
    Exit 1 (no snapshot recorded, or a git error): Failure, echo the stderr message, echo RESUME, STOP.
+   Exit 2: `compare` printed one of the other three statuses, handled as follows.
    `untracked-only`: the findings stand, and the next executor dispatch (fix or finalize) starts with a `Delete:` line listing the paths, which the executor removes before any other work.
    `batch-files`: the pass is void; send mode=fix with a `Restore:` line carrying the paths and the recorded tree id and no findings block, and the executor runs `git restore --source=<recorded tree> --worktree -- <paths>`.
    Then dispatch the validator again once, with the same iter; its block replaces the voided pass's block.
    `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
    Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
-   Exit 2 (stale: the block's `tree` is not the snapshot's) means the block is dropped, and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
+   Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped, and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
    Record the block's `probes_dir` (`append probes_dir <path>`); later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
-   When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
+   When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied, and record its pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
    A fix for a synthesized finalize-test-failure block is saved like any block and takes pass `iter`: after pass 1 it follows the normal delta check; when `iter` is 3 (the red finalize followed pass 2) or the batch is `Tools: none` (the red finalize had `iter` 0) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
    Confined, or a pass-3 warn: the next turn dispatches finalize, and the delta pair goes on `unconfirmed_deltas` (not in step mode).
    Otherwise `goal-state.py set iter=<n+1>`, and the next turn dispatches the confirm.
@@ -220,7 +223,7 @@ The tree it leaves behind is untrusted; a half-applied edit is worse than no edi
 A SendMessage continuation with no report block is not an interruption; it takes the cold fallback in the same mode first, with no reset.
 A dirty tree with no implement dispatch made in the current context is treated as an interrupted dispatch and reset, unless the state file vouches for the tree (Per Turn step 2), because it is what a CHECKPOINT resume leaves behind (see "### Checkpoint").
 A dirty tree found when HEAD's todo.md has no unchecked item in scope is uncommitted sweep work: unless the validator rule in the next sentence applies, recover it with `start-batch sweep`, uncheck nothing, and rerun the final sweep from iteration 1 (the sweep case of Per Turn step 2).
-A validator dispatch this context made that ended with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter; the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
+A validator dispatch this context made that ended with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter, once per pass; a second one on the same pass is a Failure stop (Per Turn step 2); the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
 
 Recovery, run by the orchestrator at the start of the next turn, before anything else:
 
@@ -231,7 +234,7 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
    A `/goal @goal.md` re-run skips pre-flight, so the user-facing rule is commit first or discard on purpose; in a fresh context any uncommitted work is taken to belong to the interrupted batch.
    The batch's base commit is HEAD until finalize, so the reset drops the whole batch.
    Uncheck the batch's steps in `todo.md` (a sweep has none to uncheck).
-2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, and `class_sites` go, and `unconfirmed_deltas` stays.
+2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, `class_sites`, `fix_delta`, and `reportless_validator` go, and `unconfirmed_deltas` stays.
 3. Redo the current batch from `mode=implement`, regardless of how far the state machine had progressed; the final sweep reruns from iteration 1 instead.
    Validator findings from before the interruption are stale; do not carry them forward.
 
@@ -247,9 +250,10 @@ Every path that ends a batch or a run, and who acts next.
 | A tree-check violation around a validator dispatch (`repo-state`, or a second violation in the batch) | the repair in Per Turn step 5, once | Read the paths `goal-state.py compare` listed, undo what changed them, then resume. |
 | `goal-state.py compare` exits 1 (no snapshot, or a git error) | none | Read the stderr message, fix the snapshot or git error, then resume. |
 | A second stale findings block (`check-block` exit 2 twice, Per Turn step 5) | one validator redispatch | Read the `check-block` output, find what changed the tree during the pass, then resume. |
+| A second validator on the same pass ends with no report block (Per Turn step 2) | one redispatch | Read the validator's transcript for why it ends with no block (a limit, a crash, an unavailable tool), fix that, then resume. |
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
-| The validator returns `Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
+| The validator returns `Validator-Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
 | A second report with a non-zero `Self-check:` exit (Per Turn step 4) | one Self-check return | Read the quoted `Self-check:` line, fix the failing linter or Verify command or the plan's Linters entry, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
@@ -296,7 +300,7 @@ Pass 2 runs whenever a fix delta was not confined.
 The dispatch is cold and carries four fields beyond the review's:
 
 - `Previous findings:` the validated block from the pass before.
-- `Fix delta:` the Fix-Report's `Delta:` as `<base>..<head>`, left out when it says `none`.
+- `Fix delta:` the state's `fix_delta` (the Fix-Report's `Delta:`) as `<base>..<head>`, left out when it says `none`.
   `git diff <base> <head>` shows exactly what the fix changed, untracked files included.
 - `Probes dir:` the `probes_dir` of the pass before, so its probes can rerun.
 - `Class sites:` the Fix-Report's `Sites:` value, or `none`.

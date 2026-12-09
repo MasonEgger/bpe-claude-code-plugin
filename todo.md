@@ -10,9 +10,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Recovery Text and Batch State
 
-- [ ] Step 1: Refuse an Untied Block in check-block
-- [ ] Step 2: Keep the Fix Delta and the Report-Less Validator in Batch State
-- [ ] Step 3: Close the Recovery Gaps in the Playbook
+- [x] Step 1: Refuse an Untied Block in check-block
+- [x] Step 2: Keep the Fix Delta and the Report-Less Validator in Batch State
+- [x] Step 3: Close the Recovery Gaps in the Playbook
 
 ## Section 3: A Durable Record for a Clean Sweep's Info Findings
 

@@ -56,8 +56,9 @@ check-block
     Read a findings block (plain JSON, or inside a fenced block) and compare its
     top-level "tree" with the recorded tuple's tree. Prints {"status": "fresh"}
     and exits 0 when they match; prints {"status": "stale", ...} and exits 2 when
-    they differ. A block with no "tree" is untied: status "untied", a note on
-    stderr, and exit code 0.
+    they differ. A block with no "tree" is untied: it prints {"status": "untied",
+    ...} and exits 2, like a stale block, because a block that names no tree
+    cannot vouch for the one on disk.
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
     Prints {"confined": true} when the block holds no block finding, every
@@ -67,11 +68,13 @@ delta
     A binary file counts as over the bound. Exit code 0 either way.
 
 State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
-validator_ids, probes_dir, class_sites, tuple. Run-scoped (start-batch keeps
+validator_ids, probes_dir, class_sites, tuple, fix_delta (the latest passing
+Fix-Report's Delta, read by a cold confirm), reportless_validator (the iter on
+which a validator already ended with no report). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, and any other key set by hand.
 
 Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
-2 (mismatch or stale, with the JSON classification on stdout).
+2 (mismatch, stale, or untied, with the JSON classification on stdout).
 """
 
 import argparse
@@ -96,7 +99,18 @@ DEFAULT_BOUND = 40
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n```", re.DOTALL)
 # The state schema: start-batch clears BATCH_SCOPED keys and keeps everything else (run-scoped).
-BATCH_SCOPED = ("batch", "iter", "executor_id", "validator_ids", "probes_dir", "class_sites", TUPLE_KEY)
+BATCH_SCOPED = (
+    "batch",
+    "iter",
+    "executor_id",
+    "validator_ids",
+    "probes_dir",
+    "class_sites",
+    TUPLE_KEY,
+    "fix_delta",
+    "reportless_validator",
+)
+MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas",)
 TEST_DIRS = frozenset({"tests", "test"})
 REPO_STATE_FIELDS = ("head", "index_tree", "stash_count", "worktree_count")
@@ -537,10 +551,8 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         raise GoalStateError("no snapshot is recorded; run snapshot first")
     if command == "check-block":
         status, detail = check_block(read_block(args.file), recorded)
-        if status == "untied":
-            print(f"untied: {detail}", file=sys.stderr)
         print(json.dumps({"status": status, "detail": detail}))
-        return EXIT_MISMATCH if status == "stale" else EXIT_OK
+        return EXIT_MISMATCH if status in MISMATCH_STATUSES else EXIT_OK
     result = compare(repo, recorded)
     print(json.dumps(result))
     return EXIT_OK if result["status"] == "same" else EXIT_MISMATCH

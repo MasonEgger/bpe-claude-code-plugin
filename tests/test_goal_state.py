@@ -346,6 +346,22 @@ class TestStateCommands:
         state = state_of(repo)
         assert state == {"batch": "run-b", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
 
+    def test_start_batch_clears_the_fix_delta_and_the_report_less_marker(self, gs: ModuleType, repo: Path) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_main(gs, repo, "set", f"fix_delta={pair}", "reportless_validator=2")
+        run_main(gs, repo, "append", "unconfirmed_deltas", "abc..def")
+        assert run_main(gs, repo, "start-batch", "next") == EXIT_OK
+        assert state_of(repo) == {"batch": "next", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
+
+    def test_set_stores_a_delta_pair_as_a_string(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_main(gs, repo, "set", f"fix_delta={pair}")
+        capsys.readouterr()
+        run_main(gs, repo, "show")
+        assert json.loads(capsys.readouterr().out)["fix_delta"] == pair
+
 
 def write_block(directory: Path, block: dict[str, object], name: str = "block.json") -> Path:
     """Write a findings block to a file.
@@ -381,14 +397,21 @@ class TestCheckBlock:
         assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
         assert json.loads(capsys.readouterr().out)["status"] == "stale"
 
-    def test_untied_block_passes_with_a_note_on_stderr(
-        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_untied_block_exits_2(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         run_main(gs, repo, "snapshot")
         block = write_block(repo.parent, {"verdict": "clean"})
         capsys.readouterr()
-        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
-        assert "untied" in capsys.readouterr().err
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "untied"
+
+    def test_a_block_whose_tree_is_null_is_untied(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean", "tree": None})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "untied"
 
     def test_fenced_block_is_read(self, gs: ModuleType, repo: Path) -> None:
         run_main(gs, repo, "snapshot")
@@ -523,6 +546,22 @@ class TestStateIntegration:
             "executor_id": "e9",
             "unconfirmed_deltas": ["abc..def"],
         }
+
+    def test_start_batch_drops_the_fix_delta_and_the_report_less_marker(self, repo: Path) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_script(repo, "start-batch", "a")
+        run_script(repo, "set", f"fix_delta={pair}", "reportless_validator=1")
+        run_script(repo, "start-batch", "b")
+        shown = json.loads(run_script(repo, "show").stdout)
+        assert "fix_delta" not in shown
+        assert "reportless_validator" not in shown
+
+    def test_untied_block_exits_2_by_script_path(self, repo: Path) -> None:
+        run_script(repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean", "findings": []})
+        result = run_script(repo, "check-block", str(block))
+        assert result.returncode == EXIT_MISMATCH
+        assert "untied" in result.stdout
 
     def test_delta_with_a_base_that_is_not_a_tree_id_exits_1(self, repo: Path) -> None:
         block = write_block(repo.parent, {"verdict": "warn", "findings": []})
