@@ -54,8 +54,8 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 Everything here lives outside `bpe/` and does not ship.
 `tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
 `just validator-eval` is the only recipe that calls a model, so it stays out of `just check`.
-The `--agent` path of `run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
-The fallback path, a parent prompt that dispatches the validator through the Agent tool, has not run against a model.
+`run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
+It ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
 
 ### Fixed Shapes Come From Scripts
 

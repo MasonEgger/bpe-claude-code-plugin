@@ -90,6 +90,12 @@ Line numbers in a key point at the patched file, not the patch.
 After a patch change, rebuild the scratch repo and recheck the lines: `tests/test_seeded_fixtures.py` fails when a key line is out of range or blank, and the probe tests fail when a defect stops being planted.
 Generate a patch with `git diff` in a scratch copy of the base, so its context lines match.
 
+## Rebuilding the Patches
+
+`uv run python tests/eval/build_fixture_patches.py --output-dir <dir>` rebuilds six of the committed patches in a scratch repo and writes them under `<dir>`: first-review's `change.patch`, `fix-class.patch`, `fix-bug.patch`, and `fix-readme.patch`, and fix-regression's `first-review.patch` and `change.patch`.
+It writes nothing outside the output directory, and it does not build `fix-regression/fix-negatives.patch`.
+`tests/test_build_fixture_patches.py` keeps its output byte-identical to the committed patches.
+
 ## Scoring
 
 `tests/eval/score_findings.py` scores a findings block against a key.
@@ -111,7 +117,7 @@ uv run python tests/eval/run_validator_eval.py --dry-run
 ```
 
 The recipe calls the `claude` CLI, so it costs tokens.
-It is not part of `just check`, and the loop only checks that the dry run exits 0.
+It is not part of `just check`; a test inside `just check` checks that the dry run exits 0.
 The dry run prints the plan and the dispatch prompt for each fixture and calls no model.
 
 Options of `tests/eval/run_validator_eval.py`:
@@ -128,7 +134,8 @@ Options of `tests/eval/run_validator_eval.py`:
 | `--output-dir DIR` | none | Also save each run as `<fixture>-run<N>.json`: findings block, score, and full result text. |
 
 Each run builds a patched scratch repo, records the tree with `goal-state.py snapshot`, and dispatches `bpe:validator` from this repo's `bpe/` with `claude -p --plugin-dir`.
-It selects the validator with `--agent` when `claude --help` lists that option, and otherwise with a parent prompt that dispatches it through the Agent tool.
+It selects the validator with `--agent`.
+A `claude` whose `--help` lists no `--agent` option is a setup problem: the script exits 2, in a dry run too.
 The prompt carries the fields the playbook passes on a first review: Section, Skills, MCPs, Linters, Iteration, and Diff source.
 A confirm fixture adds the four confirm fields from "Pass 2, Confirm" in `validator-protocol.md`: Previous findings, Fix delta, Probes dir, and Class sites.
 No earlier pass ran, so Probes dir names an empty directory outside the scratch repo and Class sites is `none`.

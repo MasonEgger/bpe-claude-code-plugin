@@ -19,3 +19,4 @@ a note on stderr, and exit code 0
 The validator returns `Failure:`
 which is their only record
 merge-base main HEAD
+dispatches it through the Agent tool

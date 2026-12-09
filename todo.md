@@ -31,8 +31,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: Validator Eval Fixes
 
-- [ ] Step 1: Remove the Agent-Tool Fallback From the Validator Eval
-- [ ] Step 2: Port the First-Review Patch Build to tests/eval
+- [x] Step 1: Remove the Agent-Tool Fallback From the Validator Eval
+- [x] Step 2: Port the First-Review Patch Build to tests/eval
 
 ## Section 7: The Loop Harness
 

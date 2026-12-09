@@ -170,32 +170,19 @@ class TestPromptAndCommand:
         assert "Class sites: none" in prompt
 
     def test_the_agent_option_path_selects_the_validator_and_sends_the_prompt_on_stdin(self, ev: ModuleType) -> None:
-        argv, stdin = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=True)
+        argv, stdin = ev.build_command("claude", "PROMPT", model="opus")
         assert argv[:2] == ["claude", "-p"]
         assert argv[argv.index("--agent") + 1] == "bpe:validator"
         assert argv[argv.index("--plugin-dir") + 1] == str(REPO_ROOT / "bpe")
         assert argv[argv.index("--output-format") + 1] == "json"
         assert "PROMPT" not in argv
         assert stdin == "PROMPT"
+        assert "Agent" not in argv[argv.index("--allowedTools") + 1].split(",")
 
-    @pytest.mark.parametrize("use_agent_option", [True, False])
-    def test_the_spawned_session_disables_the_installed_plugin_of_the_same_name(
-        self, ev: ModuleType, use_agent_option: bool
-    ) -> None:
-        argv, _ = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=use_agent_option)
+    def test_the_spawned_session_disables_the_installed_plugin_of_the_same_name(self, ev: ModuleType) -> None:
+        argv, _ = ev.build_command("claude", "PROMPT", model="opus")
         settings = json.loads(argv[argv.index("--settings") + 1])
         assert settings == {"enabledPlugins": {"bpe@bpe": False}}
-
-    def test_use_agent_option_cannot_be_passed_positionally(self, ev: ModuleType) -> None:
-        with pytest.raises(TypeError):
-            ev.build_command("claude", "PROMPT", True)
-
-    def test_the_fallback_path_dispatches_through_the_agent_tool(self, ev: ModuleType) -> None:
-        argv, stdin = ev.build_command("claude", "PROMPT", model="opus", use_agent_option=False)
-        assert "--agent" not in argv
-        assert "bpe:validator" in stdin
-        assert "PROMPT" in stdin
-        assert "Agent" in argv[argv.index("--allowedTools") + 1].split(",")
 
     def test_agent_option_detection_reads_the_help_text(
         self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch
@@ -291,12 +278,14 @@ class TestDryRun:
         assert "timeout 60" in out
         assert "--agent bpe:validator" in out
 
-    def test_reports_the_fallback_path_when_the_help_lists_no_agent_option(
+    def test_a_help_with_no_agent_option_exits_two(
         self, ev: ModuleType, fake_claude: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         monkeypatch.setenv("FAKE_AGENT", "0")
-        assert ev.main(["--dry-run", "--claude", str(fake_claude)]) == 0
-        assert "Agent tool" in capsys.readouterr().out
+        assert ev.main(["--dry-run", "--claude", str(fake_claude)]) == 2
+        err = capsys.readouterr().err
+        assert "lists no --agent option" in err
+        assert "has no other path" in err
 
     def test_the_justfile_recipe_runs_the_dry_run_cleanly(self) -> None:
         result = subprocess.run(
@@ -446,13 +435,13 @@ class TestFullRun:
         assert code == 1
         assert "timed out after 1 s" in capsys.readouterr().out
 
-    def test_the_fallback_path_runs_when_the_help_lists_no_agent_option(
+    def test_a_run_with_no_agent_option_exits_two_before_any_run(
         self, ev: ModuleType, fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         set_block(tmp_path, monkeypatch, FIRST_REVIEW_FINDINGS)
         monkeypatch.setenv("FAKE_AGENT", "0")
-        assert self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1") == 0
-        assert "'--agent'" not in str(log_entries(tmp_path)[0]["argv"])
+        assert self.run(ev, fake_claude, "--fixture", "first-review", "--runs", "1", "--min-pass", "1") == 2
+        assert log_entries(tmp_path) == []
 
 
 class TestBadArguments:
@@ -500,7 +489,9 @@ class TestDocstrings:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         return [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
 
-    @pytest.mark.parametrize("module", ["fixture_repo", "score_findings", "run_validator_eval"])
+    @pytest.mark.parametrize(
+        "module", ["fixture_repo", "score_findings", "run_validator_eval", "build_fixture_patches"]
+    )
     def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:
         problems: list[str] = []
         for function in self.functions(EVAL_DIR / f"{module}.py"):
@@ -523,7 +514,7 @@ class TestDocstrings:
 
 class TestModel:
     def test_the_model_is_passed_to_claude(self, ev: ModuleType) -> None:
-        argv, _ = ev.build_command("claude", "PROMPT", model="sonnet", use_agent_option=True)
+        argv, _ = ev.build_command("claude", "PROMPT", model="sonnet")
         assert argv[argv.index("--model") + 1] == "sonnet"
 
     def test_the_default_model_is_opus_and_the_dry_run_says_so(

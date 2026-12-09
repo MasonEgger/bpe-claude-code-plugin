@@ -20,6 +20,9 @@ The validator runs from ``--plugin-dir`` on this repo's ``bpe/``. An installed `
 name can shadow it, so each spawned claude also gets a ``--settings`` override that disables the installed copy
 for that process only (DISABLE_INSTALLED_PLUGIN); no settings file is changed. See tests/fixtures/seeded/README.md.
 
+The validator is selected with ``--agent``. A claude whose ``--help`` lists no ``--agent`` option is a setup
+problem and exits 2, in a dry run too. A dry run whose ``claude --help`` cannot run at all still prints the plan.
+
 Exit codes: 0 when every fixture passes, 1 when a fixture falls short, 2 for bad options or a setup problem
 (argparse errors, an unreadable fixture, a claude binary that cannot run). A run that fails (a timeout, a
 claude error, no findings block, a block that fails validate-findings.py) is a failed run, not an abort.
@@ -184,20 +187,17 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
     return "\n".join(lines)
 
 
-def build_command(claude: str, prompt: str, *, model: str, use_agent_option: bool) -> tuple[list[str], str]:
+def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], str]:
     """Build the claude command line and the text to send on stdin.
 
     Args:
         claude: The claude executable.
         prompt: The validator dispatch prompt.
         model: The model name or alias passed to claude with ``--model``.
-        use_agent_option: True to select bpe:validator with ``--agent``; False to have a parent prompt
-            dispatch it through the Agent tool.
 
     Returns:
         The argv and the stdin text.
     """
-    tools = ALLOWED_TOOLS if use_agent_option else (*ALLOWED_TOOLS, "Agent")
     argv = [
         claude,
         "-p",
@@ -208,20 +208,14 @@ def build_command(claude: str, prompt: str, *, model: str, use_agent_option: boo
         "--permission-mode",
         "dontAsk",
         "--allowedTools",
-        ",".join(tools),
+        ",".join(ALLOWED_TOOLS),
         "--no-session-persistence",
         "--settings",
         json.dumps(DISABLE_INSTALLED_PLUGIN),
         "--model",
         model,
     ]
-    if use_agent_option:
-        return [*argv, "--agent", AGENT], prompt
-    parent = (
-        f"Dispatch the {AGENT} subagent with the Agent tool. Pass it exactly the text between the markers as its "
-        f"prompt. Reply with its findings block and nothing else.\n\n--- BEGIN PROMPT ---\n{prompt}\n--- END PROMPT ---"
-    )
-    return argv, parent
+    return [*argv, "--agent", AGENT], prompt
 
 
 def read_session(output: str) -> Session | None:
@@ -320,7 +314,7 @@ def goal_state(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str, use_agent_option: bool) -> RunResult:
+def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str) -> RunResult:
     """Run the validator once on one fixture.
 
     Args:
@@ -329,7 +323,6 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str, u
         claude: The claude executable.
         timeout: Seconds to allow the claude call.
         model: The model name or alias to request.
-        use_agent_option: Whether to select the validator with ``--agent``.
 
     Returns:
         The RunResult. A claude failure, a timeout, a missing or invalid block, or a malformed key becomes
@@ -351,12 +344,7 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str, u
         if key["pass"] == "confirm":
             base_tree = fixture_repo.git(repo, "rev-parse", "HEAD^{tree}")
             fix_delta = f"{base_tree}..{goal_state(repo, 'tree').stdout.strip()}"
-        argv, stdin = build_command(
-            claude,
-            build_prompt(fixture, key, fix_delta, str(probes_dir)),
-            model=model,
-            use_agent_option=use_agent_option,
-        )
+        argv, stdin = build_command(claude, build_prompt(fixture, key, fix_delta, str(probes_dir)), model=model)
 
         score: score_findings.Score | None = None
         error: str | None = None
@@ -606,19 +594,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def print_plan(fixtures: Sequence[str], args: argparse.Namespace, agent_path: str) -> None:
+def print_plan(fixtures: Sequence[str], args: argparse.Namespace) -> None:
     """Print what a real run would do.
 
     Args:
         fixtures: The fixtures a real run would cover.
         args: The parsed options.
-        agent_path: A sentence saying how the validator would be selected.
 
     Returns:
         None; the plan goes to stdout.
     """
     print("Dry run: no model is called.")
-    print(f"claude: {args.claude}; {agent_path}")
+    print(f"claude: {args.claude}; selecting the validator with --agent {AGENT}")
     print(f"model: {args.model}")
     print(f"plugin dir: {PLUGIN_DIR}; timeout {args.timeout} s")
     for fixture in fixtures:
@@ -648,20 +635,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     fixtures = [args.fixture] if args.fixture else discover_fixtures()
 
     try:
-        use_agent_option = supports_agent_option(args.claude)
-        agent_path = (
-            f"selecting the validator with --agent {AGENT}"
-            if use_agent_option
-            else f"no --agent option in claude --help, so a parent prompt dispatches {AGENT} through the Agent tool"
-        )
+        has_agent_option = supports_agent_option(args.claude)
     except EvalError as problem:
         if not args.dry_run:
             print(f"validator-eval: {problem}", file=sys.stderr)
             return EXIT_SETUP
-        use_agent_option, agent_path = True, f"agent selection unchecked ({problem})"
+        has_agent_option = True
+    if not has_agent_option:
+        print(
+            f"validator-eval: {args.claude} --help lists no --agent option; "
+            f"the eval selects {AGENT} with --agent and has no other path",
+            file=sys.stderr,
+        )
+        return EXIT_SETUP
 
     if args.dry_run:
-        print_plan(fixtures, args, agent_path)
+        print_plan(fixtures, args)
         return EXIT_OK
 
     results: list[RunResult] = []
@@ -669,11 +658,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for fixture in fixtures:
             for run in range(1, args.runs + 1):
                 print(f"validator-eval: {fixture} run {run} of {args.runs}", file=sys.stderr, flush=True)
-                results.append(
-                    run_once(
-                        fixture, run, args.claude, args.timeout, model=args.model, use_agent_option=use_agent_option
-                    )
-                )
+                results.append(run_once(fixture, run, args.claude, args.timeout, model=args.model))
     except (EvalError, fixture_repo.FixtureError) as problem:
         print(f"validator-eval: {problem}", file=sys.stderr)
         return EXIT_SETUP
