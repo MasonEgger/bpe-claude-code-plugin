@@ -21,6 +21,10 @@ test:
 validator-eval runs="3" model="opus":
     uv run python tests/eval/run_validator_eval.py --runs {{runs}} --model {{model}}
 
+# Costs tokens: runs headless goal loops on a scratch copy of bpe/ with a stand-in validator. Not part of `check`.
+loop-eval *args:
+    uv run python tests/eval/run_loop_eval.py {{args}}
+
 test-all:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -164,3 +164,22 @@ Not checked directly: that the `--plugin-dir` copy then loads in a `claude -p` s
 The live runs of 2026-12-05 are consistent with it: with the installed copy disabled, `--agent bpe:validator` still resolved, and first-review's findings carried `scope: class` with `sites`, which the installed 0.7.4 validator does not emit.
 To confirm which copy a run used, run `claude -p --plugin-dir ./bpe --settings '{"enabledPlugins":{"bpe@bpe":false}}' "which bpe validator are you loaded from?"` once by hand, or check that the findings follow the rules you changed in `bpe/`.
 The release target is a pass in at least 2 of 3 runs for each fixture, with the tree untouched.
+
+## Running the Loop Eval
+
+The seeded fixtures test the validator.
+`tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
+
+```bash
+just loop-eval                        # all four scenarios
+just loop-eval --scenario confined    # one scenario
+just loop-eval --dry-run              # print each command line, build nothing
+```
+
+The scenarios are `pass3-warn`, `pass3-block`, `confined`, and `red-finalize`; `tests/eval/canned_findings.py` says what each returns at each pass.
+It costs tokens: each scenario is a full headless goal run, and the 0.7.5 scratch runs cost about $3 each on opus.
+Nothing in `just check` runs it, apart from a test of the dry run.
+
+Everything the harness builds lives in a temp directory outside this repo, and the report prints each scratch path.
+Copy `tests/eval/loop/note-template.md` to `.ai-sessions/research/` and fill it in from the report.
+The template also lists the paths the harness cannot reach, so the note records them as untested.

@@ -36,10 +36,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 7: The Loop Harness
 
-- [ ] Step 1: Return Canned Findings for the Stand-In Validator
-- [ ] Step 2: Build the Scratch Plugin Copy and Project
-- [ ] Step 3: Run a Scenario and Report the Paths Reached
-- [ ] Step 4: Add the loop-eval Recipe and the Research Note Template
+- [x] Step 1: Return Canned Findings for the Stand-In Validator
+- [x] Step 2: Build the Scratch Plugin Copy and Project
+- [x] Step 3: Run a Scenario and Report the Paths Reached
+- [x] Step 4: Add the loop-eval Recipe and the Research Note Template
 
 ## Section 8: Stale Claims That Are Behavior
 

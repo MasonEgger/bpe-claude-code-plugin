@@ -490,7 +490,15 @@ class TestDocstrings:
         return [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
 
     @pytest.mark.parametrize(
-        "module", ["fixture_repo", "score_findings", "run_validator_eval", "build_fixture_patches"]
+        "module",
+        [
+            "fixture_repo",
+            "score_findings",
+            "run_validator_eval",
+            "build_fixture_patches",
+            "canned_findings",
+            "run_loop_eval",
+        ],
     )
     def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:
         problems: list[str] = []
