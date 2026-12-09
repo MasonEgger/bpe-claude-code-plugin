@@ -339,7 +339,7 @@ Every `mode=finalize` dispatch carries `Last verdict:` with one of three values:
 - `none`: the section's Tools block is `none`, so no validator ran.
 
 The orchestrator never sends finalize after a `block` verdict; the one exception is the last fix round after a red finalize (see "## Finalize-red recovery"), which carries `warn`, or `none` in a `Tools: none` batch.
-The executor refuses to commit when the field reads `block` or is absent, and returns `Failure: open block, not committing` (step-executor-protocol.md, "Finalize Detail").
+The executor refuses to commit when the field reads `block` or is absent, and returns `Failure: open block, not committing` (step-executor-protocol.md, "Finalize Procedure").
 The bundled flow has no orchestrator and no verdict, so the guard does not apply to it.
 
 ### Finalize-Red and Info Findings
@@ -426,6 +426,7 @@ At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
    A bullet that is still true is reported at the severity its reach earns (see "## Severity guidance"), and one that no longer holds is dropped.
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
+   The `Unconfirmed deltas:` field is `none` or absent when nothing is unconfirmed.
 
 Passes 2 and 3 are confirms scoped as "## Rounds" says, and the three tasks above run at pass 1 only.
 
@@ -508,7 +509,7 @@ When one rule applies at more than one site, the validator reports one finding, 
 - `suggested_fix` names a guard: a test that enumerates the sites, or a linter rule.
   Where nothing mechanical can enumerate them, as with prose and layout, it says "no mechanical guard fits".
 
-The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list (step-executor-protocol.md, "Fix Detail").
+The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list (step-executor-protocol.md, "Fix Procedure").
 
 The confirm pass (see "Rounds") confirms a class finding with two checks:
 
@@ -633,7 +634,7 @@ Action:            <what was tried, what is needed next>
 Findings the validator produces by running a declared linter use the same JSON schema as skill- and MCP-sourced findings; there is no linter-specific shape, and all sources land in the same findings block.
 The `rule` field carries the linter check ID (e.g., `vale.OverusedPhrases`, `ansible-lint.no-changed-when`).
 Severity follows "Severity guidance", not the linter's own level: a linter hit is `warn` unless its output shows wrong, reachable behavior, and then it is `block` with the linter command and the hit as `evidence`.
-The parsing and mapping procedure is step 5 of `agents/validator.md` (Run declared linters) and the "Linter Output Mapping" subsection of "Validator Agent Detail (Moved from the Agent)" below.
+The parsing and mapping procedure is step 5 of "### Procedure" and the "Linter Output Mapping" subsection of "Validator Agent Detail" below.
 Linters are declared per section or per step in plan.md; see the "Tools block" section below for the declaration format.
 A linter that fails to run (not installed, config missing) is recorded in the block's `notes`, not emitted as a finding.
 
@@ -653,6 +654,7 @@ The orchestrator always passes explicit MCP and skill lists. If the validator is
 3. Single judgment pass: given the diff and the candidate tools, pick at most three that apply.
 4. Consult only those.
 
+Auto-discovery never applies to linters; only the linters declared in plan.md run.
 The fallback path is for human debugging, not the automated loop. The validator's `notes` field should record which tools were consulted, regardless of how they were chosen.
 
 ## Tools block
@@ -731,24 +733,56 @@ A section whose Tools block is `none` gets no validator dispatch and relies on t
 - Orchestrator never commits, never edits, never skips a confirm that "## Rounds" requires.
 - All findings blocks pass through `scripts/validate-findings.py` before being acted on.
 
-## Validator Agent Detail (Moved from the Agent)
+## Validator Agent Detail
 
-`agents/validator.md` keeps the invariants, inputs, procedure, and output format, and points here for the paragraphs below.
+### Procedure
 
-### Intro and Inputs
+`agents/validator.md` names the inputs and the output format and points here for the procedure.
+Run these steps in order.
+The orchestrator parses your final block and nothing else; anything outside it is noise.
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every invocation. It is the source of truth for the findings schema, severity semantics, and the dispatch state machine you live inside.
-Read-only means no `Edit`, no `Write`, and no git command that changes repo state (the ban in "## Probes and the Scratch Copy"). `disallowedTools` removes `Write`, `Edit`, and `NotebookEdit` so file edits are impossible; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
-Running declared linters and probes is in scope under "## Probes and the Scratch Copy".
-The orchestrator parses your final block; anything outside it is noise.
-Read the changed files in full with the Read tool; the diff alone misses surrounding context that often matters for domain rules.
-`.ai-sessions/implementation-notes.md`: any `## Step N` section corresponds to a documented mid-step deviation from plan.md; treat those as accepted context when evaluating the diff, not as findings to flag. File format is documented in the "implementation-notes.md Format" section of `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`.
-The executor's `mode=fix` parses your output; the orchestrator gates the fix loop on your verdict.
-Parse the dispatch prompt fields at the top of your turn.
-Echo what you parsed in user-facing text so the orchestrator transcript captures it.
-Verify your understanding of the schema and "Severity guidance".
-The executor's finalize run is the test gate; you verify the diff against domain rules, and you may run the code under the probe rules.
-Output is the findings block with no prose preamble and no follow-up offers.
+1. Read this file once, at the top of the invocation: it is the source of truth for the findings schema ("Findings schema (canonical)"), "Severity guidance", and the dispatch state machine you live inside.
+2. Parse the dispatch prompt fields (the inputs the agent file lists) and echo what you parsed in user-facing text, so the orchestrator transcript captures it.
+3. Obtain the diff.
+   Run `git diff HEAD` and `git diff HEAD --name-only`, or the source the orchestrator gave in `Diff source:`.
+   Read the changed files in full with the Read tool; the diff alone misses surrounding context that often matters for domain rules.
+   `git diff HEAD` leaves out untracked files: run `git status --short` and read every untracked file in full as part of the diff.
+   Read spec.md's fences (`## Invariants`, `## Non-goals`, and the `**Deferred:**` list under `## Roadmap / phase log`), skipping any that is absent; "## Spec fences" gives the checks, severities, and `rule` identifiers.
+   Read `.ai-sessions/implementation-notes.md` if it exists.
+   Any `## Step N` section there is a documented mid-step deviation from plan.md: treat it as accepted context, not a finding (format: "implementation-notes.md Format" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`).
+4. Load the consultation tools.
+   - For each `MCPs:` entry, use `ToolSearch` with `select:<name>` to load the tool schema.
+     A tool that fails to load is recorded in `notes` and emitted as an `mcp-unavailable` finding ("## MCP-unavailable findings"); continue with the rest of the entries.
+   - Invoke each `Skills:` entry through the Skill tool, framed as "review this diff for domain rules" and not as running the skill's main workflow.
+     Capture the guidance.
+   - Read the current section's `Linters:` list from the `**Tools:**` block in plan.md, locating the section by the `Section:` field.
+     Each entry is a shell command.
+     A literal `none`, a missing sub-field, or a legacy `**Validator consults:**` block means no linters for this step.
+   - When both the `MCPs:` and `Skills:` lists are empty, follow "## Auto-discovery fallback" and record the chosen set in `notes`.
+5. Run the declared linters and map their output into findings, per "### Linter Output Mapping" below and "## Linter-sourced findings".
+6. Review the diff against the spec fences first, then against the loaded guidance.
+   For the fences, apply the two mechanical checks (`deps: frozen` and `paths:`) against the `--name-only` list from step 3 plus the untracked paths from `git status --short`, so a new file is checked like a changed one.
+   Then judge the prose Invariants, Non-goals, and Deferred entries against the diff, emitting findings with the severities and `rule` identifiers "## Spec fences" assigns.
+   For everything else, draft a finding with severity, file, message, and (when known) line, rule, suggested_fix, reference.
+   Stay grounded: every finding must trace back to a specific rule from a consulted skill or MCP, to a specific fence line in spec.md, or to a contract the repo itself states (name its file and section in `reference`).
+   Do not invent rules.
+   - Report every finding in this pass: review the whole diff before assembling the block, and do not hold a `block` or `warn` back for a later pass ("### Thorough Passes").
+   - Walk each new procedure, state machine, contract, or protocol from trigger to every exit, and report each place two files state the same rule differently.
+   - When one rule applies at several sites, report one `scope: class` finding with the complete site list ("## Class Findings").
+   - Hold the severity bar: a preference with no behavioral consequence is `info` at most ("## Severity guidance").
+   - When `Previous findings:` is present, this is a confirm pass: follow "### Re-Check" (including the `finalize-test-failure` case) instead of hunting the whole diff again.
+   You verify the diff against domain rules and may run the code under the probe rules; the executor's finalize run is the test gate.
+7. Assemble the findings block per the schema.
+   Set `verdict` to the worst severity present, and grade each finding by "## Severity guidance".
+8. Validate the block.
+   Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
+   Exit 0: use the canonical form it printed.
+   Exit 3: only length caps were exceeded; shorten the fields named on stderr and run the script again until it exits 0.
+   Exit 1: the structure is wrong; read the stderr message, fix the block, and retry once.
+   A second exit 1 is a failure report (the `Validator-Failure:` block in "### Example").
+   Keys and caps, including `evidence`, `scope`, `sites`, `sites_command`, `patch_path`, `patch_sha256`, and the top-level `batch`, `tree`, and `probes_dir`, are in "Findings schema (canonical)".
+   A `block` needs `evidence`.
+9. Return the validated canonical findings block as the last content of your turn, with no prose before it, no follow-up offers, and nothing after it.
 
 ### Linter Output Mapping
 

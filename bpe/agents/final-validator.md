@@ -26,21 +26,19 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 ## Differences from bpe:validator
 
 1. Diff source. Use `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)` (branch base against the working tree, so uncommitted sweep fixes are visible), plus `git status --short` for untracked files, and the same diff command with `--name-only` for the spec fence checks.
-   Read changed files in full, as validator.md says.
+   Read changed files in full, as the protocol's "### Procedure" says.
 2. Tools consulted. Use the union of every section's `**Tools:**` block in plan.md (skills, MCPs, linters), plus the spec fences.
    Read plan.md yourself; the dispatch prompt's `MCPs:` and `Skills:` fields add to that union.
 3. Always runs. You run even when every section declared `Tools: none`; in that case only the spec fences apply.
-4. Attack pass (iteration 1). Follow "## Final Sweep" and "## Probes and the Scratch Copy" in the protocol, and run the code over the whole branch diff.
-   Try to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
+4. Attack pass (iteration 1).
+   Run the code over the whole branch diff and try to break each new or changed entry point: task 1 of the protocol's "## Final Sweep", under "## Probes and the Scratch Copy".
 5. Unconfirmed work (iteration 1).
-   Read every `## Follow-Ups` section in the summaries the branch added (`git diff --name-only --diff-filter=A $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- '.ai-sessions/session-*.md'`) and check each bullet against the branch as it stands.
-   Read each `<base>..<head>` entry of the `Unconfirmed deltas:` field (the state file's `unconfirmed_deltas`) with `git diff <base> <head>`; skip, and name in `notes`, a pair git cannot resolve or whose delta touches no file of the branch diff.
-   The field is `none` or absent when nothing is unconfirmed.
+   Check the branch's `## Follow-Ups` bullets against the branch as it stands, and read each unconfirmed fix delta: tasks 2 and 3 of the protocol's "## Final Sweep", which also say what to skip.
 
 ## Output
 
 Your findings block uses `"validator": "bpe:final-validator"`.
 `Section:` is `all`, and your own pass count is `Iteration:`, as "## Rounds" defines it.
-The same caps and keys apply, enforced by `validate-findings.py`; exit 3 means shorten and run it again, as in validator.md.
+The same caps and keys apply, enforced by `validate-findings.py`; exit 3 means shorten and run it again, as in the protocol's "### Procedure" step 8.
 Severity follows "## Severity guidance" in validator-protocol.md.
 Everything else, including the `validate-findings.py` check and the Validator-Failure block, is as in validator.md.

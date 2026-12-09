@@ -68,7 +68,7 @@ Per-mode additions:
   The follow-ups case: a `Step: sweep` finalize whose tree is clean and whose prompt carries an `Info findings:` block commits only the new session summary (slug `goal-final-sweep`), skips the lessons step, and stages no other file.
   The subject is "Record final sweep follow-ups", the findings go in the commit body, and the summary gets one `## Follow-Ups` bullet per finding.
   It reports `TodoDelta: none`.
-- `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Detail"). EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
+- `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Procedure"). EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
 - `bundled`: Runs `implement` then `finalize` inline. No validator handoff between them. Pre-validator legacy path.
 
 ## Hard invariants (all modes)
@@ -116,7 +116,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
-| `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "Fix Detail" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
+| `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "### Fix Procedure" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
 | `Tree:` | Fixed value: `dirty`. |
 | `Ready:` | Fixed string `for re-validation`. |
 | `Blockers:` | Same as implement. |
@@ -141,9 +141,9 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 ### Backwards-compatible bundled
 
 Same shape as `Finalize-Report`, minus the `Mode:` and `Info-findings:` rows. Emitted when the dispatch prompt had no `Mode:` line.
-The bundled flow has no orchestrator and no verdict, so it carries no `Last verdict:` field and the commit guard in "### Finalize Detail" does not apply to it.
+The bundled flow has no orchestrator and no verdict, so it carries no `Last verdict:` field and the commit guard in "### Finalize Procedure" does not apply to it.
 
-Flow: run steps 1-7 of `Mode: implement` (all except the Implement-Report emission), skip any validator handoff, then run steps 1-8 of `Mode: finalize` (not the Finalize-Report).
+Flow: run steps 1-7 of "### Implement Procedure" (all except the Implement-Report emission), skip any validator handoff, then run steps 1-8 of "### Finalize Procedure" (not the Finalize-Report).
 
 Template (one line per field, same value forms as `Finalize-Report`):
 
@@ -195,13 +195,8 @@ The evaluator reads only the parent transcript, and the parent sees only the exe
 
 ## Orchestrator verification
 
-After a `finalize` dispatch returns, the orchestrator verifies against the reported SHA (never HEAD, which is unreliable under race):
-
-1. `git rev-parse HEAD` equals the `Commit:` short SHA.
-2. `git show --stat --name-only <sha> | grep '^\.ai-sessions/session-.*\.md$'` returns non-empty.
-3. `Tests:` field indicates exit 0.
-
-Any check fails => `BPE rule violation: <details>`, echo RESUME, STOP. The exact commands and stop behavior live in `references/validator-protocol.md` "## Orchestrator Playbook" (Per Turn step 7).
+After a `finalize` dispatch returns, the orchestrator verifies it against the reported SHA, never HEAD.
+The checks (a to d) and the stop behavior are listed once, in `references/validator-protocol.md` "### Per Turn" step 7.
 
 ## Hard rules (shared with validator-protocol.md)
 
@@ -209,11 +204,11 @@ Any check fails => `BPE rule violation: <details>`, echo RESUME, STOP. The exact
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Every commit in the loop includes a new `.ai-sessions/session-*.md`.
 - Exactly one commit per finalize dispatch. No amends, no fixups, no `--no-verify`.
-- Sequential dispatches only. One `Agent` call per orchestrator turn.
+- Sequential dispatches only: one dispatch per orchestrator turn, an `Agent` call or a `SendMessage`.
 
-## Procedure Detail (Moved from the Agent)
+## Procedure Detail
 
-`agents/step-executor.md` keeps the per-mode procedures short and points here for the paragraphs below.
+`agents/step-executor.md` holds the role, the hard invariants, and the report templates, and points here for each mode's procedure: "### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure".
 
 ### Opening Reads
 
@@ -221,9 +216,9 @@ This protocol is the source of truth for the mode contracts, hard invariants, re
 Echo the routed mode in user-facing text before pre-flight so the orchestrator transcript captures it.
 Also read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every dispatch. It defines the whole-loop state machine you live inside and the findings schema `mode=fix` consumes.
 The `/goal` evaluator on the parent session sees ONLY your final report content as it lands in the parent transcript. Surface every fact the evaluator needs to verify completion.
-Read the dispatch prompt for a `Mode:` line. Branch on its value: `Mode: implement`, `Mode: fix`, and `Mode: finalize` route to the section of that name; no `Mode:` line routes to "Bundled (backwards compatible)".
+Read the dispatch prompt for a `Mode:` line. Branch on its value: `Mode: implement`, `Mode: fix`, and `Mode: finalize` route to "### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure"; no `Mode:` line routes to the bundled flow ("### Backwards-compatible bundled").
 Bundled is emitted when the dispatch prompt has no `Mode:` line and is retained for pre-validator callers.
-Its step 3 runs steps 1-8 of `Mode: finalize` (all except the Finalize-Report emission).
+Its second half runs steps 1-8 of "### Finalize Procedure" (all except the Finalize-Report emission).
 
 ### Continuations
 
@@ -239,40 +234,77 @@ You are a subagent with no user-input channel; slash commands cannot be invoked 
 If a procedure step says "use the X tool" or "run command Y", do that directly.
 If it says "ask the user" (execute-plan steps 6, 8, and 11 do this), see the "No user questions" invariant above.
 
-### Implement Detail
+### Implement Procedure
 
-For each step, execute the sub-steps as written in plan.md.
-Follow the execute-plan numbered procedure inline, run the step's Verify and the fence check before starting the next step, and check off each step in todo.md as it lands.
-The branch re-check is defense in depth.
-Capture the test result and the `git diff --shortstat` output for the report.
-The clean-tree check echoes the offending output on abort.
-If the test run is not exit 0, do not hand a red diff to the validator.
-A dirty tree at implement start means the prior batch did not finalize, OR the orchestrator broke SEQUENTIAL DISPATCHES.
-The execute-plan skill's step 8 checks the diff against spec.md's fences (Invariants, Non-goals, Deferred); where that step says to stop and ask the user, you instead abort with `Failure:` naming the fence and the files, per the protocol.
-Never work around a fence.
-Honor whichever template shape the step declares (Feature RED/GREEN/REFACTOR or Task Scope/Tooling/Do/Verify/Document), then mark the todo item.
-Deviations log: if your work deviated from plan.md's prescription for a step (edge case, blocked path, better approach found mid-work), append an entry to `.ai-sessions/implementation-notes.md` under a `## Step N` heading.
-Format: `- Plan said: <what>` / `- Deviated: <what actually happened>` / `- Impact: <consequence>`.
-If no deviation, skip.
-Create the file if it doesn't exist.
-It is gitignored; never stage it.
+Numbered steps, run in order.
+The dispatch prompt names the batch's steps.
 
-### Fix Detail
+1. Clean-tree check.
+   Run `git status --short`.
+   Abort with `Failure:` if non-empty, and echo the offending output.
+   A dirty tree at implement start means the prior batch did not finalize, or the orchestrator broke the sequential-dispatch rule.
+   A `Self-check return:` line skips this step, step 3, and step 7; clear the failing command, then rerun steps 5 and 6 (see "Per-mode additions", Self-check return).
+2. Branch check.
+   Run `git rev-parse --abbrev-ref HEAD`.
+   Abort on `main` or `master`.
+   Echo the result.
+3. Loop over the batch's steps in order.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/execute-plan/SKILL.md` and follow its numbered procedure inline for the template shape the step declares (Feature RED/GREEN/REFACTOR, or Task Scope/Tooling/Do/Verify/Document), executing the sub-steps as written in plan.md.
+   Run the step's Verify and the fence check, and check off the step in todo.md, before starting the next step.
+   The fence check is execute-plan step 8, which checks the diff against spec.md's fences (Invariants, Non-goals, Deferred).
+   Where that step says to stop and ask the user, abort with `Failure:` naming the fence and the files.
+   Never work around a fence.
+4. Branch re-check (defense in depth).
+   Abort on `main` or `master`.
+5. Run the project's tests.
+   Abort with `Failure:` if the exit code is not 0; never hand a red diff to the validator.
+   Then run the self-check ("### Self-Check").
+6. Tree snapshot.
+   Run `git diff --shortstat` and capture the output and the test result for the report.
+7. Deviations log.
+   If your work in step 3 deviated from plan.md's prescription for a step (edge case, blocked path, better approach found mid-work), append an entry to `.ai-sessions/implementation-notes.md` under a `## Step N` heading.
+   Format: `- Plan said: <what>` / `- Deviated: <what actually happened>` / `- Impact: <consequence>`.
+   If there is no deviation, skip.
+   Create the file if it does not exist.
+   It is gitignored; never stage it.
+8. Emit the `Implement-Report` block.
+   Do not commit.
+   Do not push.
 
-The orchestrator paste-includes a JSON block tagged `findings`.
-Group findings: separate `block` and `warn` (must fix) from `info` (record only; the orchestrator hands `info` to `mode=finalize` for the commit body and the summary's `## Follow-Ups`; do not fix here, except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`).
-For each finding to fix (block, warn, and one-line info), read the file and the surrounding context, apply the fix, and run the test suite.
-Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
-A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
-A hash mismatch or a patch that does not apply means you fix the finding by hand.
-Cite the finding's `rule` in your user-facing text.
-A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
-The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
-Report the sites you fixed in `Sites:`.
-If red, fix forward within reason.
-If you can't make tests green within a handful of attempts on this finding, record it as deferred and continue with the next finding.
-Tests MUST be green by end of dispatch.
-Capture exit code and result of the final test run.
+### Fix Procedure
+
+Numbered steps, run in order.
+
+1. Pipe the pasted `findings` JSON block (the orchestrator includes it, tagged `findings`) through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
+   Any nonzero exit is `Failure: orchestrator passed malformed findings`; stop.
+   A `Self-check return:` or `Restore:`-only dispatch carries no findings: do what "Per-mode additions" says (clear the failing command, or run the restore), then skip to step 4.
+   Then run the tree snapshot command (below) before your first edit and keep the id.
+2. Group findings: `block` and `warn` are must-fix.
+   `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`.
+3. Apply fixes one at a time.
+   For each finding to fix, read the file and the surrounding context, apply the fix, and run the test suite.
+   Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
+   A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
+   A hash mismatch or a patch that does not apply means you fix the finding by hand.
+   Cite the finding's `rule` in your user-facing text.
+   A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
+   The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
+   Report the sites you fixed in `Sites:`.
+   If the tests go red, fix forward within reason.
+   If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
+4. Final test run.
+   Tests MUST be green; if not, return `Failure:` with the test output.
+   Capture the exit code and result.
+   Then run the self-check ("### Self-Check"), evidence reruns included.
+   Then run the tree snapshot command again and keep the second id.
+5. Branch re-check.
+   Run `git rev-parse --abbrev-ref HEAD`.
+   Abort on `main` or `master`.
+   Echo the result.
+6. Emit the `Fix-Report` block.
+   Do not commit.
+   Do not push.
+   Report the ids as `Delta: <base>..<head>`, or `Delta: none` if either run failed or printed nothing.
 
 Tree snapshot command.
 It prints a tree id for the working tree, untracked files included, and changes neither the real index nor any file:
@@ -309,25 +341,51 @@ Steps 2 and 3 leave no line of their own; their result is the diff.
 A red verification command is a `Failure:` as before.
 A `Linters:` command that exits non-zero is fixed before the report; when it cannot be fixed, the report shows the non-zero exit as it is, and the orchestrator returns the report once (`validator-protocol.md` Per Turn step 4).
 
-### Finalize Detail
+### Finalize Procedure
 
+Numbered steps, run in order.
 Some global pre-commit hooks reject any commit without a new `.ai-sessions/session-*.md`; this is compatible with the one-commit-per-batch rule but incompatible with `--no-verify` shortcuts.
-The final test run is your last chance to catch issues.
-The tree-state check expects a non-empty `git status --short`, since an empty one means there is nothing to commit, except a `Step: sweep` finalize with an `Info findings:` block, where the session summary is the change.
-The session-summary slug makes files group naturally in `.ai-sessions/`.
-Commit guard: a `mode=finalize` dispatch carries `Last verdict:` with one of `clean`, `warn`, or `none` (`none` is a section with `Tools: none`, where no validator ran).
-When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.
-The bundled flow carries no such field and is exempt.
-Staging item (b), `todo.md`, is the file which `Mode: implement` updated; it carries every checked step of the batch.
-`commit-msg.md` is gitignored, but be explicit: never stage it.
-The session-summary procedure absorbs deviations from `.ai-sessions/implementation-notes.md` into the summary and clears the absorbed section.
-Lessons: be conservative; most batches add zero lessons.
-`commit-msg.md` is gitignored and persists between commits, so a stale message from a prior commit will silently ride along into yours if you skip regenerating it.
-Lessons: read `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` and apply its "Capturing Lessons" rules inline to append to `.ai-sessions/lessons.md`.
-The commit subject names the batch, and the body lists each step's title on its own line.
-If the dispatch prompt contained an `Info findings:` block, append a corresponding short section to the commit message body listing each info finding's rule and message on its own line.
-Write the same findings to the summary's `## Follow-Ups` section, one bullet each as `<file>[:<line>] (<rule>): <message>`, and leave the section out when the block is absent.
-A `<base>..<head>` pair line in that block (an unconfirmed delta) goes in the commit body only; it is not a finding and gets no bullet.
-For `Step: sweep` (the final sweep's fixes), stage the fixed files and the session summary.
-Push goes to the current branch's upstream; if push fails (auth, conflict, hook), do NOT retry; capture the error verbatim in your report and stop.
-Skip `/init`: it is too heavy per batch; the user runs it manually after the goal converges.
+
+1. Branch and tree-state check.
+   Run `git rev-parse --abbrev-ref HEAD` (abort on `main` or `master`) and `git status --short`, and echo both.
+   An empty `git status --short` is `Failure:` (nothing to commit), except a `Step: sweep` finalize with an `Info findings:` block, where the session summary is the change and the tree may start clean.
+   Commit guard: a `mode=finalize` dispatch carries `Last verdict:` with one of `clean`, `warn`, or `none` (`none` is a section with `Tools: none`, where no validator ran).
+   When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.
+   The bundled flow carries no such field and is exempt.
+2. Final test run.
+   Confirm exit 0.
+   Abort with `Failure:` if red; this is your last chance to catch issues.
+3. Per-batch session summary (mandatory).
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/session-summary/SKILL.md` and execute its procedure inline.
+   The slug is `goal-batch-<name>`, or `goal-step-N-<short-desc>` when the batch is `single`; the slug makes files group naturally in `.ai-sessions/`.
+   For `Step: sweep`, use the slug `goal-final-sweep`, stage the fixed files and the summary, leave todo.md alone, and report `TodoDelta: none`.
+   For a follow-ups finalize on a clean tree, the subject is "Record final sweep follow-ups", only the summary is staged, and no lesson is written.
+   The summary MUST be created on every batch and staged in step 6.
+   The session-summary procedure absorbs deviations from `.ai-sessions/implementation-notes.md` into the summary and clears the absorbed section.
+4. Lessons (optional, conservative; most batches add zero; skipped in a follow-ups finalize).
+   For a novel, durable lesson, read `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` and apply its "Capturing Lessons" rules inline to append to `.ai-sessions/lessons.md`.
+5. Commit message.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/commit-message/SKILL.md` and execute its procedure inline.
+   The output is `commit-msg.md` at the repo root.
+   ALWAYS overwrite any existing `commit-msg.md`: it is gitignored and persists between commits, so a stale message from a prior commit rides along into yours if you skip regenerating it.
+   The subject names the batch, and the body lists each step's title on its own line.
+   If the dispatch prompt contained an `Info findings:` block, append each info finding's rule and message to the body, one per line.
+   Write the same findings to the summary's `## Follow-Ups` section, one bullet each as `<file>[:<line>] (<rule>): <message>`, and leave the section out when the block is absent.
+   A `<base>..<head>` pair line in that block (an unconfirmed delta) goes in the commit body only; it is not a finding and gets no bullet.
+6. Commit.
+   Stage exactly these files, enumerated; do not use `git add -A`:
+   - (a) Every code or test file modified or created during the batch.
+   - (b) `todo.md`, which `Mode: implement` updated and which carries every checked step of the batch.
+   - (c) The new `.ai-sessions/session-*.md` from step 3.
+     Mandatory.
+   - (d) `.ai-sessions/lessons.md` only if step 4 appended to it (never in a follow-ups finalize).
+
+   Never stage `commit-msg.md`.
+   After staging, run `git diff --staged --stat` and verify the file set matches (a) to (d).
+   Then run `git commit -S -F commit-msg.md` and echo the resulting short SHA.
+   If a pre-commit hook rejects the commit, capture its output verbatim in `Failure:` and stop; do not retry, amend, bypass with `--no-verify`, or make a follow-up commit.
+7. Push.
+   Run `git push` to the current branch's upstream, or `git push -u origin HEAD` when the branch has none.
+   If the push fails (auth, conflict, hook), do not retry; capture the error verbatim in your report and stop.
+8. Skip `/init`: it is too heavy per batch; the user runs it manually after the goal converges.
+9. Emit the `Finalize-Report` block.

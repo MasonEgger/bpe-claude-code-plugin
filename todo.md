@@ -55,9 +55,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 10: Agent File Audit
 
-- [ ] Step 1: Audit bpe/agents/step-executor.md Against Its Protocol
-- [ ] Step 2: Audit bpe/agents/validator.md Against the Validator Protocol
-- [ ] Step 3: Audit bpe/agents/final-validator.md Against the Final Sweep
+- [x] Step 1: Audit bpe/agents/step-executor.md Against Its Protocol
+- [x] Step 2: Audit bpe/agents/validator.md Against the Validator Protocol
+- [x] Step 3: Audit bpe/agents/final-validator.md Against the Final Sweep
 
 ## Section 11: Docs and Release
 
