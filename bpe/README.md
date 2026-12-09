@@ -115,7 +115,7 @@ flowchart TD
     A["/bpe:goal [full|section|step]"] --> B["Pre-flight checks<br/>(refuses on main, dirty tree, missing files)"]
     B --> C["Writes /goal argument to goal.md<br/>(condition + read instruction + hard rules)"]
     C --> D["User runs: /goal @goal.md"]
-    D --> E["Parent loop: one dispatch per turn"]
+    D --> E["Parent loop: one dispatch at a time"]
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
     G -->|yes| H["Agent(bpe:validator), cold<br/>never edits, may run code in scratch,<br/>consults declared skills/MCPs/linters<br/>+ the spec's fences; tree checked around it"]
@@ -129,7 +129,7 @@ flowchart TD
     M -->|"yes"| N["CHECKPOINT: STOP<br/>user runs /clear, then /goal @goal.md"]
     M -->|"no"| K{"Unchecked items<br/>remain?"}
     K -->|yes| E
-    K -->|no| L["Final sweep (full and section runs only)<br/>bpe:final-validator attack pass over the whole branch diff"]
+    K -->|no| L["Final sweep (full and section runs only)<br/>bpe:final-validator attack pass over the whole branch diff<br/>one extra commit for its fixes, or for its follow-ups"]
     L --> Z["/goal evaluator: condition met?"]
 ```
 
@@ -143,9 +143,9 @@ Hard guarantees:
 
 - **Refuses to run on `main`/`master`.** Create a feature branch first.
 - The subagent commits with `git commit -S -F commit-msg.md`, then `git push`. If push fails, it stops cleanly with a `Failure:` report.
-- Interrupted dispatches (usage-limit pause, crash, killed subagent) never leave half-finished work behind: on the next turn the orchestrator resets the tree to the last commit (`git reset --hard && git clean -fd`; if auto mode denies the reset, it stashes the tree as `goal-resume: <batch> <date>` instead), unchecks the batch's steps, and redoes the batch from `mode=implement`. A validator that dies on an unchanged tree is dispatched again, and an interrupted final sweep reruns from iteration 1. The commit is the only durable unit.
+- Interrupted dispatches (usage-limit pause, crash, killed subagent) never leave half-finished work behind: on the next turn the orchestrator resets the tree to the last commit (`git reset --hard && git clean -fd`; if auto mode denies the reset, it stashes the tree as `goal-resume: <batch> <date>` instead), unchecks the batch's steps, and redoes the batch from `mode=implement`. A validator that dies on an unchanged tree is dispatched again once; a second validator on the same pass that ends with no report stops the run with a `Failure:` and RESUME. An interrupted final sweep reruns from iteration 1. The commit is the only durable unit.
 - The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use against a 1,000,000-token window after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
-- `/goal clear` is the escape hatch. Subagent reports remain in the transcript for review.
+- `/goal clear` is the escape hatch, and it also ends a stop: after a `Failure:` or CHECKPOINT stop, the stop-hook may re-prompt, and the orchestrator repeats its block and does nothing else until you clear the goal or tell the session to continue. Subagent reports remain in the transcript for review.
 
 The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 `iter` is the pass number on a batch, starting at 1.
@@ -170,12 +170,15 @@ In full and section runs, the final sweep follows the last todo item.
 The sweep is an attack pass: it runs the code and tries to break each new or changed entry point, reads the `## Follow-Ups` sections of the branch's session summaries, and reads every fix delta that finalized without a confirm.
 If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
+A sweep that ends clean but reports new `info` findings lands them in one extra commit ("Record final sweep follow-ups"): a session summary whose `## Follow-Ups` lists them, and no other file.
+Findings that already appear as Follow-Ups bullets in the branch's summaries are dropped first, and a sweep with nothing left makes no commit.
+The sweep diffs against `goal-state.py base`, the merge base with the default branch (origin/HEAD, else main, else master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
 
 `/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook") before the first dispatch and again only after a `/clear` or a compaction, and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.
 
 Three hard contracts the orchestrator enforces:
 
-- **SEQUENTIAL DISPATCHES ONLY.** Exactly one dispatch per turn: either an `Agent` call or a `SendMessage` continuation (of the warm executor, or of the validator for a length-cap resend). The Agent tool's standard guidance encourages parallel dispatches for independent work; that guidance does NOT apply here because todo.md items share state (todo.md checkmarks, git state, the test suite). Parallel dispatches corrupt all three. The orchestrator rules forbid parallel dispatches; the subagent has a defense-in-depth pre-flight that aborts on a non-empty `git status --short` (which a concurrent subagent would leave).
+- **SEQUENTIAL DISPATCHES ONLY.** Exactly one dispatch at a time: either an `Agent` call or a `SendMessage` continuation (of the warm executor, or of the validator for a length-cap resend). In a headless run (`claude -p`) the `/goal` evaluator need not end the turn between dispatches, so one turn can hold several; each is still sent only after the previous report has returned and its playbook steps have run, and never two are outstanding. The Agent tool's standard guidance encourages parallel dispatches for independent work; that guidance does NOT apply here because todo.md items share state (todo.md checkmarks, git state, the test suite). Parallel dispatches corrupt all three. The orchestrator rules forbid parallel dispatches; the subagent has a defense-in-depth pre-flight that aborts on a non-empty `git status --short` (which a concurrent subagent would leave).
 - **Every commit in the loop must include a new `.ai-sessions/session-*.md`.** After each finalize dispatch, the orchestrator parses the `Commit:` SHA from the report and verifies that exact commit (not `HEAD`, which is unreliable if anything raced) contains a session summary. Stops on miss.
 - **Exactly one commit per finalize dispatch, which is one per batch.** No follow-ups, no fixups, no amends, no `--no-verify`. If a subagent discovers something needs fixing after its commit lands, that's a `Failure:`; the orchestrator does NOT make the follow-up.
 

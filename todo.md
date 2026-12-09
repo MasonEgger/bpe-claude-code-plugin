@@ -61,4 +61,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 11: Docs and Release
 
-- [ ] Step 1: Document the Follow-Ups and Bump to 0.7.6
+- [x] Step 1: Document the Follow-Ups and Bump to 0.7.6
