@@ -74,7 +74,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Sweep case (full and section modes; step mode has no sweep, so there a dirty tree is a batch case), for this check and for the FRESH-CONTEXT RESET below, when the Exception above did not redispatch a validator: the tree is dirty and HEAD's todo.md (`git show HEAD:todo.md`) has no unchecked item in scope, so every batch is committed and the dirty tree is uncommitted final-sweep work.
    However the orchestrator got there (a sweep fix or finalize dispatch with no report, a final-validator dispatch with no report whose `compare` is not `same`, a CHECKPOINT resume, a crash before or during the sweep commit), the one outcome is the Recovery of "## Interrupted dispatches" with `start-batch sweep`, nothing unchecked and no implement: the final sweep reruns from iteration 1 (step 3).
    Sweep dispatches are always cold (the sweep has no warm agent), so a report-less one is an interruption and never a SendMessage fallback.
-   A clean tree with nothing unchecked is the normal sweep start, a rerun after a landed sweep commit included: the sweep runs from iteration 1 and makes no second commit.
+   A clean tree with nothing unchecked is the normal sweep start, a rerun after a landed sweep commit included: the sweep runs from iteration 1 and commits only what "## Final Sweep" verdict handling says (fixes, or info findings not already bullets).
    Second exception: if the report-less dispatch was the mode=fix of step 7b (the saved block is the synthesized `finalize-test-failure` block, and the state's `iter` matches its file name), run `goal-state.py compare`; on `same`, resend the mode=fix from the saved block with no reset and no new snapshot, and a `compare` that is not `same` takes the Recovery below like any other batch dispatch.
    Otherwise (a batch) the tree is untrusted: reset it per the Recovery of "## Interrupted dispatches" (`start-batch <name>`, redo the batch from mode=implement).
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
@@ -84,7 +84,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Continue from the recorded `iter` with cold dispatches: re-read a validator's saved block for that `iter` once `goal-state.py check-block <file>` exits 0, and carry on from Per Turn step 6; when no saved block exists, or check-block exits non-zero (a block left by an earlier stopped run describes another tree, or names none), dispatch that pass's validator cold.
    The one saved block that skips `check-block` is the synthesized one, below.
    A saved block whose only finding is `finalize-test-failure` is the synthesized block of step 7b: no validator made it and it names no tree, so it is never sent through `check-block` and is never a leftover.
-   Re-read it as it is when the state's `iter` matches its file (`findings-<batch>-<iter>.json`) and `compare` reports `same` (the red finalize ran its tests before writing, so a 7b fix stopped before its first edit leaves the reviewed tree), and resume at step 6 by resending `mode=fix` with it, with no validator dispatch.
+   Re-read it as it is when the state's `iter` matches its file (`findings-<batch>-<iter>.json`) and `compare` reports `same` (the red finalize ran its tests before writing, so a 7b fix stopped before its first edit leaves the reviewed tree, unless a confined fix ran after the snapshot, when `compare` differs and the batch is redone), and resume at step 6 by resending `mode=fix` with it, with no validator dispatch.
    Its pass number is the recorded `iter`, which 7b set before it saved the file: 2 when the red finalize followed pass 1, 3 when it followed pass 2, and 3 in a `Tools: none` batch, which has no snapshot, so `compare` cannot report `same` there and the batch is redone from `mode=implement`.
    A leftover dropped here is not counted by the second-stale rule of step 5, which counts only blocks returned by validators this context dispatched for the pass.
    Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
@@ -453,7 +453,8 @@ Verdict handling:
 
 - Clean, or only `info`: no fix pass, so a one-line `info` correction is not applied either.
   With no info findings, there is no sweep commit.
-  With info findings, drop each one that is already a bullet (same file and rule, the line optional) in a `## Follow-Ups` section of a summary the branch added.
+  With info findings, drop each one that is already a bullet in a `## Follow-Ups` section of a summary the branch added, matching on file, rule, and message (or on file, line, and rule when both carry a line).
+  Name each dropped finding (file, rule, line) in the orchestrator's closing message.
   When any remain, dispatch one cold `mode=finalize` with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, the subject "Record final sweep follow-ups", and the remaining findings as an `Info findings:` block.
   The executor commits a session summary that lists them under `## Follow-Ups`, writes no lesson, and changes no other file.
   The orchestrator verifies that commit with playbook checks 7a to 7c, as for "Apply final sweep fixes".
@@ -474,7 +475,7 @@ The sweep is over once it ends clean with no commit to make, or once its commit 
 The orchestrator then removes the sweep's probes directories and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
 A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
 
-A rerun after either sweep commit landed starts clean, finds its info findings already listed as bullets, and makes no second commit.
+A rerun after either sweep commit landed starts clean and makes no second commit when it finds nothing new; a fix or an info finding not already a bullet still commits, as the verdict handling above says.
 The sweep runs under the batch key `sweep`: the orchestrator runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
 
 The sweep follows "## Rounds" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm, and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).

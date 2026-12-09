@@ -68,7 +68,12 @@ Per-mode additions:
   The follow-ups case: a `Step: sweep` finalize whose tree is clean and whose prompt carries an `Info findings:` block commits only the new session summary (slug `goal-final-sweep`), skips the lessons step, and stages no other file.
   The subject is "Record final sweep follow-ups", the findings go in the commit body, and the summary gets one `## Follow-Ups` bullet per finding.
   It reports `TodoDelta: none`.
-- `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Procedure"). EXACTLY one commit per dispatch. No follow-ups, no fixups, no amends, no `--no-verify`. A pre-commit hook rejection is `Failure:`; do not retry, do not bypass. If an issue is discovered after commit, that's `Failure:` too. The orchestrator will not make a follow-up commit.
+- `finalize`: carries `Last verdict:` and refuses to commit over a `block` (see "### Finalize Procedure").
+  EXACTLY one commit per dispatch.
+  No follow-ups, no fixups, no amends, no `--no-verify`.
+  A pre-commit hook rejection is `Failure:`; do not retry, do not bypass.
+  If an issue is discovered after commit, that's `Failure:` too.
+  The orchestrator will not make a follow-up commit.
 - `bundled`: Runs `implement` then `finalize` inline. No validator handoff between them. Pre-validator legacy path.
 
 ## Hard invariants (all modes)
@@ -216,7 +221,8 @@ This protocol is the source of truth for the mode contracts, hard invariants, re
 Echo the routed mode in user-facing text before pre-flight so the orchestrator transcript captures it.
 Also read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every dispatch. It defines the whole-loop state machine you live inside and the findings schema `mode=fix` consumes.
 The `/goal` evaluator on the parent session sees ONLY your final report content as it lands in the parent transcript. Surface every fact the evaluator needs to verify completion.
-Read the dispatch prompt for a `Mode:` line. Branch on its value: `Mode: implement`, `Mode: fix`, and `Mode: finalize` route to "### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure"; no `Mode:` line routes to the bundled flow ("### Backwards-compatible bundled").
+Read the dispatch prompt for a `Mode:` line.
+Branch on its value: `Mode: implement`, `Mode: fix`, and `Mode: finalize` route to "### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure"; no `Mode:` line routes to the bundled flow ("### Backwards-compatible bundled").
 Bundled is emitted when the dispatch prompt has no `Mode:` line and is retained for pre-validator callers.
 Its second half runs steps 1-8 of "### Finalize Procedure" (all except the Finalize-Report emission).
 

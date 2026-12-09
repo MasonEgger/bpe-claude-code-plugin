@@ -94,7 +94,7 @@ _Optional. Holds the bullets absorbed from `.ai-sessions/implementation-notes.md
 
 _Optional. Leave this section out when the dispatch carried no `Info findings:` block._
 
-- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding}
+- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding; the final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep"}
 - ...
 
 ## Suggested Skills for Next Session
