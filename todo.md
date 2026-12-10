@@ -15,9 +15,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Playbook Bookkeeping and the Headless Stop
 
-- [ ] Step 1: Report the Branch in goal-state.py show
-- [ ] Step 2: Record the Probes Directory in check-block
-- [ ] Step 3: Rewrite the Playbook's Bookkeeping and RESUME Text
+- [x] Step 1: Report the Branch in goal-state.py show
+- [x] Step 2: Record the Probes Directory in check-block
+- [x] Step 3: Rewrite the Playbook's Bookkeeping and RESUME Text
 
 ## Section 4: Loop Harness Checks the Path It Claims
 

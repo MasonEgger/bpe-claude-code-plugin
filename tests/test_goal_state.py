@@ -26,6 +26,7 @@ GIT_QUIET = (
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_MISMATCH = 2
+EXIT_ON_DEFAULT = 3
 
 
 @pytest.fixture(scope="module")
@@ -434,17 +435,66 @@ class TestSubprocess:
         assert result.stdout == ""
 
 
+class TestShow:
+    def test_prints_the_state_and_the_live_branch(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        git(repo, "checkout", "-q", "-b", "feature")
+        run_main(gs, repo, "set", "iter=2")
+        capsys.readouterr()
+        assert run_main(gs, repo, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out) == {"iter": 2, "branch": "feature"}
+
+    @pytest.mark.parametrize("name", ["main", "master"])
+    def test_exits_3_on_a_protected_branch_and_still_prints_the_state(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], name: str
+    ) -> None:
+        git(repo, "checkout", "-q", "-b", name)
+        run_main(gs, repo, "set", "iter=2")
+        capsys.readouterr()
+        assert run_main(gs, repo, "show") == EXIT_ON_DEFAULT
+        assert json.loads(capsys.readouterr().out) == {"iter": 2, "branch": name}
+
+    def test_prints_only_the_branch_without_a_state_file(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out) == {"branch": "work"}
+
+    def test_does_not_write_the_branch_into_the_state_file(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "set", "iter=2")
+        run_main(gs, repo, "show")
+        assert state_of(repo) == {"iter": 2}
+
+    def test_branch_is_null_outside_a_git_repo(
+        self, gs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        outside = tmp_path / "plain"
+        outside.mkdir()
+        assert run_main(gs, outside, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out) == {"branch": None}
+
+    def test_a_stored_branch_key_loses_to_the_live_branch(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "set", "branch=stale")
+        capsys.readouterr()
+        assert run_main(gs, repo, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out) == {"branch": "work"}
+
+    def test_exit_codes_by_script_path(self, repo: Path) -> None:
+        assert run_script(repo, "show").returncode == EXIT_OK
+        git(repo, "checkout", "-q", "-b", "main")
+        result = run_script(repo, "show")
+        assert result.returncode == EXIT_ON_DEFAULT
+        assert json.loads(result.stdout)["branch"] == "main"
+
+
 class TestStateCommands:
     def test_path_prints_the_state_file_in_the_git_dir(self, repo: Path) -> None:
         result = run_script(repo, "path")
         assert result.returncode == EXIT_OK
         assert Path(result.stdout.strip()) == (repo / ".git" / "bpe" / "goal-state.json").resolve()
-
-    def test_show_prints_an_empty_object_without_a_state_file(
-        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        assert run_main(gs, repo, "show") == EXIT_OK
-        assert json.loads(capsys.readouterr().out) == {}
 
     def test_set_stores_json_values_when_they_parse_and_strings_otherwise(self, gs: ModuleType, repo: Path) -> None:
         assert run_main(gs, repo, "set", "iter=2", "probes_dir=null", 'class_sites=["a"]', "batch=run-a") == EXIT_OK
@@ -560,6 +610,65 @@ class TestCheckBlock:
         block = write_block(repo.parent, {"verdict": "clean"})
         assert run_main(gs, repo, "check-block", str(block)) == EXIT_ERROR
         assert "no snapshot" in capsys.readouterr().err
+
+    def test_a_fresh_block_records_its_probes_dir(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"tree": recorded_tree(repo), "probes_dir": "/tmp/probes-a"})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
+        out = json.loads(capsys.readouterr().out)
+        assert out["status"] == "fresh"
+        assert out["probes_dir_recorded"] == "/tmp/probes-a"
+        assert state_of(repo)["probes_dir"] == ["/tmp/probes-a"]
+
+    def test_checking_the_same_block_twice_records_the_path_once(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"tree": recorded_tree(repo), "probes_dir": "/tmp/probes-a"})
+        run_main(gs, repo, "check-block", str(block))
+        run_main(gs, repo, "check-block", str(block))
+        assert state_of(repo)["probes_dir"] == ["/tmp/probes-a"]
+
+    def test_stale_and_untied_blocks_record_nothing(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "snapshot")
+        stale = write_block(repo.parent, {"tree": "0" * 40, "probes_dir": "/tmp/p1"}, "stale.json")
+        untied = write_block(repo.parent, {"probes_dir": "/tmp/p2"}, "untied.json")
+        assert run_main(gs, repo, "check-block", str(stale)) == EXIT_MISMATCH
+        assert run_main(gs, repo, "check-block", str(untied)) == EXIT_MISMATCH
+        assert "probes_dir" not in state_of(repo)
+
+    @pytest.mark.parametrize("extra", [{}, {"probes_dir": "relative/dir"}])
+    def test_a_missing_or_relative_probes_dir_records_nothing(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], extra: dict[str, object]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"tree": recorded_tree(repo), **extra})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
+        out = json.loads(capsys.readouterr().out)
+        assert out["status"] == "fresh"
+        assert out["probes_dir_recorded"] is None
+        assert "probes_dir" not in state_of(repo)
+
+    def test_a_sweep_block_is_recorded_under_the_sweep_batch(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "start-batch", "sweep")
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"tree": recorded_tree(repo), "probes_dir": "/tmp/sweep-probes"})
+        run_main(gs, repo, "check-block", str(block))
+        state = state_of(repo)
+        assert state["batch"] == "sweep"
+        assert state["probes_dir"] == ["/tmp/sweep-probes"]
+
+    def test_stale_then_fresh_block_after_a_redispatch_records_only_the_fresh_one(
+        self, gs: ModuleType, repo: Path
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        stale = write_block(repo.parent, {"tree": "0" * 40, "probes_dir": "/tmp/old"}, "stale.json")
+        fresh = write_block(repo.parent, {"tree": recorded_tree(repo), "probes_dir": "/tmp/new"}, "fresh.json")
+        run_main(gs, repo, "check-block", str(stale))
+        run_main(gs, repo, "check-block", str(fresh))
+        assert state_of(repo)["probes_dir"] == ["/tmp/new"]
 
 
 def commit_change(repo: Path, files: dict[str, str]) -> tuple[str, str]:
@@ -705,6 +814,7 @@ class TestStateIntegration:
             "iter": 1,
             "executor_id": "e9",
             "unconfirmed_deltas": ["abc..def"],
+            "branch": "work",
         }
 
     def test_start_batch_drops_the_fix_delta_and_the_report_less_marker(self, repo: Path) -> None:
@@ -722,6 +832,13 @@ class TestStateIntegration:
         result = run_script(repo, "check-block", str(block))
         assert result.returncode == EXIT_MISMATCH
         assert "untied" in result.stdout
+
+    def test_snapshot_check_block_show_lists_the_recorded_probes_dir(self, repo: Path) -> None:
+        run_script(repo, "snapshot")
+        tree = json.loads(run_script(repo, "show").stdout)["tuple"]["tree"]
+        block = write_block(repo.parent, {"tree": tree, "probes_dir": "/tmp/probes-z"})
+        assert run_script(repo, "check-block", str(block)).returncode == EXIT_OK
+        assert json.loads(run_script(repo, "show").stdout)["probes_dir"] == ["/tmp/probes-z"]
 
     def test_delta_with_a_base_that_is_not_a_tree_id_exits_1(self, repo: Path) -> None:
         block = write_block(repo.parent, {"verdict": "warn", "findings": []})

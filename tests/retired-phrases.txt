@@ -41,3 +41,6 @@ bpe.local.md
 BPE_PROFILE
 profile-check
 model-profiles.md
+append validator_ids
+append probes_dir <path>
+rev-parse --abbrev-ref HEAD`; abort if main

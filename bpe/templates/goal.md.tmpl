@@ -1,7 +1,7 @@
 $condition
 
 You're the orchestrator for a validator-aware autonomous BPE run. Loop until the goal condition above is met.
-READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" before your first dispatch, and again whenever its "### Per Turn" steps are no longer in your context (after /clear or a compaction). Follow it exactly on every turn. It holds the per-turn procedure: branch check, interruption check, state machine, validator and fix loop, finalize verification.
+READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" before your first dispatch, and again whenever its "### Per Turn" steps are no longer in your context (after /clear or a compaction). Follow it exactly on every turn. It holds the per-turn procedure: state and branch check, interruption check, state machine, validator and fix loop, finalize verification.
 
 SEQUENTIAL DISPATCHES ONLY. One dispatch at a time (Agent or SendMessage), each sent only after the previous report has returned and its playbook steps have run; never two outstanding. BPE steps share todo.md, git tree, test suite; parallel dispatches corrupt all three. After a dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.
 

@@ -64,10 +64,12 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 
 ### Per Turn
 
-1. `git rev-parse --abbrev-ref HEAD`; abort if main/master: echo the RESUME block and STOP.
-1b. STATE: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show` and treat it as the source of truth for `batch`, `iter`, `executor_id`, `validator_ids`, `probes_dir`, `class_sites`, `fix_delta`, `reportless_validator`, and `unconfirmed_deltas`; a context that lost its memory starts from this output.
+1. STATE AND BRANCH: on this context's first turn, and after /clear or a compaction, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show`; exit 3 means HEAD is on main or master: echo the RESUME block and STOP.
+   Other turns work from the context's own memory of the state; the executor checks the branch itself before any work and aborts on main or master.
+1b. STATE: treat the `show` output as the source of truth for `batch`, `iter`, `executor_id`, `probes_dir`, `class_sites`, `fix_delta`, `reportless_validator`, and `unconfirmed_deltas`; a context that lost its memory starts from this output.
    Start a batch with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py start-batch <name>`, which writes `iter` as 0, then `set iter=1` before the first validator dispatch.
-   Record each agent id and each probes directory as it arrives: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), `append validator_ids <id>`, `append probes_dir <path>` (a list; its last entry is the `Probes dir:` for the next confirm), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
+   Record each agent id and each probes directory as it arrives: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
+   `goal-state.py check-block` records each block's `probes_dir`, so the last entry of `probes_dir` is the `Probes dir:` for the next confirm.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
    Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, when the state's `reportless_validator` is not the current iter, run `goal-state.py set reportless_validator=<iter>` and dispatch the validator again alone, with no reset and the same iter.
    When `reportless_validator` already equals iter, this is the second validator on the pass to end with no report, and it is a Failure: echo that the validator ended with no report twice on one pass, echo RESUME, STOP (no reset, so the marker survives).
@@ -134,13 +136,13 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
    Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
    Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped (a validator's block only; the synthesized `finalize-test-failure` block is saved without this check), and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
-   Record the block's `probes_dir` (`append probes_dir <path>`); later passes read the saved block and the state, not the transcript.
+   `check-block` records the block's `probes_dir`; later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
-   When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied, and record its pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
+   When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied, except after a pass-3 fix, whose pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep"), and record its pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
    A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it follows the normal delta check; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
-   Confined, or a pass-3 warn: the next turn dispatches finalize, and the delta pair goes on `unconfirmed_deltas` (not in step mode).
+   Confined, or a pass-3 warn: the next turn dispatches finalize, and the delta pair goes on `unconfirmed_deltas` (not in step mode, and not in the final sweep, where a pass-3 pair rides in the sweep finalize's `Info findings:` block).
    Otherwise `goal-state.py set iter=<n+1>`, and the next turn dispatches the confirm.
    Every finalize dispatch carries `Last verdict:` per "Last Verdict" in "## Rounds", and finalize is never sent after a block verdict, except that last fix round after a red finalize, which carries `warn`, or `none` in a `Tools: none` batch.
    A `block` at pass 3 => Failure ("## Stops"), echo the unresolved findings with their evidence, echo RESUME, STOP.
@@ -189,7 +191,7 @@ The reading covers the context up to the request that issued the call and exclud
 
 Resume is the existing path: `/clear`, then `/goal @goal.md`, which starts at the first `- [ ]`.
 `/clear` drops this context's memory and the dispatch count, but the state file keeps the batch, `iter`, and the saved blocks.
-The resume reads the state first (Per Turn steps 1b and 2) and continues cold from the recorded `iter` when the tree matches it, else starts the batch over from `mode=implement`.
+The resume reads the state first (Per Turn steps 1, 1b, and 2) and continues cold from the recorded `iter` when the tree matches it, else starts the batch over from `mode=implement`.
 A checkpoint at 95 percent after a non-finalize dispatch leaves a dirty tree.
 The fresh context made no implement dispatch, so the FRESH-CONTEXT RESET in Per Turn step 2 fires on that observable state (no dispatch of its own for the batch, non-empty `git status --short`), and nothing half-applied survives unless the state file vouches for the tree.
 A checkpoint during the final sweep after a sweep fix pass leaves the fixes uncommitted; the sweep case of Per Turn step 2 drops them and the sweep reruns from iteration 1.
@@ -211,6 +213,8 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - The loop's state lives in the state file, `$(git rev-parse --git-dir)/bpe/goal-state.json` (`goal-state.py path` prints it); `/goal @goal.md` resumes from it.
   A clean tree starts the batch over with `start-batch`, and a dirty tree is read against the state before any reset (Per Turn step 2).
 - A stop is ended by the user: `/goal clear`, or an instruction to continue.
+  In a headless run (`claude -p`) nobody ends the stop, and Claude Code ends the turn itself after 9 consecutive stop-hook blocks (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` raises the cap).
+  That cap is what ends a stopped headless run, as the 2026-12-09 loop eval showed.
   If the stop hook re-prompts after a stop, repeat the same block and do nothing else: no dispatch, no state change, no new command.
 
 ### Hard Rules
@@ -335,6 +339,7 @@ Its dispatch carries the same four fields, with the pass 2 block as `Previous fi
 
 - `clean` or only `info`: finalize.
 - `warn`: one fix round.
+  No delta check runs on it.
   Its delta goes on `unconfirmed_deltas` (not in step mode) whether or not it is confined, and the batch finalizes with no pass 4.
 - `block`, whether still open from pass 2 or new on the second delta: stop with a Failure (see "## Stops").
   Nothing retries; the owner reads the finding and its evidence, fixes it or rules on it, and resumes with `/goal @goal.md`.
@@ -474,7 +479,7 @@ Verdict handling:
   A `warn` at pass 3 gets one fix round, then the sweep commit.
 
 The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.
-The orchestrator then removes the sweep's probes directories and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
+The orchestrator then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
 A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
 
 A rerun after either sweep commit landed starts clean and makes no second commit when it finds nothing new; a fix or an info finding not already a bullet still commits, as the verdict handling above says.
