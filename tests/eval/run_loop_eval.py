@@ -147,7 +147,25 @@ PREFIX_WORDS = frozenset(
 PYTHON_PROGRAM = re.compile(r"python[\d.]*")
 # Programs that run another command: the words after them, past their own options, are the command that counts.
 TIMEOUT_VALUE_OPTIONS = frozenset({"-k", "--kill-after", "-s", "--signal"})
-UV_RUN_VALUE_OPTIONS = frozenset({"-p", "--python", "--project", "--directory", "--with", "--env-file"})
+UV_RUN_VALUE_OPTIONS = frozenset(
+    {
+        "-p",
+        "--python",
+        "--project",
+        "--directory",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "--env-file",
+        "--group",
+        "--only-group",
+        "--no-group",
+        "--extra",
+        "--package",
+        "--index",
+        "--default-index",
+    }
+)
 ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.DOTALL)
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 STRAY_FILE = canned_findings.STRAY_FILE
@@ -1129,6 +1147,43 @@ def protect_shell_text(command: str) -> tuple[str, list[str]]:
     return "".join(kept), saved
 
 
+def substitution_close(text: str, start: int) -> int | None:
+    """Find the character that closes a ``$(...)`` or backtick substitution, the way a shell pairs them.
+
+    A parenthesis inside quotes does not count, a backslash escapes the next character, and an escaped backtick
+    does not close a backtick substitution.
+
+    Args:
+        text: The command text.
+        start: The index of the ``$`` or the backtick that opens it.
+
+    Returns:
+        The index of the closing parenthesis or backtick, or None when it never closes.
+    """
+    backtick = text[start] == "`"
+    depth = 0
+    quote = ""
+    position = start + 1
+    while position < len(text):
+        char = text[position]
+        if char == "\\" and quote != "'":
+            position += 2
+            continue
+        if backtick:
+            if char == "`":
+                return position
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        else:
+            depth += {"(": 1, ")": -1}.get(char, 0)
+            if depth == 0:
+                return position
+        position += 1
+    return None
+
+
 def substitution_end(text: str, start: int) -> int:
     """Find where a ``$(...)`` or backtick substitution ends.
 
@@ -1139,22 +1194,16 @@ def substitution_end(text: str, start: int) -> int:
     Returns:
         The index just past the closing parenthesis or backtick, or the end of the text when it never closes.
     """
-    if text[start] == "`":
-        closing = text.find("`", start + 1)
-        return len(text) if closing < 0 else closing + 1
-    depth = 0
-    for position in range(start + 1, len(text)):
-        depth += {"(": 1, ")": -1}.get(text[position], 0)
-        if depth == 0:
-            return position + 1
-    return len(text)
+    closing = substitution_close(text, start)
+    return len(text) if closing is None else closing + 1
 
 
 def substitution_bodies(command: str) -> list[str]:
     """List the text inside each ``$(...)`` and backtick substitution a shell would run, outermost only.
 
     A substitution inside single quotes, a comment, or a heredoc body is text and is left out, and so is one that
-    never closes. A substitution inside double quotes runs, so it is listed.
+    never closes. A substitution inside double quotes runs, so it is listed. In a backtick body an escaped
+    backtick is unescaped, so a nested backtick substitution can be read in turn.
 
     Args:
         command: The Bash command text.
@@ -1175,12 +1224,15 @@ def substitution_bodies(command: str) -> list[str]:
             quote = "" if char == "'" else quote
             position += 1
         elif char == "`" or (char == "$" and following == "("):
-            end = substitution_end(text, position)
-            opening = 1 if char == "`" else 2
-            closed = end - position > opening and text[end - 1] == ("`" if char == "`" else ")")
-            if closed and (char == "`" or balanced(text[position + 1 : end])):
-                bodies.append(text[position + opening : end - 1])
-            position = end
+            closing = substitution_close(text, position)
+            if closing is None:
+                position = len(text)
+            elif char == "`":
+                bodies.append(text[position + 1 : closing].replace("\\`", "`"))
+                position = closing + 1
+            else:
+                bodies.append(text[position + 2 : closing])
+                position = closing + 1
         elif char in "'\"":
             quote = "" if quote == char else (quote or char)
             position += 1
@@ -1190,23 +1242,6 @@ def substitution_bodies(command: str) -> list[str]:
         else:
             position += 1
     return bodies
-
-
-def balanced(text: str) -> bool:
-    """Say whether the parentheses in a text close in order.
-
-    Args:
-        text: The text, from an opening parenthesis to its last character.
-
-    Returns:
-        True when every parenthesis is closed and none closes early.
-    """
-    depth = 0
-    for char in text:
-        depth += {"(": 1, ")": -1}.get(char, 0)
-        if depth < 0:
-            return False
-    return depth == 0
 
 
 def wrapped_command(words: list[str]) -> list[str]:
@@ -1269,7 +1304,7 @@ def shell_commands(command: str) -> list[list[str]]:
     return commands
 
 
-def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
+def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[tuple[str, list[str]]]:
     """Find the ``goal-state.py`` subcommand calls in a Bash command.
 
     A call is a simple command whose program, after its prefix words, is ``goal-state.py`` (a path ending in it, or a
@@ -1277,19 +1312,23 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
     a variable the call did not assign, as in ``python3 $G compare``). The prefix words are ``NAME=value``
     assignments and the words in ``PREFIX_WORDS`` (``export``, ``local``, ``declare``, ``env``, ``time``, ``if`` and
     the like, with their options); ``timeout`` and ``uv run`` are stepped past, with their options, to the command
-    they run. A call inside a ``$(...)`` or backtick substitution counts too, and comes before the calls of the
-    command that holds it. A word that only mentions the script (``echo``, ``grep``, a comment or a string
-    argument) is not a call. A ``NAME=value`` word is an assignment, here and in the later commands of the same call;
-    a variable assigned in an earlier Bash call is unknown, so it is left as written. See ``shell_commands`` for what
-    is not attempted.
+    they run, and prefixes after them are stepped past again. A word that only mentions the script (``echo``,
+    ``grep``, a comment or a string argument) is not a call. A ``NAME=value`` word is an assignment, here and in the
+    later commands of the same call; a variable assigned in an earlier Bash call is unknown, so it is left as
+    written. A call inside a ``$(...)`` or backtick substitution counts too, read with the variables the whole
+    command assigned. See ``shell_commands`` for what is not attempted.
+
+    The result is not in execution order: the calls found inside substitutions come first, then the calls of the
+    commands themselves in order. Every consumer asks whether a call is present, never where it sits.
 
     Args:
         command: The Bash command text; it may join several commands.
+        known: Variables assigned by the command that holds this text, when it is a substitution body.
 
     Returns:
-        The (subcommand, arguments) pair of each call, in order, with the call's own variables expanded.
+        The (subcommand, arguments) pair of each call, with the call's own variables expanded.
     """
-    values: dict[str, str] = {}
+    values: dict[str, str] = dict(known or {})
 
     def expand(word: str) -> str:
         """Replace each variable the call assigned.
@@ -1304,12 +1343,15 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
             word = VARIABLE.sub(lambda match: values.get(match.group(1), match.group(0)), word)
         return word
 
-    commands = shell_commands(command)
-    calls: list[tuple[str, list[str]]] = []
-    if commands:
-        for body in substitution_bodies(command):
-            calls.extend(goal_state_calls(body))
-    for words in commands:
+    def without_prefixes(words: list[str]) -> list[str]:
+        """Step past the assignments and prefix words of a simple command, recording the assignments.
+
+        Args:
+            words: The words of a simple command.
+
+        Returns:
+            The words from the program on.
+        """
         index = 0
         while index < len(words):
             word = words[index]
@@ -1325,16 +1367,32 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
                 index += 1
             else:
                 break
-        rest = [expand(word) for word in words[index:]]
-        if rest and " " in rest[0] and not rest[0].startswith("\x00"):
+        return words[index:]
+
+    commands = shell_commands(command)
+    calls: list[tuple[str, list[str]]] = []
+    for words in commands:
+        rest = without_prefixes(words)
+        for _ in range(4):
+            stepped = without_prefixes(wrapped_command(rest))
+            if stepped == rest:
+                break
+            rest = stepped
+        rest = [expand(word) for word in rest]
+        if rest and " " in rest[0] and not rest[0].startswith(("$(", "`")):
             try:
                 rest = [*shlex.split(rest[0]), *rest[1:]]
             except ValueError:
                 continue
-        call = script_call(wrapped_command(rest))
+        call = script_call(rest)
         if call:
             calls.append(call)
-    return calls
+    if not commands:
+        return []
+    inner: list[tuple[str, list[str]]] = []
+    for body in substitution_bodies(command):
+        inner.extend(goal_state_calls(body, values))
+    return inner + calls
 
 
 def script_call(words: list[str]) -> tuple[str, list[str]] | None:

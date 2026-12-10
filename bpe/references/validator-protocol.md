@@ -81,7 +81,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Second exception: if the report-less dispatch was the mode=fix of step 7b (the saved block is the synthesized `finalize-test-failure` block, and the state's `iter` matches its file name), run `goal-state.py compare`; on `same`, resend the mode=fix from the saved block with no reset and no new snapshot, and a `compare` that is not `same` takes the Recovery below like any other batch dispatch.
    Otherwise (a batch) the tree is untrusted: reset it per the Recovery of "## Interrupted dispatches" (`start-batch <name>`, redo the batch from mode=implement).
    A SendMessage continuation with no report block is not an interruption; it takes the step 4 cold fallback first, with no reset, because the tree carries the work.
-   A notice that an agent is waiting on its own background work, and a repeat of a report already handled, are not interruptions either; see "## Interrupted dispatches" for both.
+   A notice that an agent is waiting on its own background work, a completion notice for a report already read, and an unprompted repeat of a report already handled are not interruptions either; see "## Interrupted dispatches" for all three.
    FRESH-CONTEXT RESET: this context made no implement dispatch for the current batch and no sweep fix dispatch (judge by this context's own memory, whatever `executor_id` the state file holds) and `git status --short` is non-empty at turn start?
    Then the tree belongs to work this context did not run, which is what a CHECKPOINT resume after a non-finalize dispatch leaves.
    The sweep case above applies first; for a batch, read the state first: when its `batch` is the first unchecked batch in HEAD's todo.md (`git show HEAD:todo.md`, because the dirty tree already has the batch checked off) and `goal-state.py compare` reports `same`, the tree is the one a validator reviewed.
@@ -239,11 +239,14 @@ A dirty tree found when HEAD's todo.md has no unchecked item in scope is uncommi
 A `mode=fix` dispatch for a synthesized `finalize-test-failure` block (step 7b) that ended with no report block takes the same path: the saved block is kept, not dropped, and the fix is resent from it when `compare` reports `same` (the second exception in Per Turn step 2's INTERRUPTION CHECK, or its FRESH-CONTEXT RESET in a fresh context); any other `compare` status takes the Recovery below.
 A validator dispatch this context made that ended with no report block, when `goal-state.py compare` reports `same`, is dispatched again alone with the same iter, once per pass; a second one on the same pass is a Failure stop (Per Turn step 2); the batch is not reset, because the validator changes nothing the compare cannot see (Per Turn step 2).
 
-Two notifications are neither a report nor an interruption.
+Three notifications are neither a new report nor an interruption.
 A notice that an agent is waiting on its own background work means the agent is alive and its report is still to come: make no dispatch, change no state, and wait for the report.
-A repeat report is a notification from an agent whose report has already arrived and whose playbook steps have already run, carrying the same report again; a timer or a monitor the agent left behind woke it.
-Stop that agent (`TaskStop` with its agent id, loaded with ToolSearch `select:TaskStop`), act on nothing in the repeat, and send that agent no further mode: when the batch still needs a fix or a finalize, dispatch it cold, as after any failed continuation, because the tree carries the work.
-A validator is always dispatched cold, so one that repeats its block is stopped with nothing else to do.
+A completion notice from the harness for a report the orchestrator has already read (the task ended, and its result points back at that report) is bookkeeping: do nothing, and keep the agent's id for the next continuation.
+A repeat report is the third: the same report text arriving again from an agent while nothing is outstanding to it, that is, after its report was read and its playbook steps ran, and before any new dispatch or SendMessage to that agent.
+A timer or a monitor the agent left behind woke it.
+A reply to something the orchestrator sent is never a repeat, whatever its text: the second report after a Self-check return and the block after a length-cap resend are answers, and Per Turn steps 4 and 5 say what to do with them.
+On a repeat report, stop that agent (`TaskStop` with its agent id, loaded with ToolSearch `select:TaskStop`), act on nothing in the repeat, and send that agent no further mode: when the batch still needs a fix or a finalize, dispatch it cold, as after any failed continuation, because the tree carries the work.
+A stopped validator needs nothing more, since each pass dispatches its validator fresh.
 
 Recovery, run by the orchestrator at the start of the next turn, before anything else:
 
