@@ -124,6 +124,7 @@ A sweep that ends clean with new info findings commits them in one extra commit,
 
 Shipped frontmatter uses family aliases only (`opus`, `sonnet`, `haiku`).
 Five skills (apply-review, brainstorm, plan, retrofit, review) ship no `model:` line and run on the session's model.
+`final-validator` ships no `model:` line either, so the final sweep runs on the model of the session that runs the goal loop.
 A model comes only from a skill's or agent's frontmatter or from the session; nothing in the plugin reads a per-user model setting.
 `references/model-tiers.md` holds the shipped tiers and the dated advice on which model to choose.
 

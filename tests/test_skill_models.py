@@ -61,12 +61,19 @@ def test_the_two_lists_cover_every_skill_directory() -> None:
     assert not set(SESSION_MODEL_SKILLS) & set(SONNET_SKILLS)
 
 
-@pytest.mark.parametrize("agent_file", sorted(AGENTS_DIR.glob("*.md")), ids=lambda agent_path: agent_path.name)
-def test_agent_model_is_a_family_alias(agent_file: Path) -> None:
-    lines = model_lines(agent_file)
+def test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias() -> None:
+    models = {
+        agent_file.stem: [line.removeprefix("model:").strip() for line in model_lines(agent_file)]
+        for agent_file in AGENTS_DIR.glob("*.md")
+    }
 
-    assert len(lines) == 1
-    assert lines[0].removeprefix("model:").strip() in {"opus", "sonnet", "haiku"}
+    # final-validator carries no model: line, so it runs on the model of the session that dispatches it.
+    assert models == {
+        "final-validator": [],
+        "validator": ["opus"],
+        "step-executor": ["sonnet"],
+        "cheap-research": ["sonnet"],
+    }
 
 
 @pytest.mark.parametrize("name", SESSION_MODEL_SKILLS)

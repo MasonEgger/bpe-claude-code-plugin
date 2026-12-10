@@ -44,7 +44,7 @@ The parent session orchestrates and dispatches one subagent per batch (a batch o
 |---|---|---|
 | `bpe:step-executor` | sonnet | Executes one batch of plan steps per dispatch (a batch of one is a step) in `implement`, `fix`, or `finalize` mode |
 | `bpe:validator` | opus | QA gate between implement and finalize; checks the uncommitted diff against declared tools and the spec's fences, may run the code in a scratch copy, returns structured findings. Never edits the repo |
-| `bpe:final-validator` | opus | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass |
+| `bpe:final-validator` | the goal session's model | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass |
 | `bpe:cheap-research` | sonnet | External lookups for `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` |
 
 The validator is dispatched by the orchestrator, not invoked directly.

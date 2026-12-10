@@ -1,7 +1,7 @@
 ---
 name: init
 description: Fixes what /bpe:goal pre-flight refuses on, each write behind a confirmation.
-allowed-tools: AskUserQuestion, Read, Write, Edit, Bash(git:*), Bash(test:*), Bash(grep:*), Bash(ls:*), Bash(mkdir:*)
+allowed-tools: AskUserQuestion, Read, Write, Edit, Bash(git:*), Bash(test:*), Bash(grep:*), Bash(ls:*), Bash(mkdir:*), Bash(mktemp:*), Bash(cp:*), Bash(python3:*), Bash(diff:*), Bash(mv:*)
 model: sonnet
 disable-model-invocation: true
 ---
@@ -41,7 +41,9 @@ These are the pieces the `/bpe:goal` pre-flight refuses on (items 1, 2, and 4), 
    With no manifest match and no `**Verification command:**` already in spec.md, ask the user for the exact command.
    Report what resolved.
    When spec.md exists and its `## Available tooling` section has no `**Verification command:**` line, offer to record the resolved command there, in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines.
-   Write it only on a yes, and leave an existing line alone.
+   Leave an existing line alone.
+   Never edit spec.md in place: copy it to `<scratch-dir>/spec.md` (a `mktemp -d` directory outside the repo), add the line there, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms.
+   On a no, leave spec.md as it is and say the command was not recorded.
    With no spec.md, report the resolved command and write nothing.
 
 Append to `.gitignore` with Edit, preserving existing lines, and create the file only on a yes.
@@ -53,5 +55,6 @@ Report each change made and each one declined.
 - Never switch the session model and never edit `settings.json` or `settings.local.json`.
 - Never commit, stage, or push anything.
 - Every write (`.gitignore`, `.ai-sessions/`, spec.md) waits for the user's yes.
+- A change to spec.md goes through a scratch copy, `check-artifacts.py`, and a shown diff; write scratch files only under a `mktemp` path outside the repo.
 
 For which model to pick, see `${CLAUDE_PLUGIN_ROOT}/references/model-tiers.md`.

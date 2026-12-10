@@ -135,6 +135,8 @@ PREFIX_WORDS = frozenset(
         "time",
         "if",
         "then",
+        "else",
+        "elif",
         "do",
         "while",
         "until",
@@ -143,6 +145,9 @@ PREFIX_WORDS = frozenset(
     }
 )
 PYTHON_PROGRAM = re.compile(r"python[\d.]*")
+# Programs that run another command: the words after them, past their own options, are the command that counts.
+TIMEOUT_VALUE_OPTIONS = frozenset({"-k", "--kill-after", "-s", "--signal"})
+UV_RUN_VALUE_OPTIONS = frozenset({"-p", "--python", "--project", "--directory", "--with", "--env-file"})
 ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.DOTALL)
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 STRAY_FILE = canned_findings.STRAY_FILE
@@ -298,7 +303,7 @@ def build_plugin_copy(scenario: str, scratch: Path) -> Path:
     (scratch / FLAGS_NAME).mkdir(exist_ok=True)
     validator = copy / "agents" / "validator.md"
 
-    # Keep the shipped frontmatter as it is, the model line included; only the body changes.
+    # Keep the shipped frontmatter as it is; only the body changes.
     shipped = validator.read_text(encoding="utf-8")
     frontmatter = FRONTMATTER.match(shipped)
     if frontmatter is None:
@@ -1145,12 +1150,94 @@ def substitution_end(text: str, start: int) -> int:
     return len(text)
 
 
+def substitution_bodies(command: str) -> list[str]:
+    """List the text inside each ``$(...)`` and backtick substitution a shell would run, outermost only.
+
+    A substitution inside single quotes, a comment, or a heredoc body is text and is left out, and so is one that
+    never closes. A substitution inside double quotes runs, so it is listed.
+
+    Args:
+        command: The Bash command text.
+
+    Returns:
+        The inner command text of each substitution, in order.
+    """
+    text = HEREDOC.sub(r"\1", command)
+    bodies: list[str] = []
+    quote = ""
+    position = 0
+    while position < len(text):
+        char = text[position]
+        following = text[position + 1 : position + 2]
+        if char == "\\" and quote != "'":
+            position += 2
+        elif quote == "'":
+            quote = "" if char == "'" else quote
+            position += 1
+        elif char == "`" or (char == "$" and following == "("):
+            end = substitution_end(text, position)
+            opening = 1 if char == "`" else 2
+            closed = end - position > opening and text[end - 1] == ("`" if char == "`" else ")")
+            if closed and (char == "`" or balanced(text[position + 1 : end])):
+                bodies.append(text[position + opening : end - 1])
+            position = end
+        elif char in "'\"":
+            quote = "" if quote == char else (quote or char)
+            position += 1
+        elif char == "#" and not quote and (position == 0 or text[position - 1] in " \t\n;&|("):
+            newline = text.find("\n", position)
+            position = len(text) if newline < 0 else newline
+        else:
+            position += 1
+    return bodies
+
+
+def balanced(text: str) -> bool:
+    """Say whether the parentheses in a text close in order.
+
+    Args:
+        text: The text, from an opening parenthesis to its last character.
+
+    Returns:
+        True when every parenthesis is closed and none closes early.
+    """
+    depth = 0
+    for char in text:
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def wrapped_command(words: list[str]) -> list[str]:
+    """Step past a program that only runs another command: ``timeout`` and ``uv run``.
+
+    Args:
+        words: The words of a simple command, prefixes removed.
+
+    Returns:
+        The words of the command it runs, or the words unchanged when it is neither.
+    """
+    if words[:1] == ["timeout"]:
+        index, value_options = 1, TIMEOUT_VALUE_OPTIONS
+    elif words[:2] == ["uv", "run"]:
+        index, value_options = 2, UV_RUN_VALUE_OPTIONS
+    else:
+        return words
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in value_options else 1
+    if words[0] == "timeout":
+        index += 1
+    return wrapped_command(words[index:])
+
+
 def shell_commands(command: str) -> list[list[str]]:
     """Split a Bash command into simple commands and words the way a shell would, without running it.
 
     It handles ``;``, ``&&``, ``||``, ``|``, ``&``, newlines, ``( )`` groups, both quote styles, backslash
     escapes and line continuations, ``#`` comments, and heredoc bodies. A ``$(...)`` or backtick substitution stays
-    whole in its word, unevaluated. It does not attempt aliases, functions, ``eval``, ``source``, brace or glob
+    whole in its word, unevaluated (``goal_state_calls`` reads the commands inside it).
+    It does not attempt aliases, functions, ``eval``, ``source``, brace or glob
     expansion, ``${VAR:-default}`` forms, or a variable assigned in an earlier Bash call. A command it cannot read
     (an unclosed quote, for one) gives no commands at all, so it yields no call and never a wrong one.
 
@@ -1189,7 +1276,9 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
     variable the call assigned to one), or is a python interpreter whose first non-option word is such a script (or
     a variable the call did not assign, as in ``python3 $G compare``). The prefix words are ``NAME=value``
     assignments and the words in ``PREFIX_WORDS`` (``export``, ``local``, ``declare``, ``env``, ``time``, ``if`` and
-    the like, with their options). A word that only mentions the script (``echo``, ``grep``, a comment or a string
+    the like, with their options); ``timeout`` and ``uv run`` are stepped past, with their options, to the command
+    they run. A call inside a ``$(...)`` or backtick substitution counts too, and comes before the calls of the
+    command that holds it. A word that only mentions the script (``echo``, ``grep``, a comment or a string
     argument) is not a call. A ``NAME=value`` word is an assignment, here and in the later commands of the same call;
     a variable assigned in an earlier Bash call is unknown, so it is left as written. See ``shell_commands`` for what
     is not attempted.
@@ -1215,8 +1304,12 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
             word = VARIABLE.sub(lambda match: values.get(match.group(1), match.group(0)), word)
         return word
 
+    commands = shell_commands(command)
     calls: list[tuple[str, list[str]]] = []
-    for words in shell_commands(command):
+    if commands:
+        for body in substitution_bodies(command):
+            calls.extend(goal_state_calls(body))
+    for words in commands:
         index = 0
         while index < len(words):
             word = words[index]
@@ -1238,7 +1331,7 @@ def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
                 rest = [*shlex.split(rest[0]), *rest[1:]]
             except ValueError:
                 continue
-        call = script_call(rest)
+        call = script_call(wrapped_command(rest))
         if call:
             calls.append(call)
     return calls

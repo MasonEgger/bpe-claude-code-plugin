@@ -1,6 +1,6 @@
 # ABOUTME: Tests that every skill write to spec.md goes through scratch, check, diff, and confirm.
 # ABOUTME: Reads the skill and reference Markdown, as tests/test_issue_format.py reads the issue template.
-"""Pin the scratch, check, diff, and confirm path for spec.md writes in retrofit and plan."""
+"""Pin the scratch, check, diff, and confirm path for spec.md writes in retrofit, plan, and init."""
 
 import re
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETROFIT = REPO_ROOT / "bpe" / "skills" / "retrofit" / "SKILL.md"
 PLAN = REPO_ROOT / "bpe" / "skills" / "plan" / "SKILL.md"
+INIT = REPO_ROOT / "bpe" / "skills" / "init" / "SKILL.md"
 SESSION_MANAGEMENT = REPO_ROOT / "bpe" / "references" / "session-management.md"
 
 MARKERS = (
@@ -80,3 +81,18 @@ def test_the_section_order_names_external_tool_candidates() -> None:
 
 def test_retrofit_step_1_no_longer_says_step_5_overwrites_the_file() -> None:
     assert "step 5 overwrites the file" not in RETROFIT.read_text(encoding="utf-8")
+
+
+def test_init_records_the_verification_command_through_a_scratch_spec() -> None:
+    step = slice_from(INIT, "4. Verification command.", re.compile(r"\n\n"))
+
+    for marker in MARKERS:
+        assert marker in step, marker
+    assert "On a no, leave spec.md as it is" in step
+
+
+def test_init_may_run_the_tools_its_spec_write_needs() -> None:
+    allowed = next(line for line in INIT.read_text(encoding="utf-8").splitlines() if line.startswith("allowed-tools:"))
+
+    for tool in ("Bash(mktemp:*)", "Bash(diff:*)", "Bash(python3:*)", "Bash(mv:*)", "Bash(cp:*)"):
+        assert tool in allowed, tool

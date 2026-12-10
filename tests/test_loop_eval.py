@@ -485,6 +485,15 @@ class TestPluginCopy:
         differing = [name for name in original if original[name] != built[name]]
         assert differing == ["agents/validator.md"]
 
+    def test_no_agent_in_the_copy_names_fable(self, harness: ModuleType, tmp_path: Path) -> None:
+        # An eval never spends Fable: the orchestrator's model is refused by refuse_fable, a seat with no model:
+        # line inherits the orchestrator's, and no shipped seat may pin Fable.
+        copy = harness.build_plugin_copy("sweep-fix", tmp_path)
+        for agent in sorted((copy / "agents").glob("*.md")):
+            front, _ = split_frontmatter(agent.read_text(encoding="utf-8"))
+            models = [line for line in front.splitlines() if line.startswith("model:")]
+            assert not any("fable" in line.lower() for line in models), agent.name
+
     def test_the_validator_keeps_its_frontmatter_and_names_the_paths(self, harness: ModuleType, tmp_path: Path) -> None:
         copy = harness.build_plugin_copy("pass3-block", tmp_path)
         original_front, _ = split_frontmatter((PLUGIN_DIR / "agents" / "validator.md").read_text(encoding="utf-8"))
@@ -1994,9 +2003,28 @@ class TestSummaryFields:
             ("git status --short && ls", []),
             ("python3 -c 'print(1)'", []),
             ("python3 -m pytest compare", []),
-            ("uv run python /x/goal-state.py compare", []),
+            ("uv run python /x/goal-state.py compare", ["compare"]),
+            ("uv run --quiet python /x/goal-state.py compare", ["compare"]),
+            ("uv run pytest -q compare", []),
+            ("timeout 30 python3 $G compare", ["compare"]),
+            ("timeout -k 5 30s python3 $G compare", ["compare"]),
+            ("timeout 30 echo goal-state.py compare", []),
+            ("if a; then b; else python3 $G compare; fi", ["compare"]),
+            ("if a; then b; elif python3 $G compare; then c; fi", ["compare"]),
+            (
+                "if python3 $G compare; then python3 $G show; else python3 $G compare; fi",
+                ["compare", "show", "compare"],
+            ),
             ("$G compare", []),
-            ("x=$(python3 $G compare)", []),
+            ("x=$(python3 $G compare)", ["compare"]),
+            ('S=$(python3 $G compare); echo "$S"', ["compare"]),
+            ("x=`python3 $G compare`", ["compare"]),
+            ('echo "base=$(python3 $P/goal-state.py base)"', ["base"]),
+            ('echo "$(python3 $G compare)" && python3 $G show', ["compare", "show"]),
+            ('B="$(git rev-parse --git-dir)/f.json"; python3 $G check-block "$B"', ["check-block"]),
+            ('echo "$(echo goal-state.py compare)"', []),
+            ("S=$(grep compare $G)", []),
+            ("x=$(python3 $G compare", []),
             ('echo "unterminated', []),
             ("", []),
         ],

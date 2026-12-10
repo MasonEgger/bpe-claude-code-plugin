@@ -26,7 +26,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - A fixed-shape artifact (todo.md, goal.md, accomplishment.md, an issue body) is rendered by `render-artifact.py` and checked by `check-artifacts.py`, never written freehand.
 - A rule that more than one skill or agent depends on lives in exactly one reference file under `bpe/references/`, and skills and agents point at it instead of restating it.
 - An agent file holds the role, the hard invariants, which mode does what, and the report formats it emits; procedure lives in its protocol reference. Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 bytes so growth is noticed, and wording is never shortened to fit it.
-- Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`), and nothing in the plugin pins a model ID or reads a per-user model setting; a skill with no `model:` line runs on the session's model.
+- Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`), and nothing in the plugin pins a model ID or reads a per-user model setting; a skill or agent with no `model:` line runs on the model of the session that invokes or dispatches it.
 - The goal loop never edits `spec.md`: the executor and the validators are fenced out of it, and a spec change goes through a skill that shows a diff first, or is made by the owner.
 - No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`. A docs-only change does not bump the version.
 - `just check` is the gate (ruff check, ruff format --check, mypy --strict, pytest on Python 3.11 to 3.14), and a change to Python behavior is written test-first.
@@ -743,6 +743,10 @@ The decisions behind each release, and the full text of the work package that dr
   Today nothing applies a profile: the hook prints a note after the model is already chosen, and no dispatch passes a profile's model (the 2026-12-09 loop eval ran `final-validator` on Opus under a profile that named Fable for it).
 - Planned (0.7.7 cleanup): `bpe/references/model-tiers.md` replaces `model-profiles.md` and holds only the dated Recommended Tier Map as a table, as advice for choosing a session model with `/model`.
   Today the map also carries a YAML block that only `/bpe:init`'s profile half reads.
+- Planned (0.7.7 cleanup): `final-validator` carries no `model:` line, so the final sweep runs on the model of the session that runs the goal loop (the owner runs it on Fable), and a loop eval's sweep runs on the eval's `--model`, never on Fable.
+  Today it pins `opus`, and with profiles removed nothing can move it.
+- Planned (0.7.7 cleanup): `/bpe:init` records the Verification command in an existing spec.md through the scratch, check, diff, and confirm path.
+  Today it writes that line into spec.md directly on a yes.
 - The ten skills pinned to `sonnet` keep their pin, so a mechanical turn does not run on the session's stronger model.
 
 ### Validator Eval
