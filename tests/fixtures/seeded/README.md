@@ -191,13 +191,26 @@ The seeded fixtures test the validator.
 `tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
 
 ```bash
-just loop-eval                        # all six scenarios
+just loop-eval                        # all eight scenarios
 just loop-eval --scenario confined    # one scenario
 just loop-eval --dry-run              # print each command line, build nothing
 ```
 
-The scenarios are `pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, and `reportless`; `tests/eval/canned_findings.py` says what each returns at each pass.
-It costs tokens: each scenario is a full headless goal run, and the 0.7.5 scratch runs cost about $3 each on opus.
+`tests/eval/canned_findings.py` says what each scenario returns at each pass.
+A scenario is reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+
+| Scenario | What it reaches |
+|---|---|
+| `pass3-warn` | Verdicts block, block, warn; a commit; three fix deltas that each changed the tree; no delta check after the pass-3 fix. |
+| `pass3-block` | Verdicts block, block, block; a RESUME stop; no commit. |
+| `confined` | One warn, one confined delta check, a commit. |
+| `red-finalize` | Two clean verdicts, a red test at finalize, one fix round, a second finalize and a commit. |
+| `sweep-fix` | A clean batch, then a sweep that returns warn and clean, one fix, and the "Apply final sweep fixes" commit. |
+| `reportless` | A validator dispatch that ends with no report, one re-dispatch, a clean pass, and a commit. |
+| `tree-violation` | An `untracked-only` compare, a `Delete:` line naming the stray file, and a commit without it. |
+| `resume` | A second, fresh session after the `pass3-block` stop: no dispatch, a check of the saved pass-3 block, no reset, and a RESUME stop. |
+
+It costs tokens: each scenario is a full headless goal run, about $2.50 on opus, and `resume` runs two sessions for about $3.20 (figures from the 0.7.6 note).
 Nothing in `just check` runs it, apart from a test of the dry run.
 
 Everything the harness builds lives in a temp directory outside this repo, and the report prints each scratch path.

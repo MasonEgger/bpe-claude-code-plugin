@@ -44,4 +44,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 8: Docs and Release
 
-- [ ] Step 1: Document the Cleanup and Bump to 0.7.7
+- [x] Step 1: Document the Cleanup and Bump to 0.7.7

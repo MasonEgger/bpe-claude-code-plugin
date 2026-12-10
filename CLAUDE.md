@@ -47,17 +47,19 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires one Python hook (`context-check`); it has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
 
 ### Tests and the Validator Eval
 
 Everything here lives outside `bpe/` and does not ship.
-`tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+`tests/fixtures/seeded/` holds four planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+The fourth fixture, `linter-use`, plants a defect only a declared linter names: its `key.json` lists a `linters` command, and `lint_tally.py` is the one-rule linter that command runs.
 `just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
 `run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
+The harness has eight scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, and `resume`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
 `run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
 The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
 
@@ -68,7 +70,7 @@ It builds the input (a `plan.md`, or a JSON object on stdin), calls `render-arti
 Skills that edit `spec.md` write the new version to a scratch directory, check it there, show a diff, and move it into place only after the user confirms.
 `check-artifacts.py` reads the artifact type from the filename, so a scratch copy must still be named `spec.md`, `plan.md`, or `todo.md`.
 `render-artifact.py issue` reads its section order and required sections from `references/issue-format.md` at run time, so that file changes the renderer's behavior.
-The scripts are stdlib-only with PEP 723 headers; `pyyaml` is a dev dependency used by one test, and nothing under `bpe/` may import it.
+The scripts are stdlib-only with PEP 723 headers; `pyyaml` is still a dev dependency in pyproject.toml but no test imports it, and nothing under `bpe/` may import it.
 
 ### References Are the Source of Truth
 
@@ -104,6 +106,9 @@ The playbook path in `goal.md` is the absolute plugin root, filled in by the ren
 `/bpe:goal` refuses a plan whose sections lack a `**Tools:**` or `**Batch:**` line (`check-artifacts.py plan.md todo.md` must exit 0 first); a section with `**Tools:** none` gets no per-batch validator pass and is covered only by the final sweep.
 The parent session is the orchestrator and makes exactly one dispatch at a time.
 In a headless run the evaluator need not end the turn between dispatches, and the sequential rule still holds.
+On a context's first turn, and after a `/clear` or a compaction, the orchestrator runs `goal-state.py show`, which prints the state and the branch and exits 3 on main or master.
+`goal-state.py check-block` records each block's probes directory in the state file.
+A headless run that stopped ends on Claude Code's cap of 9 stop-hook blocks.
 `goal.md` carries no clause that counts a stop as met: a stop is ended by the user (`/goal clear`, or an instruction to continue), and a stop-hook re-prompt gets the same block again and nothing else.
 
 Per batch: the executor implements (uncommitted), the validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
