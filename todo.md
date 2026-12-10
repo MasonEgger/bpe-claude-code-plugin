@@ -4,9 +4,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Skill Models and the End of Profiles
 
-- [ ] Step 1: Drop the Opus Pin From the Five Spec-Shaping and Review Skills
-- [ ] Step 2: Remove the profile-check Hook
-- [ ] Step 3: Reduce /bpe:init to the Repo Half and Keep the Tier Map as Advice
+- [x] Step 1: Drop the Opus Pin From the Five Spec-Shaping and Review Skills
+- [x] Step 2: Remove the profile-check Hook
+- [x] Step 3: Reduce /bpe:init to the Repo Half and Keep the Tier Map as Advice
 
 ## Section 2: Run Report Reads Headless Transcripts
 

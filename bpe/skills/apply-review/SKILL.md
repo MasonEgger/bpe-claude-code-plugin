@@ -2,7 +2,6 @@
 name: apply-review
 description: Load saved review feedback from /bpe:review and apply changes to the reviewed artifact
 argument-hint: "[feedback-json-path] (optional; defaults to the most recent ${TMPDIR:-/tmp}/bpe-review-*-feedback.json)"
-model: opus
 disable-model-invocation: true
 ---
 

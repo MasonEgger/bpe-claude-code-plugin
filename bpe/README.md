@@ -16,7 +16,7 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format (imperative title, What Is Wanted, What We Already Know, Acceptance Criteria required) and post it only after confirmation |
-| `/bpe:init` | Interview for a model profile (`bpe.local.md`, from the newest tier map in `references/model-profiles.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
+| `/bpe:init` | Fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:session-summary` | Generate session recap and capture lessons learned |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
@@ -195,45 +195,12 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
 - `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
 
-## Per-user model profiles
+## Model Tiers
 
-Skills and agents ship with fixed `model:` tiers in their frontmatter.
-A `.claude/bpe.local.md` settings file overrides those defaults per skill and per agent, grouped into named profiles you switch per machine, per project, or per shell.
-The canonical schema and lookup precedence live in [references/model-profiles.md](references/model-profiles.md).
-
-Quick start: run `/bpe:init`.
-It interviews you one role group at a time, offers the newest Recommended Tier Map as the default answers (with the frontmatter defaults and an alias-only setup as alternatives), asks whether the file is user-global (`~/.claude/bpe.local.md`) or per-project (`.claude/bpe.local.md`, which shadows the user-global file key by key), and shows a diff before it replaces an existing file.
-Re-run it after a model generation ships to see where your profile differs from the map.
-
-The file is plain frontmatter, so you can also write or edit it by hand:
-
-```markdown
----
-active_profile: personal
-profiles:
-  personal:
-    skills:
-      brainstorm: claude-fable-5-2
-    agents:
-      final-validator: claude-fable-5-2
-  work:
-    skills:
-      brainstorm: opus
----
-```
-
-Values are family aliases (`opus`, `sonnet`, `haiku`) or a pinned model ID.
-Anything you leave out falls back to the frontmatter default, so list only what differs.
-
-The dated, maintained recommendation for which model belongs in which role lives in [references/model-profiles.md](references/model-profiles.md) under "Recommended Tier Map"; its YAML block is what `/bpe:init` reads.
-
-The `BPE_PROFILE` environment variable switches profiles per shell: `BPE_PROFILE=work claude` selects the `work` profile for that session regardless of what the files say.
-
-When you invoke a `/bpe:` skill, the `profile-check` hook ([hooks/profile-check.md](hooks/profile-check.md)) compares the profile-resolved model against the current session model and warns on mismatch, suggesting `/model <X>` before proceeding.
-It never blocks; the skill runs either way.
-
-The real settings file is user-local state and must not be committed.
-Keep `.claude/*.local.md` in your `.gitignore` (this repo's covers it).
+A model comes from a skill's or agent's frontmatter, or from the session for the five skills with no `model:` line (apply-review, brainstorm, plan, retrofit, review).
+The other ten skills pin `sonnet`, and the four agents pin `opus` or `sonnet`.
+Choose the session model with `/model` before invoking one of the five.
+The dated advice on which model to pick lives in [references/model-tiers.md](references/model-tiers.md).
 
 ## Installation
 

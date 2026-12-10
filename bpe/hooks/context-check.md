@@ -2,7 +2,7 @@
 
 A `PostToolUse` command hook, matcher `Agent|SendMessage`, that tells the `/bpe:goal` orchestrator how full its own context window is.
 The hook body is `hooks/context-check.py`; this file documents its behavior.
-The registered configuration lives in `hooks/hooks.json`, next to the profile-check registration.
+The registered configuration lives in `hooks/hooks.json`.
 Claude Code auto-discovers that path, so `.claude-plugin/plugin.json` has no `hooks` field; naming the file there would register it twice.
 The command runs the script via `${CLAUDE_PLUGIN_ROOT}`.
 The orchestrator playbook (`references/validator-protocol.md`, `### Checkpoint`) acts on the reading.

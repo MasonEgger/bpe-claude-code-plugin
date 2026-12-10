@@ -18,7 +18,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format and post it only after confirmation |
-| `/bpe:init` | Interview for a model profile (`bpe.local.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent |
+| `/bpe:init` | Fix what `/bpe:goal` pre-flight refuses on, each write behind consent |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
