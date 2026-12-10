@@ -10,8 +10,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Run Report Reads Headless Transcripts
 
-- [ ] Step 1: Read Hand-Back Reports From Agent Tool Results
-- [ ] Step 2: Read Continuation Reports From Task Notifications
+- [x] Step 1: Read Hand-Back Reports From Agent Tool Results
+- [x] Step 2: Read Continuation Reports From Task Notifications
 
 ## Section 3: Playbook Bookkeeping and the Headless Stop
 
