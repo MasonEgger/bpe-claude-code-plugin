@@ -21,9 +21,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: Loop Harness Checks the Path It Claims
 
-- [ ] Step 1: Ask the Canned Findings for Work the Plan Step Leaves Undone
-- [ ] Step 2: Read Verdicts, Delta Checks, Fix Deltas, and Red Tests From the Transcript
-- [ ] Step 3: Count a Scenario as Reached Only on Its Path
+- [x] Step 1: Ask the Canned Findings for Work the Plan Step Leaves Undone
+- [x] Step 2: Read Verdicts, Delta Checks, Fix Deltas, and Red Tests From the Transcript
+- [x] Step 3: Count a Scenario as Reached Only on Its Path
 
 ## Section 5: Four More Loop Paths
 

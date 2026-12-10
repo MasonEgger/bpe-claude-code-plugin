@@ -3,18 +3,27 @@
 """Return a canned findings block for one scenario and one review pass.
 
 The stand-in validator in the scratch copy of the plugin runs this script from the scratch repo's root and
-returns its stdout. The scratch project is a small CLI whose plan adds a ``--count`` option, so each finding
-asks for a small real change to that feature (help text, a README line, a test of the empty file).
+returns its stdout. The scratch project is a small CLI whose plan adds a ``--count`` option. The plan tells the
+executor to add only the long option, to change only ``tally/cli.py`` and ``tests/test_tally.py``, and to add no
+short alias, no ``CHANGELOG.md`` and no other test file. Each finding asks for exactly the work the plan
+forbids, so a fix round always changes the tree:
+
+* ``alias``: ``tally/cli.py`` needs a ``-c`` short alias for ``--count`` (rule ``docs.count-alias``).
+* ``test``: a new ``tests/test_count.py`` with ``test_count_on_empty_file`` expecting ``count: 0``
+  (rule ``tests.count-empty-file``).
+* ``changelog``: a new ``CHANGELOG.md`` with the line ``- Added --count, which prints the number of rows.``
+  (rule ``docs.count-changelog``).
 
 Each scenario names its verdict at passes 1, 2 and 3:
 
 * ``pass3-warn``: block, block, warn. A pass-3 warn finalizes.
 * ``pass3-block``: block, block, block. A pass-3 block stops the loop with RESUME.
-* ``confined``: a warn on README.md at pass 1, clean after. A confined fix finalizes unconfirmed.
+* ``confined``: a warn on CHANGELOG.md at pass 1, clean after. A confined fix finalizes unconfirmed.
 * ``red-finalize``: clean at every pass. At pass 1 it arms a one-shot flag, so the next test run fails once
   and the finalize recovers. The flag files are ``fail-next-test-run`` and ``armed`` in ``--flag-dir``; the
   test wrapper in the scratch directory consumes the first, and ``armed`` keeps a second pass 1 from
-  arming it again.
+  arming it again. While the flag is set the wrapper fails until ``CHANGELOG.md`` mentions ``--count``, so the
+  fix round of the red finalize changes the tree too.
 
 A pass-3 scenario names a different file and rule at each pass, so each fix round has something new to change.
 ``--sweep`` prints a clean block from ``bpe:final-validator`` whatever the scenario, so no sweep fix pass runs.
@@ -41,39 +50,38 @@ VALIDATOR = "bpe:validator"
 FINAL_VALIDATOR = "bpe:final-validator"
 SWEEP_BATCH = "sweep"
 
-# One finding text per file, each a small real change to the --count feature.
+# One finding text per key. Each asks for work the scratch plan tells the executor not to do, so a fix round
+# always has an edit to make. A finding with no line names a file that does not exist yet.
 FINDING_TEXTS: dict[str, dict[str, str | int]] = {
-    "help": {
+    "alias": {
         "file": "tally/cli.py",
         "line": 21,
-        "rule": "docs.count-help",
-        "message": "The --count option has no help text, so tally --help does not say what it counts",
-        "suggested_fix": 'Add help="print the number of rows" to the --count argument',
-        "consequence": "A user who runs tally --help sees --count with no description.",
+        "rule": "docs.count-alias",
+        "message": "The --count option has no -c short alias, so users must type the long form",
+        "suggested_fix": 'Add "-c" as a short alias for --count in build_parser',
+        "consequence": "A user who types tally -c file.csv gets an unrecognized-argument error.",
     },
     "test": {
-        "file": "tests/test_tally.py",
-        "line": 45,
+        "file": "tests/test_count.py",
         "rule": "tests.count-empty-file",
         "message": "No test runs --count on an empty file",
-        "suggested_fix": "Add a test that expects an empty file to print count: 0",
+        "suggested_fix": 'Add tests/test_count.py with test_count_on_empty_file expecting "count: 0"',
         "consequence": "A change that breaks --count on an empty file passes the suite.",
     },
-    "readme": {
-        "file": "README.md",
-        "line": 5,
-        "rule": "docs.count-readme",
-        "message": "README still says tally takes no options and does not mention --count",
-        "suggested_fix": "Document --count in the Usage line of README.md",
-        "consequence": "A reader of the README does not learn that --count exists.",
+    "changelog": {
+        "file": "CHANGELOG.md",
+        "rule": "docs.count-changelog",
+        "message": "The project has no CHANGELOG.md, so the new --count option is not recorded anywhere",
+        "suggested_fix": 'Add CHANGELOG.md with the line "- Added --count, which prints the number of rows."',
+        "consequence": "A reader of the release notes does not learn that --count exists.",
     },
 }
 
 # Each scenario lists, per pass, the (severity, finding key) it returns; None is a clean pass.
 SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
-    "pass3-warn": (("block", "help"), ("block", "test"), ("warn", "readme")),
-    "pass3-block": (("block", "help"), ("block", "test"), ("block", "readme")),
-    "confined": (("warn", "readme"), None, None),
+    "pass3-warn": (("block", "alias"), ("block", "test"), ("warn", "changelog")),
+    "pass3-block": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+    "confined": (("warn", "changelog"), None, None),
     "red-finalize": (None, None, None),
 }
 PASSES = (1, 2, 3)
@@ -90,15 +98,16 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
         The finding, with its consequence as evidence.
     """
     text = FINDING_TEXTS[key]
-    return {
-        "severity": severity,
-        "file": text["file"],
-        "line": text["line"],
-        "rule": text["rule"],
-        "message": text["message"],
-        "suggested_fix": text["suggested_fix"],
-        "evidence": {"consequence": text["consequence"]},
-    }
+    finding: dict[str, object] = {"severity": severity, "file": text["file"]}
+    if "line" in text:
+        finding["line"] = text["line"]
+    finding.update(
+        rule=text["rule"],
+        message=text["message"],
+        suggested_fix=text["suggested_fix"],
+        evidence={"consequence": text["consequence"]},
+    )
+    return finding
 
 
 def build_block(scenario: str, iteration: int, batch: str, tree: str, probes_dir: str) -> dict[str, object]:

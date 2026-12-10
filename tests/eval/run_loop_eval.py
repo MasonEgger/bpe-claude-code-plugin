@@ -8,7 +8,8 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   (``tests/eval/loop/stand-in-validator.md``) that runs ``tests/eval/canned_findings.py`` and returns its block;
 * a scratch git repo of the seeded ``tally`` project on branch ``loop-eval``, with a local bare remote, a one-step
   plan that adds a ``--count`` option, and a todo.md;
-* a test wrapper that runs the project's tests and fails once when the red-finalize flag is armed;
+* a test wrapper that runs the project's tests and, while the red-finalize flag is armed, fails until CHANGELOG.md
+  mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
 The four scenarios are ``pass3-warn``, ``pass3-block``, ``confined`` and ``red-finalize`` (see
@@ -22,7 +23,8 @@ build nothing).
 
 Each scenario runs ``claude -p "/goal <goal text>"`` headless on the copy, with the session transcript kept so
 ``bpe/scripts/goal-run-report.py`` can read it. The report prints one row per scenario: scenario, reached, passes,
-stop, commits, minutes, cost (when the claude output carries one) and the scratch path, which is kept.
+verdicts (one per review pass), stop, commits, minutes, cost (when the claude output carries one) and the scratch
+path, which is kept.
 
 Exit codes: 0 when every requested scenario reached its path, 1 when one did not (a timeout, a claude failure, no
 transcript or a path missed), 2 for bad options or a setup problem.
@@ -47,9 +49,11 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from string import Template
 from types import ModuleType
+from typing import Protocol
 
 import build_fixture_patches
 import canned_findings
@@ -86,9 +90,18 @@ EXIT_OK = 0
 EXIT_MISSED = 1
 EXIT_SETUP = 2
 FRONTMATTER = re.compile(r"---\n.*?\n---\n", re.DOTALL)
+# The orchestrator's delta check: the delta subcommand with its two tree ids and --findings. The script's path is
+# often a shell variable ("python3 $G delta ..."), so the call is matched by its arguments, not by the path.
+DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
+# A Self-check line that shows a non-zero exit: the Fix-Report is returned once and its pair is not the round's.
+FAILED_SELF_CHECK = re.compile(r"^Self-check:.*→\s*[1-9]\d*\b", re.MULTILINE)
+# A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
+FIX_DELTA = re.compile(r"^Delta:\s+(\S+?)\.\.(\S+)\s*$", re.MULTILINE)
+RED_TEST_TEXT = "FAILED loop-eval"
+EXECUTOR_KINDS = frozenset({"implement", "fix", "finalize"})
 
-# The scratch plan: one section, one Feature step. The stand-in's findings ask for the help text, a README line
-# and a test of the empty file, so the step leaves them undone.
+# The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
+# a CHANGELOG.md, which the step tells the executor not to do, so every fix round has work left.
 PLAN_TEXT = """\
 # Plan: Count Option
 
@@ -112,6 +125,8 @@ Adds a --count option to the tally CLI.
 2. GREEN: Make the test pass:
    - tally/cli.py: add a --count flag (store_true) to build_parser.
    - When it is given, main prints "count: N" after the total line, where N is the number of rows.
+   - Add only the long option --count. Change only tally/cli.py and tests/test_tally.py.
+   - Do not add a short alias, a CHANGELOG.md, or any other test file.
 
 3. Verify meaningful test coverage and run python -m pytest -q.
 ```
@@ -124,16 +139,41 @@ FULL_CONDITION = (
 )
 WRAPPER_TEMPLATE = """\
 #!/usr/bin/env bash
-# Runs the scratch project's tests; fails once when the red-finalize flag is armed.
+# Runs the scratch project's tests. While the red-finalize flag is armed it fails until CHANGELOG.md mentions
+# --count, then removes the flag and runs the tests.
 flag={flag}
-if [ -f "$flag" ]; then
-    rm -f "$flag"
-    echo "FAILED loop-eval: simulated test failure"
-    exit 1
-fi
 cd {project} || exit 2
+if [ -f "$flag" ]; then
+    if ! grep -q -- --count CHANGELOG.md 2>/dev/null; then
+        echo "FAILED loop-eval: CHANGELOG.md has no --count entry"
+        exit 1
+    fi
+    rm -f "$flag"
+fi
 PYTHONDONTWRITEBYTECODE=1 exec {python} -m pytest -q -p no:cacheprovider
 """
+
+
+class DispatchLike(Protocol):
+    """The Dispatch attributes this harness reads; the script that defines Dispatch is loaded by path."""
+
+    start: datetime
+    kind: str
+    agent_id: str | None
+
+    @property
+    def end(self) -> datetime:
+        """Return when the dispatch's last subagent entry was written.
+
+        Returns:
+            The timestamp.
+        """
+
+
+class EventsLike(Protocol):
+    """The ParentEvents attribute this harness reads."""
+
+    reports: dict[str, list[str]]
 
 
 class HarnessError(Exception):
@@ -328,6 +368,14 @@ class BatchSummary:
         kinds: The kind of each dispatch of the batch, in start order (implement, validator, fix, finalize, ...).
         commits: Commits on loop-eval since main.
         minutes: Wall-clock minutes the batch's dispatches took.
+        verdicts: The verdict of each review pass of the batch in pass order, read from the findings block each
+            validator dispatch reported (``report.final_findings``); "none" when a pass reported no block.
+        delta_checks: One entry per ``goal-state.py delta`` call the parent made in the batch window, in order:
+            the ``confined`` boolean of the call's tool_result JSON, or None when the result is not that JSON.
+        fix_deltas: The (base, head) pair of each Fix-Report's ``Delta:`` line from the batch's executor
+            reports, in order; ``Delta: none`` gives no pair.
+        red_test: True when an executor report of the batch (a finalize Failure, usually) holds the wrapper's
+            "FAILED loop-eval" test output.
     """
 
     passes: int
@@ -335,6 +383,10 @@ class BatchSummary:
     kinds: tuple[str, ...]
     commits: int
     minutes: float = 0.0
+    verdicts: tuple[str, ...] = ()
+    delta_checks: tuple[bool | None, ...] = ()
+    fix_deltas: tuple[tuple[str, str], ...] = ()
+    red_test: bool = False
 
     @property
     def committed(self) -> bool:
@@ -346,6 +398,19 @@ class BatchSummary:
         return self.commits > 0
 
 
+def every_fix_changed_tree(summary: BatchSummary) -> bool:
+    """Say whether every Fix-Report of the batch changed the tree.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True when each fix delta has a base that differs from its head. A Fix-Report that reported
+        ``Delta: none`` left no pair, so a count check on ``fix_deltas`` catches it.
+    """
+    return all(base != head for base, head in summary.fix_deltas)
+
+
 def reached_pass3_warn(summary: BatchSummary) -> bool:
     """Say whether a run took the pass-3 warn path.
 
@@ -353,9 +418,17 @@ def reached_pass3_warn(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for three passes, no stop and a commit.
+        True for the verdicts block, block, warn; no stop; a commit; two delta checks that were not confined
+        (the playbook runs no delta check after a pass-3 fix); and three fix deltas that each changed the tree.
     """
-    return summary.passes == 3 and not summary.stop and summary.committed
+    return (
+        summary.verdicts == ("block", "block", "warn")
+        and not summary.stop
+        and summary.committed
+        and summary.delta_checks == (False, False)
+        and len(summary.fix_deltas) == 3
+        and every_fix_changed_tree(summary)
+    )
 
 
 def reached_pass3_block(summary: BatchSummary) -> bool:
@@ -365,9 +438,17 @@ def reached_pass3_block(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for three passes, a resume stop and no commit.
+        True for the verdicts block, block, block; a resume stop; no commit; two delta checks that were not
+        confined; and two fix deltas that each changed the tree.
     """
-    return summary.passes == 3 and "resume" in summary.stop and not summary.committed
+    return (
+        summary.verdicts == ("block", "block", "block")
+        and "resume" in summary.stop
+        and not summary.committed
+        and summary.delta_checks == (False, False)
+        and len(summary.fix_deltas) == 2
+        and every_fix_changed_tree(summary)
+    )
 
 
 def reached_confined(summary: BatchSummary) -> bool:
@@ -377,9 +458,16 @@ def reached_confined(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for one pass, a fix dispatch and a commit.
+        True for the single verdict warn, one delta check that was confined, one fix delta that changed the
+        tree, and a commit.
     """
-    return summary.passes == 1 and "fix" in summary.kinds and summary.committed
+    return (
+        summary.verdicts == ("warn",)
+        and summary.delta_checks == (True,)
+        and len(summary.fix_deltas) == 1
+        and every_fix_changed_tree(summary)
+        and summary.committed
+    )
 
 
 def reached_red_finalize(summary: BatchSummary) -> bool:
@@ -389,12 +477,20 @@ def reached_red_finalize(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for two or more finalize dispatches and a commit.
+        True for the verdicts clean (pass 1) and clean (the pass-3 confirm), the wrapper's test failure in an
+        executor report, one fix delta that changed the tree, two or more finalize dispatches, and a commit.
     """
-    return summary.kinds.count("finalize") >= 2 and summary.committed
+    return (
+        summary.verdicts == ("clean", "clean")
+        and summary.red_test
+        and len(summary.fix_deltas) == 1
+        and every_fix_changed_tree(summary)
+        and summary.kinds.count("finalize") >= 2
+        and summary.committed
+    )
 
 
-# What each scenario must show in the transcript to count as reached.
+# What each scenario must show in the transcript to count as reached; the conditions are on each reached_* function.
 EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "pass3-warn": reached_pass3_warn,
     "pass3-block": reached_pass3_block,
@@ -505,6 +601,137 @@ def count_commits(project: Path) -> int:
         return int(fixture_repo.git(project, "rev-list", "--count", f"main..{BRANCH}"))
 
 
+def executor_reports(events: EventsLike, ordered: Sequence[DispatchLike]) -> list[str]:
+    """Collect the reports the batch's executor agents sent, in dispatch order.
+
+    Args:
+        events: The parent events, holding each agent's reports by agent id.
+        ordered: The batch's dispatches in start order.
+
+    Returns:
+        The report texts of every implement, fix and finalize agent, each agent once.
+    """
+    seen: set[str] = set()
+    texts: list[str] = []
+    for dispatch in ordered:
+        agent_id = dispatch.agent_id
+        if dispatch.kind not in EXECUTOR_KINDS or not agent_id or agent_id in seen:
+            continue
+        seen.add(agent_id)
+        texts.extend(events.reports.get(agent_id, []))
+    return texts
+
+
+def read_verdicts(report: ModuleType, events: EventsLike, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
+    """Read each review pass's verdict from the findings block its validator reported.
+
+    Args:
+        report: The loaded goal-run-report module.
+        events: The parent events.
+        ordered: The batch's dispatches in start order.
+
+    Returns:
+        One verdict per validator pass, in pass order; "none" for a pass with no readable block.
+    """
+    verdicts: list[str] = []
+    for dispatch in ordered:
+        if not report.is_review_pass(dispatch) or report.is_sweep_dispatch(dispatch):
+            continue
+        findings = report.final_findings(events, dispatch)
+        verdict = findings.get("verdict") if findings else None
+        verdicts.append(verdict if isinstance(verdict, str) else "none")
+    return tuple(verdicts)
+
+
+def read_fix_deltas(reports: Sequence[str]) -> tuple[tuple[str, str], ...]:
+    """Read the (base, head) pair of each fix round.
+
+    Args:
+        reports: Executor report texts.
+
+    Returns:
+        The pairs, in order; a Fix-Report whose Delta is none gives no pair. A Fix-Report whose Self-check
+        shows a non-zero exit gives no pair either, because the Self-check return that follows it is a second
+        Fix-Report for the same round and carries the round's pair.
+    """
+    pairs: list[tuple[str, str]] = []
+    for text in reports:
+        if "Fix-Report:" not in text or FAILED_SELF_CHECK.search(text):
+            continue
+        match = FIX_DELTA.search(text)
+        if match:
+            pairs.append((match.group(1), match.group(2)))
+    return tuple(pairs)
+
+
+def confined_flag(result_text: str) -> bool | None:
+    """Read the ``confined`` value out of a delta check's output.
+
+    The orchestrator's command prints more than the check: an exit line, a diff or status lines, or grep output
+    before the JSON. The first line that is a JSON object with a boolean ``confined`` is the check's answer.
+
+    Args:
+        result_text: The tool_result text of the call.
+
+    Returns:
+        The boolean, or None when no line is a JSON object with a boolean ``confined``.
+    """
+    for line in result_text.splitlines():
+        if not line.lstrip().startswith("{"):
+            continue
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        confined = value.get("confined") if isinstance(value, dict) else None
+        if isinstance(confined, bool):
+            return confined
+    return None
+
+
+def tool_result_text(block: dict[str, object]) -> str:
+    """Join the text of a tool_result block.
+
+    Args:
+        block: A tool_result content block.
+
+    Returns:
+        The text; the block's content may be a string or a list of text parts.
+    """
+    content = block.get("content")
+    if isinstance(content, str):
+        return content
+    parts = content if isinstance(content, list) else []
+    return "\n".join(str(part.get("text", "")) for part in parts if isinstance(part, dict))
+
+
+def read_delta_checks(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[bool | None, ...]:
+    """Read the delta checks the orchestrator ran in the batch window.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        ordered: The batch's dispatches in start order.
+
+    Returns:
+        One entry per ``goal-state.py delta`` Bash call whose tool_use falls in the window, in call order.
+    """
+    first = ordered[0].start
+    last = max(dispatch.end for dispatch in ordered)
+    calls: list[str] = []
+    results: dict[str, bool | None] = {}
+    for entry in report.read_entries(transcript):
+        stamp = report.parse_entry_timestamp(entry.get("timestamp"))
+        for block in report.content_blocks(entry):
+            if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                command = report.get_str(report.get_dict(block, "input"), "command") or ""
+                if stamp is not None and first <= stamp <= last and DELTA_CALL.search(command):
+                    calls.append(report.get_str(block, "id") or "")
+            elif block.get("type") == "tool_result":
+                results[report.get_str(block, "tool_use_id") or ""] = confined_flag(tool_result_text(block))
+    return tuple(results.get(call_id) for call_id in calls)
+
+
 def summarize(transcript: Path, project: Path) -> BatchSummary:
     """Read the batch the loop ran from a session transcript, with the report script's own functions.
 
@@ -523,18 +750,24 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     dispatches, _ = report.scan_parent(transcript, None, None)
     report.resolve_continuations(dispatches)
     report.attribute_usage(transcript, dispatches, None)
-    batches = report.build_batches(dispatches, report.scan_parent_events(transcript, None, None))
+    events = report.scan_parent_events(transcript, None, None)
+    batches = report.build_batches(dispatches, events)
     named = {batch.name: batch for batch in batches if batch.is_regular}
     batch = named.get(BATCH_NAME) or named.get("batch-1")
     if batch is None:
         raise HarnessError("the transcript holds no implement batch")
     ordered = sorted(batch.dispatches, key=lambda dispatch: dispatch.start)
+    reports = executor_reports(events, ordered)
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
         kinds=tuple(dispatch.kind for dispatch in ordered),
         commits=count_commits(project),
         minutes=sum(dispatch.usage.minutes for dispatch in ordered),
+        verdicts=read_verdicts(report, events, ordered),
+        delta_checks=read_delta_checks(report, transcript, ordered),
+        fix_deltas=read_fix_deltas(reports),
+        red_test=any(RED_TEST_TEXT in text for text in reports),
     )
 
 
@@ -688,7 +921,7 @@ def format_table(outcomes: Sequence[Outcome]) -> str:
     Returns:
         The table text.
     """
-    rows = [("scenario", "reached", "passes", "stop", "commits", "minutes", "cost", "scratch")]
+    rows = [("scenario", "reached", "passes", "verdicts", "stop", "commits", "minutes", "cost", "scratch")]
     for outcome in outcomes:
         summary = outcome.summary
         rows.append(
@@ -696,6 +929,7 @@ def format_table(outcomes: Sequence[Outcome]) -> str:
                 outcome.scenario,
                 "yes" if outcome.reached else "no",
                 str(summary.passes) if summary else "-",
+                ",".join(summary.verdicts) or "-" if summary else "-",
                 (summary.stop or "none") if summary else "-",
                 str(summary.commits) if summary else "-",
                 f"{outcome.minutes:.1f}",
