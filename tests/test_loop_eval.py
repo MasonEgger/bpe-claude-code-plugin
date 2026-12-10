@@ -2121,6 +2121,26 @@ class TestSummaryFields:
                 "F=a/f-2.json R=$(python3 $G check-block $F)",
                 [("check-block", ["a/f-2.json"])],
             ),
+            (
+                "B=a; B=$B/bpe; python3 $G check-block $B/findings-b-3.json",
+                [("check-block", ["a/bpe/findings-b-3.json"])],
+            ),
+            (
+                "F=$(git rev-parse --git-dir)/bpe/findings-b; F=$F-3.json; python3 $G check-block $F",
+                [("check-block", ["$(git rev-parse --git-dir)/bpe/findings-b-3.json"])],
+            ),
+            (
+                'S=python3; S="$S ../plugin/scripts/goal-state.py"; $S compare',
+                [("compare", [])],
+            ),
+            (
+                "F=a/findings-b-3.json; F=$F; python3 $G check-block $F",
+                [("check-block", ["a/findings-b-3.json"])],
+            ),
+            (
+                'B=$(git rev-parse --git-dir); B="$B/bpe"; python3 $G check-block "$B/findings-b-3.json"',
+                [("check-block", ["$(git rev-parse --git-dir)/bpe/findings-b-3.json"])],
+            ),
         ],
     )
     def test_goal_state_calls_keep_each_calls_arguments(

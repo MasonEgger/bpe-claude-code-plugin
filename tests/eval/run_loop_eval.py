@@ -1332,7 +1332,8 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
     later commands of the same call; a variable assigned in an earlier Bash call is unknown, so it is left as
     written. A call inside a ``$(...)`` or backtick substitution counts too: it is read when its word is reached,
     with the variables assigned up to that word, and the variables it assigns stay inside it. See ``shell_words``
-    for what is not attempted.
+    for what is not attempted. Also not read: an interpreter option that takes a value (``python3 -X utf8 script``)
+    and ``env -u NAME``, where the value would be taken for the program.
 
     The calls are in the order a shell would run them: a word's substitutions before the command that holds the
     word, and commands left to right. Every consumer asks only whether a call is present.
@@ -1359,11 +1360,12 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
             word = VARIABLE.sub(lambda match: values.get(match.group(1), match.group(0)), word)
         return word
 
-    def without_prefixes(words: list[str]) -> list[str]:
+    def without_prefixes(words: list[str], record: bool = True) -> list[str]:
         """Step past the assignments and prefix words of a simple command, recording the assignments.
 
         Args:
             words: The words of a simple command.
+            record: Whether to record the assignments; False when they were recorded already.
 
         Returns:
             The words from the program on.
@@ -1379,7 +1381,8 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
             ):
                 index += 1
             elif assignment:
-                values[assignment.group(1)] = expand(assignment.group(2))
+                if record:
+                    values[assignment.group(1)] = expand(assignment.group(2))
                 index += 1
             else:
                 break
@@ -1401,7 +1404,7 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
             elif not (text.startswith("-") and (previous in PREFIX_WORDS or previous.startswith("-"))):
                 leading = False
         words = [text for text, _ in command_words]
-        rest = without_prefixes(words)
+        rest = without_prefixes(words, record=False)
         for _ in range(4):
             stepped = without_prefixes(wrapped_command(rest))
             if stepped == rest:
