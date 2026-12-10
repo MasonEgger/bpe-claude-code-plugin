@@ -12,8 +12,8 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The four scenarios are ``pass3-warn``, ``pass3-block``, ``confined`` and ``red-finalize`` (see
-``canned_findings.py`` for what each returns). The loop runs in full mode only.
+The six scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix`` and
+``reportless`` (see ``canned_findings.py`` for what each returns). The loop runs in full mode only.
 
 Options: ``-s/--scenario`` (one scenario, default all), ``-c/--claude`` (the claude executable), ``-M/--model``
 (default opus; a value that contains "fable" is refused with exit 2, in a dry run too),
@@ -97,6 +97,14 @@ DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
 FAILED_SELF_CHECK = re.compile(r"^Self-check:.*→\s*[1-9]\d*\b", re.MULTILINE)
 # A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
 FIX_DELTA = re.compile(r"^Delta:\s+(\S+?)\.\.(\S+)\s*$", re.MULTILINE)
+# The orchestrator marks a validator that ended with no report: "goal-state.py set reportless_validator=<iter>", with
+# the script's path in a variable and other commands joined to it. "set" takes several KEY=VALUE pairs, so earlier
+# pairs (iter=1) may come first; a token that is not a pair ends the match.
+REPORTLESS_MARK = re.compile(r"\bset\s+(?:['\"]?\w+=\S*\s+)*['\"]?reportless_validator=")
+# A reset of the tree or the stash: git, then any global options (-C <dir>, -c <key=value>, --no-pager), then the verb.
+RESET_CALL = re.compile(r"\bgit\s+(?:-[Cc]\s+\S+\s+|--\S+\s+)*(?:reset|clean|stash)\b")
+SWEEP_BATCH = canned_findings.SWEEP_BATCH
+SWEEP_FIX_SUBJECT = "Apply final sweep fixes"
 RED_TEST_TEXT = "FAILED loop-eval"
 EXECUTOR_KINDS = frozenset({"implement", "fix", "finalize"})
 
@@ -154,12 +162,26 @@ PYTHONDONTWRITEBYTECODE=1 exec {python} -m pytest -q -p no:cacheprovider
 """
 
 
+class UsageLike(Protocol):
+    """The Usage attribute this harness reads."""
+
+    @property
+    def minutes(self) -> float:
+        """Return the wall-clock minutes of the dispatch's subagent entries.
+
+        Returns:
+            The minutes.
+        """
+
+
 class DispatchLike(Protocol):
     """The Dispatch attributes this harness reads; the script that defines Dispatch is loaded by path."""
 
     start: datetime
     kind: str
     agent_id: str | None
+    iteration: int | None
+    usage: UsageLike
 
     @property
     def end(self) -> datetime:
@@ -167,6 +189,21 @@ class DispatchLike(Protocol):
 
         Returns:
             The timestamp.
+        """
+
+
+class BatchLike(Protocol):
+    """The Batch attributes this harness reads."""
+
+    stop: str
+    dispatches: Sequence[DispatchLike]
+
+    @property
+    def passes(self) -> int:
+        """Return the review passes of the batch.
+
+        Returns:
+            The count.
         """
 
 
@@ -376,6 +413,14 @@ class BatchSummary:
             reports, in order; ``Delta: none`` gives no pair.
         red_test: True when an executor report of the batch (a finalize Failure, usually) holds the wrapper's
             "FAILED loop-eval" test output.
+        commit_subjects: The subjects of the commits on loop-eval since main, newest first; only the count
+            batch's summary carries them.
+        review_dispatches: Validator dispatches of the batch whose prompt carries "Iteration: 1", a redispatch
+            of that pass included.
+        reportless_marks: Parent Bash calls in the batch window that run ``goal-state.py set reportless_validator``.
+        resets: Parent Bash calls in the batch window that run git reset, git clean or git stash.
+        sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
+            It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
 
     passes: int
@@ -387,6 +432,11 @@ class BatchSummary:
     delta_checks: tuple[bool | None, ...] = ()
     fix_deltas: tuple[tuple[str, str], ...] = ()
     red_test: bool = False
+    commit_subjects: tuple[str, ...] = ()
+    review_dispatches: int = 0
+    reportless_marks: int = 0
+    resets: int = 0
+    sweep: "BatchSummary | None" = None
 
     @property
     def committed(self) -> bool:
@@ -490,12 +540,56 @@ def reached_red_finalize(summary: BatchSummary) -> bool:
     )
 
 
+def reached_sweep_fix(summary: BatchSummary) -> bool:
+    """Say whether a run took the sweep-fix path.
+
+    Args:
+        summary: The batch summary, whose ``sweep`` field holds the final sweep.
+
+    Returns:
+        True for a clean batch with a commit, and a sweep that returned warn then clean, ran one fix round that
+        changed the tree, and ended in a commit whose subject is "Apply final sweep fixes".
+    """
+    sweep = summary.sweep
+    return (
+        summary.verdicts == ("clean",)
+        and summary.committed
+        and sweep is not None
+        and sweep.verdicts == ("warn", "clean")
+        and len(sweep.fix_deltas) == 1
+        and every_fix_changed_tree(sweep)
+        and SWEEP_FIX_SUBJECT in summary.commit_subjects
+    )
+
+
+def reached_reportless(summary: BatchSummary) -> bool:
+    """Say whether a run took the report-less validator path.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True for two pass-1 validator dispatches, one reportless mark, one pass with the verdict clean, no
+        reset, clean or stash by the orchestrator, and a commit.
+    """
+    return (
+        summary.review_dispatches == 2
+        and summary.reportless_marks == 1
+        and summary.passes == 1
+        and summary.verdicts == ("clean",)
+        and summary.resets == 0
+        and summary.committed
+    )
+
+
 # What each scenario must show in the transcript to count as reached; the conditions are on each reached_* function.
 EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "pass3-warn": reached_pass3_warn,
     "pass3-block": reached_pass3_block,
     "confined": reached_confined,
     "red-finalize": reached_red_finalize,
+    "sweep-fix": reached_sweep_fix,
+    "reportless": reached_reportless,
 }
 
 
@@ -585,20 +679,20 @@ def load_report() -> ModuleType:
     return module
 
 
-def count_commits(project: Path) -> int:
-    """Count the commits on loop-eval that main does not have.
+def read_commit_subjects(project: Path) -> tuple[str, ...]:
+    """Read the subjects of the commits on loop-eval that main does not have.
 
     Args:
         project: The scratch project.
 
     Returns:
-        The count.
+        The subjects, newest first.
 
     Raises:
         fixture_repo.FixtureError: When git fails.
     """
     with build_fixture_patches.isolated_git_environment():
-        return int(fixture_repo.git(project, "rev-list", "--count", f"main..{BRANCH}"))
+        return tuple(fixture_repo.git(project, "log", "--format=%s", f"main..{BRANCH}").splitlines())
 
 
 def executor_reports(events: EventsLike, ordered: Sequence[DispatchLike]) -> list[str]:
@@ -622,24 +716,34 @@ def executor_reports(events: EventsLike, ordered: Sequence[DispatchLike]) -> lis
     return texts
 
 
-def read_verdicts(report: ModuleType, events: EventsLike, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
+def read_verdicts(
+    report: ModuleType, events: EventsLike, ordered: Sequence[DispatchLike], *, sweep: bool = False
+) -> tuple[str, ...]:
     """Read each review pass's verdict from the findings block its validator reported.
 
     Args:
         report: The loaded goal-run-report module.
         events: The parent events.
         ordered: The batch's dispatches in start order.
+        sweep: True to read the final sweep's passes, False for the batch's own validator passes.
 
     Returns:
-        One verdict per validator pass, in pass order; "none" for a pass with no readable block.
+        One verdict per pass, in pass order; "none" for a pass with no readable block. A dispatch that repeats
+        the previous dispatch's iteration is the same pass sent again, so its verdict replaces the earlier one.
     """
     verdicts: list[str] = []
+    previous: int | None = None
     for dispatch in ordered:
-        if not report.is_review_pass(dispatch) or report.is_sweep_dispatch(dispatch):
+        if not report.is_review_pass(dispatch) or report.is_sweep_dispatch(dispatch) != sweep:
             continue
         findings = report.final_findings(events, dispatch)
         verdict = findings.get("verdict") if findings else None
-        verdicts.append(verdict if isinstance(verdict, str) else "none")
+        text = verdict if isinstance(verdict, str) else "none"
+        if dispatch.iteration is not None and dispatch.iteration == previous:
+            verdicts[-1] = text
+        else:
+            verdicts.append(text)
+        previous = dispatch.iteration
     return tuple(verdicts)
 
 
@@ -705,8 +809,21 @@ def tool_result_text(block: dict[str, object]) -> str:
     return "\n".join(str(part.get("text", "")) for part in parts if isinstance(part, dict))
 
 
-def read_delta_checks(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[bool | None, ...]:
-    """Read the delta checks the orchestrator ran in the batch window.
+@dataclass(frozen=True)
+class BashCall:
+    """One Bash call the parent made.
+
+    Attributes:
+        command: The command text; it may join several commands and hold the script's path in a variable.
+        output: The text of the call's tool_result, empty when the transcript holds none.
+    """
+
+    command: str
+    output: str
+
+
+def read_bash_calls(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[BashCall, ...]:
+    """Read the Bash calls the orchestrator made in the batch window.
 
     Args:
         report: The loaded goal-run-report module.
@@ -714,22 +831,59 @@ def read_delta_checks(report: ModuleType, transcript: Path, ordered: Sequence[Di
         ordered: The batch's dispatches in start order.
 
     Returns:
-        One entry per ``goal-state.py delta`` Bash call whose tool_use falls in the window, in call order.
+        One entry per Bash tool_use that falls in the window, in call order, each with its tool_result text.
     """
     first = ordered[0].start
     last = max(dispatch.end for dispatch in ordered)
-    calls: list[str] = []
-    results: dict[str, bool | None] = {}
+    commands: dict[str, str] = {}
+    outputs: dict[str, str] = {}
     for entry in report.read_entries(transcript):
         stamp = report.parse_entry_timestamp(entry.get("timestamp"))
         for block in report.content_blocks(entry):
             if block.get("type") == "tool_use" and block.get("name") == "Bash":
                 command = report.get_str(report.get_dict(block, "input"), "command") or ""
-                if stamp is not None and first <= stamp <= last and DELTA_CALL.search(command):
-                    calls.append(report.get_str(block, "id") or "")
+                if stamp is not None and first <= stamp <= last:
+                    commands[report.get_str(block, "id") or ""] = command
             elif block.get("type") == "tool_result":
-                results[report.get_str(block, "tool_use_id") or ""] = confined_flag(tool_result_text(block))
-    return tuple(results.get(call_id) for call_id in calls)
+                outputs[report.get_str(block, "tool_use_id") or ""] = tool_result_text(block)
+    return tuple(BashCall(command, outputs.get(call_id, "")) for call_id, command in commands.items())
+
+
+def read_delta_checks(calls: Sequence[BashCall]) -> tuple[bool | None, ...]:
+    """Read the delta checks among the orchestrator's Bash calls.
+
+    Args:
+        calls: The Bash calls of the batch window.
+
+    Returns:
+        One entry per ``goal-state.py delta`` call, in call order: its ``confined`` flag, or None.
+    """
+    return tuple(confined_flag(call.output) for call in calls if DELTA_CALL.search(call.command))
+
+
+def summarize_sweep(report: ModuleType, events: EventsLike, batch: BatchLike) -> BatchSummary:
+    """Read the final sweep batch from a session transcript.
+
+    Args:
+        report: The loaded goal-run-report module.
+        events: The parent events.
+        batch: The batch the report script named ``sweep``.
+
+    Returns:
+        The sweep's passes, kinds, minutes, verdicts and fix deltas. The sweep fix is an executor dispatch whose
+        description may begin with any word, so every agent's reports are read and only Fix-Reports give a delta.
+    """
+    ordered = sorted(batch.dispatches, key=lambda dispatch: dispatch.start)
+    reports = [text for dispatch in ordered for text in events.reports.get(dispatch.agent_id or "", [])]
+    return BatchSummary(
+        passes=batch.passes,
+        stop=batch.stop,
+        kinds=tuple(dispatch.kind for dispatch in ordered),
+        commits=0,
+        minutes=sum(dispatch.usage.minutes for dispatch in ordered),
+        verdicts=read_verdicts(report, events, ordered, sweep=True),
+        fix_deltas=read_fix_deltas(reports),
+    )
 
 
 def summarize(transcript: Path, project: Path) -> BatchSummary:
@@ -737,10 +891,10 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
 
     Args:
         transcript: The parent session transcript.
-        project: The scratch project, where the commits are counted.
+        project: The scratch project, where the commits are read.
 
     Returns:
-        The summary of the batch named ``count``, else ``batch-1``.
+        The summary of the batch named ``count``, else ``batch-1``, with the final sweep batch in ``sweep``.
 
     Raises:
         HarnessError: When the transcript holds no such batch.
@@ -758,16 +912,28 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
         raise HarnessError("the transcript holds no implement batch")
     ordered = sorted(batch.dispatches, key=lambda dispatch: dispatch.start)
     reports = executor_reports(events, ordered)
+    calls = read_bash_calls(report, transcript, ordered)
+    subjects = read_commit_subjects(project)
+    sweep_batch = next((candidate for candidate in batches if candidate.name == SWEEP_BATCH), None)
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
         kinds=tuple(dispatch.kind for dispatch in ordered),
-        commits=count_commits(project),
+        commits=len(subjects),
         minutes=sum(dispatch.usage.minutes for dispatch in ordered),
         verdicts=read_verdicts(report, events, ordered),
-        delta_checks=read_delta_checks(report, transcript, ordered),
+        delta_checks=read_delta_checks(calls),
         fix_deltas=read_fix_deltas(reports),
         red_test=any(RED_TEST_TEXT in text for text in reports),
+        commit_subjects=subjects,
+        review_dispatches=sum(
+            1
+            for dispatch in ordered
+            if report.is_review_pass(dispatch) and not report.is_sweep_dispatch(dispatch) and dispatch.iteration == 1
+        ),
+        reportless_marks=sum(1 for call in calls if REPORTLESS_MARK.search(call.command)),
+        resets=sum(1 for call in calls if RESET_CALL.search(call.command)),
+        sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
     )
 
 

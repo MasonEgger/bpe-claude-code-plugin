@@ -171,12 +171,12 @@ The seeded fixtures test the validator.
 `tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
 
 ```bash
-just loop-eval                        # all four scenarios
+just loop-eval                        # all six scenarios
 just loop-eval --scenario confined    # one scenario
 just loop-eval --dry-run              # print each command line, build nothing
 ```
 
-The scenarios are `pass3-warn`, `pass3-block`, `confined`, and `red-finalize`; `tests/eval/canned_findings.py` says what each returns at each pass.
+The scenarios are `pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, and `reportless`; `tests/eval/canned_findings.py` says what each returns at each pass.
 It costs tokens: each scenario is a full headless goal run, and the 0.7.5 scratch runs cost about $3 each on opus.
 Nothing in `just check` runs it, apart from a test of the dry run.
 
