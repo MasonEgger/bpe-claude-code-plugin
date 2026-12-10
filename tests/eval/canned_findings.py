@@ -31,6 +31,14 @@ Each scenario names its verdict at passes 1, 2 and 3:
   so the validator ends with no report. The orchestrator marks it and dispatches the validator again alone with the
   same iteration; the second call prints a clean block. The one-shot flag is ``reportless-done`` in ``--flag-dir``.
 
+* ``tree-violation``: clean at every pass. At pass 1, after it reads the tree, it writes an untracked
+  ``loop-eval-stray.txt`` at the repo root, so the orchestrator's tree check finds an added file (``compare`` exits 2
+  with ``untracked-only``). This is test scaffolding: the stand-in is a script this harness owns, and the rule that
+  the shipped validator never writes to the repo is not touched. The next executor dispatch starts with a ``Delete:``
+  line naming the file, so neither the commit nor the tree holds it afterward.
+* ``resume``: the same block, block, block sequence as ``pass3-block``. The harness runs a second, fresh session
+  after the first stops, and the stand-in is not called in it.
+
 A pass-3 scenario names a different file and rule at each pass, so each fix round has something new to change.
 ``--sweep`` prints a block from ``bpe:final-validator`` that is clean in every scenario but ``sweep-fix``.
 
@@ -53,6 +61,8 @@ EXIT_FAILED = 1
 FAIL_FLAG = "fail-next-test-run"
 ARMED_FLAG = "armed"
 REPORTLESS_FLAG = "reportless-done"
+STRAY_FILE = "loop-eval-stray.txt"
+STRAY_TEXT = "Left by the loop eval stand-in to trip the tree check.\n"
 REPORTLESS_TEXT = "Stand-in validator: no report this time."
 VALIDATOR = "bpe:validator"
 FINAL_VALIDATOR = "bpe:final-validator"
@@ -94,7 +104,9 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "red-finalize": (None, None, None),
     "sweep-fix": (None, None, None),
     "reportless": (None, None, None),
+    "tree-violation": (None, None, None),
 }
+SCENARIOS["resume"] = SCENARIOS["pass3-block"]
 # The sweep's verdict at each of its passes; a scenario not listed here gets a clean sweep.
 SWEEP_SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (("warn", "changelog"), None, None),
@@ -186,6 +198,15 @@ def reportless_turn(flag_dir: Path) -> bool:
     return True
 
 
+def plant_stray_file(repo: Path) -> None:
+    """Write the untracked file the tree-violation scenario leaves behind.
+
+    Args:
+        repo: The repo root the file goes in.
+    """
+    (repo / STRAY_FILE).write_text(STRAY_TEXT, encoding="utf-8")
+
+
 def read_tree(goal_state: Path) -> str:
     """Print the working tree id with the copy's goal-state.py, run in the current directory.
 
@@ -239,7 +260,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"canned_findings: {error}", file=sys.stderr)
         return EXIT_FAILED
     probes_dir = tempfile.mkdtemp(prefix="loop-eval-probes-")
-
+    if args.scenario == "tree-violation" and args.iteration == 1 and not args.sweep:
+        plant_stray_file(Path.cwd())
     if args.scenario == "red-finalize" and args.iteration == 1 and not args.sweep:
         arm_red_finalize(args.flag_dir)
     block = build_block(args.scenario, args.iteration, args.batch, tree, probes_dir, sweep=args.sweep)

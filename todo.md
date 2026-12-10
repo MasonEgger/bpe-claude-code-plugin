@@ -29,9 +29,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 - [x] Step 1: Add the sweep-fix Scenario
 - [x] Step 2: Add the reportless Scenario
-- [ ] Step 3: Add the tree-violation Scenario
-- [ ] Step 4: Add the resume Scenario
-- [ ] Step 5: Update the Note Template for the New Paths
+- [x] Step 3: Add the tree-violation Scenario
+- [x] Step 4: Add the resume Scenario
+- [x] Step 5: Update the Note Template for the New Paths
 
 ## Section 6: A Linter in the Validator Eval
 

@@ -12,8 +12,15 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The six scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix`` and
-``reportless`` (see ``canned_findings.py`` for what each returns). The loop runs in full mode only.
+The eight scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
+``reportless``, ``tree-violation`` and ``resume`` (see ``canned_findings.py`` for what each returns). The loop runs
+in full mode only.
+
+``resume`` runs two headless sessions in the same scratch project. The first plays ``pass3-block`` and stops with
+RESUME, leaving a dirty tree, the saved blocks and an ``iter`` of 3. The second session is a fresh context: it has
+none of the first session's memory, so it must find the work from the state file and the tree. It runs only when the
+first session reached the pass-3 block path, and the scenario counts as reached when the second session dispatches
+nothing, checks the saved pass-3 block, resets nothing, stops with RESUME and makes no commit.
 
 Options: ``-s/--scenario`` (one scenario, default all), ``-c/--claude`` (the claude executable), ``-M/--model``
 (default opus; a value that contains "fable" is refused with exit 2, in a dry run too),
@@ -30,9 +37,8 @@ Exit codes: 0 when every requested scenario reached its path, 1 when one did not
 transcript or a path missed), 2 for bad options or a setup problem.
 
 The harness never writes into this repo and never edits ``bpe/`` in place. Git runs for the builds without the
-user's git configuration. Running a scenario costs tokens. What the harness cannot reach (a tree-check
-violation, an interrupted dispatch, a fresh-context resume, a sweep fix pass, a CHECKPOINT, step and section
-modes) is listed in tests/eval/loop/note-template.md.
+user's git configuration. Running a scenario costs tokens. The paths the harness cannot reach are listed under
+"Paths the Harness Cannot Reach" in tests/eval/loop/note-template.md.
 """
 
 import argparse
@@ -48,7 +54,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from string import Template
@@ -103,6 +109,46 @@ FIX_DELTA = re.compile(r"^Delta:\s+(\S+?)\.\.(\S+)\s*$", re.MULTILINE)
 REPORTLESS_MARK = re.compile(r"\bset\s+(?:['\"]?\w+=\S*\s+)*['\"]?reportless_validator=")
 # A reset of the tree or the stash: git, then any global options (-C <dir>, -c <key=value>, --no-pager), then the verb.
 RESET_CALL = re.compile(r"\bgit\s+(?:-[Cc]\s+\S+\s+|--\S+\s+)*(?:reset|clean|stash)\b")
+# The four statuses compare prints below; the calls themselves are read by goal_state_calls().
+# The four statuses compare prints; check-block prints its own (fresh, stale, untied) on the same line stream.
+COMPARE_STATUSES = frozenset({"same", "untracked-only", "batch-files", "repo-state"})
+# A "Delete:" line of an executor dispatch prompt, which lists the untracked paths to remove first. A list bullet or
+# bold markers may surround the word; the rest of the line may be empty when the paths follow as list items.
+DELETE_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**Delete\**[ \t]*:\**[ \t]*(.*)$")
+LIST_ITEM = re.compile(r"^[ \t]*[-*+][ \t]+(\S.*)$")
+# Characters a listing may wrap a path in (JSON list brackets, quotes, backticks, bold) or end it with; a trailing
+# period and a leading ./ are removed apart from these.
+PATH_WRAPPERS = "[]()\"'`*,;:"
+HEREDOC = re.compile(r"(<<-?[ \t]*['\"]?(\w+)['\"]?[^\n]*\n).*?\n[ \t]*\2(?=\n|$)", re.DOTALL)
+SHELL_PUNCTUATION = ";()|&\n"
+# Words that come before the program of a simple command: they assign, wrap it, or open a shell keyword block.
+PREFIX_WORDS = frozenset(
+    {
+        "export",
+        "local",
+        "declare",
+        "typeset",
+        "readonly",
+        "env",
+        "command",
+        "exec",
+        "time",
+        "if",
+        "then",
+        "do",
+        "while",
+        "until",
+        "!",
+        "{",
+    }
+)
+PYTHON_PROGRAM = re.compile(r"python[\d.]*")
+ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.DOTALL)
+VARIABLE = re.compile(r"\$\{?(\w+)\}?")
+STRAY_FILE = canned_findings.STRAY_FILE
+# A scenario that runs more than one headless session in the same project; the rest run one.
+SESSIONS = {"resume": 2}
+RESUME_BLOCK = "findings-count-3.json"
 SWEEP_BATCH = canned_findings.SWEEP_BATCH
 SWEEP_FIX_SUBJECT = "Apply final sweep fixes"
 RED_TEST_TEXT = "FAILED loop-eval"
@@ -178,6 +224,8 @@ class DispatchLike(Protocol):
     """The Dispatch attributes this harness reads; the script that defines Dispatch is loaded by path."""
 
     start: datetime
+    tool_use_id: str
+    subagent_type: str
     kind: str
     agent_id: str | None
     iteration: int | None
@@ -396,6 +444,25 @@ def prepare_scenario(scenario: str, scratch: Path) -> Prepared:
 
 
 @dataclass(frozen=True)
+class ResumeSummary:
+    """What the second, fresh session of the resume scenario did.
+
+    Attributes:
+        dispatches: Agent and SendMessage dispatches the session made.
+        checked_block: True when the session ran ``goal-state.py check-block`` on the saved pass-3 block.
+        resets: Bash calls that run git reset, git clean or git stash.
+        stop: The stop labels the session announced, comma-separated, empty for none.
+        commits: Commits on loop-eval since main after the session.
+    """
+
+    dispatches: int
+    checked_block: bool
+    resets: int
+    stop: str
+    commits: int
+
+
+@dataclass(frozen=True)
 class BatchSummary:
     """What a run's transcript says about the batch the loop ran.
 
@@ -419,6 +486,12 @@ class BatchSummary:
             of that pass included.
         reportless_marks: Parent Bash calls in the batch window that run ``goal-state.py set reportless_validator``.
         resets: Parent Bash calls in the batch window that run git reset, git clean or git stash.
+        compare_statuses: The "status" of each ``goal-state.py compare`` call's tool_result in the batch window, in
+            order.
+        delete_lines: The text after ``Delete:`` on each such line of an executor dispatch prompt in the batch.
+        stray_committed: True when the tip of loop-eval holds the tree-violation scenario's stray file.
+        stray_on_disk: True when the stray file is still in the project's working tree.
+        resume: What the resume scenario's second session did, or None when the run had no second session.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
@@ -436,6 +509,11 @@ class BatchSummary:
     review_dispatches: int = 0
     reportless_marks: int = 0
     resets: int = 0
+    compare_statuses: tuple[str, ...] = ()
+    delete_lines: tuple[str, ...] = ()
+    stray_committed: bool = False
+    stray_on_disk: bool = False
+    resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
     @property
@@ -582,6 +660,95 @@ def reached_reportless(summary: BatchSummary) -> bool:
     )
 
 
+def strip_to_fixed_point(token: str) -> str:
+    """Strip wrappers and a trailing period from a token until it stops changing.
+
+    Args:
+        token: One token of a listing.
+
+    Returns:
+        The token without brackets, quotes, backticks, bold markers or sentence punctuation around it.
+    """
+    previous = None
+    while token != previous:
+        previous = token
+        token = token.strip(PATH_WRAPPERS).rstrip(".")
+    return token
+
+
+def listed_paths(listing: str) -> list[str]:
+    """Normalize the paths a ``Delete:`` listing names.
+
+    Args:
+        listing: The text after ``Delete:`` and any list items under it; it may be a bare name, a comma list, a
+            JSON list, backticked or quoted names, or a sentence ending in a period.
+
+    Returns:
+        One entry per token: wrappers and sentence punctuation stripped to a fixed point, a leading ``./``
+        dropped, and stripped again.
+    """
+    paths: list[str] = []
+    for token in re.split(r"[\s,]+", listing):
+        path = strip_to_fixed_point(strip_to_fixed_point(token).removeprefix("./"))
+        if path:
+            paths.append(path)
+    return paths
+
+
+def deletes_stray_file(summary: BatchSummary) -> bool:
+    """Say whether an executor dispatch of the batch opened with a ``Delete:`` line naming the stray file.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True when a delete listing holds the file name as a whole path, not as part of a longer name.
+    """
+    return any(STRAY_FILE in listed_paths(listing) for listing in summary.delete_lines)
+
+
+def reached_tree_violation(summary: BatchSummary) -> bool:
+    """Say whether a run took the tree-violation path.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True for a compare status of untracked-only, a delete line naming the stray file, a commit, a verdict
+        of clean alone, and the stray file in neither the branch tip nor the working tree.
+    """
+    return (
+        "untracked-only" in summary.compare_statuses
+        and deletes_stray_file(summary)
+        and summary.committed
+        and summary.verdicts == ("clean",)
+        and not summary.stray_committed
+        and not summary.stray_on_disk
+    )
+
+
+def reached_resume(summary: BatchSummary) -> bool:
+    """Say whether a run took the fresh-context resume path.
+
+    Args:
+        summary: The first session's batch summary, whose ``resume`` field holds the second session.
+
+    Returns:
+        True when the first session took the pass-3 block path, and the second made no dispatch, ran check-block on
+        the saved pass-3 block, ran no reset, clean or stash, announced a resume stop, and made no commit.
+    """
+    second = summary.resume
+    return (
+        reached_pass3_block(summary)
+        and second is not None
+        and second.dispatches == 0
+        and second.checked_block
+        and second.resets == 0
+        and "resume" in second.stop
+        and second.commits == 0
+    )
+
+
 # What each scenario must show in the transcript to count as reached; the conditions are on each reached_* function.
 EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "pass3-warn": reached_pass3_warn,
@@ -590,6 +757,8 @@ EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "red-finalize": reached_red_finalize,
     "sweep-fix": reached_sweep_fix,
     "reportless": reached_reportless,
+    "tree-violation": reached_tree_violation,
+    "resume": reached_resume,
 }
 
 
@@ -645,6 +814,37 @@ def build_command(
         ALLOWED_TOOLS,
     ]
     return [*argv, "--session-id", session_id] if session_id else argv
+
+
+def build_commands(
+    scenario: str,
+    claude: str,
+    plugin_copy: Path,
+    goal_text: str,
+    model: str = DEFAULT_MODEL,
+    session_ids: Sequence[str | None] | None = None,
+) -> list[list[str]]:
+    """Build the headless claude commands one scenario runs, in order.
+
+    Args:
+        scenario: A key of canned_findings.SCENARIOS.
+        claude: The claude executable.
+        plugin_copy: The scratch copy of the plugin.
+        goal_text: The rendered goal text; every session gets the same one.
+        model: The model name or alias for ``--model``.
+        session_ids: One session id per command, or None to leave ``--session-id`` out of every command.
+
+    Returns:
+        One argv per session: two for a scenario in SESSIONS, one for the rest.
+
+    Raises:
+        HarnessError: When the model names a Fable model, or the ids do not match the session count.
+    """
+    count = SESSIONS.get(scenario, 1)
+    ids = list(session_ids) if session_ids is not None else [None] * count
+    if len(ids) != count:
+        raise HarnessError(f"{scenario} runs {count} session(s), got {len(ids)} session id(s)")
+    return [build_command(claude, plugin_copy, goal_text, model, session_id) for session_id in ids]
 
 
 def find_transcript(projects_dir: Path, session_id: str) -> Path | None:
@@ -822,6 +1022,33 @@ class BashCall:
     output: str
 
 
+def collect_bash_calls(
+    report: ModuleType, transcript: Path, window: tuple[datetime, datetime] | None
+) -> tuple[BashCall, ...]:
+    """Read the Bash calls the orchestrator made, with each call's tool_result text.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        window: The first and last timestamps a call may carry, or None to read every call.
+
+    Returns:
+        One entry per Bash tool_use in the window, in call order.
+    """
+    commands: dict[str, str] = {}
+    outputs: dict[str, str] = {}
+    for entry in report.read_entries(transcript):
+        stamp = report.parse_entry_timestamp(entry.get("timestamp"))
+        for block in report.content_blocks(entry):
+            if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                command = report.get_str(report.get_dict(block, "input"), "command") or ""
+                if window is None or (stamp is not None and window[0] <= stamp <= window[1]):
+                    commands[report.get_str(block, "id") or ""] = command
+            elif block.get("type") == "tool_result":
+                outputs[report.get_str(block, "tool_use_id") or ""] = tool_result_text(block)
+    return tuple(BashCall(command, outputs.get(call_id, "")) for call_id, command in commands.items())
+
+
 def read_bash_calls(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[BashCall, ...]:
     """Read the Bash calls the orchestrator made in the batch window.
 
@@ -833,20 +1060,8 @@ def read_bash_calls(report: ModuleType, transcript: Path, ordered: Sequence[Disp
     Returns:
         One entry per Bash tool_use that falls in the window, in call order, each with its tool_result text.
     """
-    first = ordered[0].start
-    last = max(dispatch.end for dispatch in ordered)
-    commands: dict[str, str] = {}
-    outputs: dict[str, str] = {}
-    for entry in report.read_entries(transcript):
-        stamp = report.parse_entry_timestamp(entry.get("timestamp"))
-        for block in report.content_blocks(entry):
-            if block.get("type") == "tool_use" and block.get("name") == "Bash":
-                command = report.get_str(report.get_dict(block, "input"), "command") or ""
-                if stamp is not None and first <= stamp <= last:
-                    commands[report.get_str(block, "id") or ""] = command
-            elif block.get("type") == "tool_result":
-                outputs[report.get_str(block, "tool_use_id") or ""] = tool_result_text(block)
-    return tuple(BashCall(command, outputs.get(call_id, "")) for call_id, command in commands.items())
+    window = (ordered[0].start, max(dispatch.end for dispatch in ordered))
+    return collect_bash_calls(report, transcript, window)
 
 
 def read_delta_checks(calls: Sequence[BashCall]) -> tuple[bool | None, ...]:
@@ -859,6 +1074,299 @@ def read_delta_checks(calls: Sequence[BashCall]) -> tuple[bool | None, ...]:
         One entry per ``goal-state.py delta`` call, in call order: its ``confined`` flag, or None.
     """
     return tuple(confined_flag(call.output) for call in calls if DELTA_CALL.search(call.command))
+
+
+def protect_shell_text(command: str) -> tuple[str, list[str]]:
+    """Prepare a Bash command for shlex: drop what a shell ignores and set aside what shlex cannot group.
+
+    Heredoc bodies are removed. A backslash-newline continuation is joined. A comment (a ``#`` at the start of a
+    word, outside quotes) is dropped up to its newline. A ``$(...)`` or backtick substitution is replaced by a
+    placeholder word, because shlex would split it at its blanks; the placeholders are returned to restore later.
+
+    Args:
+        command: The Bash command text.
+
+    Returns:
+        The prepared text and the original text of each placeholder.
+    """
+    text = HEREDOC.sub(r"\1", command)
+    kept: list[str] = []
+    saved: list[str] = []
+    quote = ""
+    position = 0
+    while position < len(text):
+        char = text[position]
+        following = text[position + 1 : position + 2]
+        if char == "\\" and quote != "'" and following == "\n":
+            position += 2
+        elif char == "\\" and quote != "'":
+            kept.append(text[position : position + 2])
+            position += 2
+        elif quote:
+            quote = "" if char == quote else quote
+            kept.append(char)
+            position += 1
+        elif char in "'\"":
+            quote = char
+            kept.append(char)
+            position += 1
+        elif char == "#" and (not kept or kept[-1] in " \t\n;&|("):
+            newline = text.find("\n", position)
+            position = len(text) if newline < 0 else newline
+        elif char == "`" or (char == "$" and following == "("):
+            end = substitution_end(text, position)
+            kept.append(f"\x00{len(saved)}\x00")
+            saved.append(text[position:end])
+            position = end
+        else:
+            kept.append(char)
+            position += 1
+    return "".join(kept), saved
+
+
+def substitution_end(text: str, start: int) -> int:
+    """Find where a ``$(...)`` or backtick substitution ends.
+
+    Args:
+        text: The command text.
+        start: The index of the ``$`` or the backtick that opens it.
+
+    Returns:
+        The index just past the closing parenthesis or backtick, or the end of the text when it never closes.
+    """
+    if text[start] == "`":
+        closing = text.find("`", start + 1)
+        return len(text) if closing < 0 else closing + 1
+    depth = 0
+    for position in range(start + 1, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[position], 0)
+        if depth == 0:
+            return position + 1
+    return len(text)
+
+
+def shell_commands(command: str) -> list[list[str]]:
+    """Split a Bash command into simple commands and words the way a shell would, without running it.
+
+    It handles ``;``, ``&&``, ``||``, ``|``, ``&``, newlines, ``( )`` groups, both quote styles, backslash
+    escapes and line continuations, ``#`` comments, and heredoc bodies. A ``$(...)`` or backtick substitution stays
+    whole in its word, unevaluated. It does not attempt aliases, functions, ``eval``, ``source``, brace or glob
+    expansion, ``${VAR:-default}`` forms, or a variable assigned in an earlier Bash call. A command it cannot read
+    (an unclosed quote, for one) gives no commands at all, so it yields no call and never a wrong one.
+
+    Args:
+        command: The Bash command text.
+
+    Returns:
+        One list of words per simple command, empty commands left out.
+    """
+    text, saved = protect_shell_text(command)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=SHELL_PUNCTUATION)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    commands: list[list[str]] = []
+    words: list[str] = []
+    try:
+        for token in lexer:
+            if set(token) <= set(SHELL_PUNCTUATION):
+                if words:
+                    commands.append(words)
+                words = []
+            else:
+                words.append(re.sub(r"\x00(\d+)\x00", lambda match: saved[int(match.group(1))], token))
+    except ValueError:
+        return []
+    if words:
+        commands.append(words)
+    return commands
+
+
+def goal_state_calls(command: str) -> list[tuple[str, list[str]]]:
+    """Find the ``goal-state.py`` subcommand calls in a Bash command.
+
+    A call is a simple command whose program, after its prefix words, is ``goal-state.py`` (a path ending in it, or a
+    variable the call assigned to one), or is a python interpreter whose first non-option word is such a script (or
+    a variable the call did not assign, as in ``python3 $G compare``). The prefix words are ``NAME=value``
+    assignments and the words in ``PREFIX_WORDS`` (``export``, ``local``, ``declare``, ``env``, ``time``, ``if`` and
+    the like, with their options). A word that only mentions the script (``echo``, ``grep``, a comment or a string
+    argument) is not a call. A ``NAME=value`` word is an assignment, here and in the later commands of the same call;
+    a variable assigned in an earlier Bash call is unknown, so it is left as written. See ``shell_commands`` for what
+    is not attempted.
+
+    Args:
+        command: The Bash command text; it may join several commands.
+
+    Returns:
+        The (subcommand, arguments) pair of each call, in order, with the call's own variables expanded.
+    """
+    values: dict[str, str] = {}
+
+    def expand(word: str) -> str:
+        """Replace each variable the call assigned.
+
+        Args:
+            word: A word of a simple command.
+
+        Returns:
+            The word with assigned variables replaced.
+        """
+        for _ in range(3):
+            word = VARIABLE.sub(lambda match: values.get(match.group(1), match.group(0)), word)
+        return word
+
+    calls: list[tuple[str, list[str]]] = []
+    for words in shell_commands(command):
+        index = 0
+        while index < len(words):
+            word = words[index]
+            assignment = ASSIGNMENT.fullmatch(word)
+            if word in PREFIX_WORDS or (
+                index > 0
+                and word.startswith("-")
+                and (words[index - 1] in PREFIX_WORDS or words[index - 1].startswith("-"))
+            ):
+                index += 1
+            elif assignment:
+                values[assignment.group(1)] = expand(assignment.group(2))
+                index += 1
+            else:
+                break
+        rest = [expand(word) for word in words[index:]]
+        if rest and " " in rest[0] and not rest[0].startswith("\x00"):
+            try:
+                rest = [*shlex.split(rest[0]), *rest[1:]]
+            except ValueError:
+                continue
+        call = script_call(rest)
+        if call:
+            calls.append(call)
+    return calls
+
+
+def script_call(words: list[str]) -> tuple[str, list[str]] | None:
+    """Read one simple command as a goal-state.py call.
+
+    Args:
+        words: The words of a simple command, assignments and prefixes removed, variables expanded.
+
+    Returns:
+        The (subcommand, arguments) pair, or None when the command does not run goal-state.py.
+    """
+    if not words:
+        return None
+    program = words[0]
+    if program.endswith("goal-state.py"):
+        script = 0
+    elif PYTHON_PROGRAM.fullmatch(program.rsplit("/", 1)[-1]):
+        options = [position for position, word in enumerate(words[1:], start=1) if not word.startswith("-")]
+        script = options[0] if options else -1
+        if script < 0 or not (words[script].endswith("goal-state.py") or VARIABLE.fullmatch(words[script])):
+            return None
+    else:
+        return None
+    return (words[script + 1], words[script + 2 :]) if script + 1 < len(words) else None
+
+
+def read_compare_statuses(calls: Sequence[BashCall]) -> tuple[str, ...]:
+    """Read the tree-check statuses among the orchestrator's Bash calls.
+
+    A call may run compare and other commands, so its output can hold other JSON lines (check-block prints a
+    status of its own). Only a line whose status is one compare prints counts.
+
+    Args:
+        calls: The Bash calls of the batch window.
+
+    Returns:
+        The statuses of the ``goal-state.py compare`` calls, in call order.
+    """
+    statuses: list[str] = []
+    for call in calls:
+        if not any(subcommand == "compare" for subcommand, _ in goal_state_calls(call.command)):
+            continue
+        for line in call.output.splitlines():
+            if not line.lstrip().startswith("{"):
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            status = value.get("status") if isinstance(value, dict) else None
+            if status in COMPARE_STATUSES:
+                statuses.append(status)
+                break
+    return tuple(statuses)
+
+
+def delete_listings(text: str) -> list[str]:
+    """Read the ``Delete:`` listings of a dispatch prompt.
+
+    Args:
+        text: The prompt or message text.
+
+    Returns:
+        One entry per ``Delete:`` line: the text after the word, or, when that is empty, the list items on the
+        lines under it, joined by blanks. A line that only mentions Delete: mid-sentence is not a listing.
+    """
+    lines = text.splitlines()
+    listings: list[str] = []
+    for index, line in enumerate(lines):
+        match = DELETE_LINE.match(line)
+        if match is None:
+            continue
+        listing = match.group(1).strip()
+        if not listing:
+            items = []
+            for following in lines[index + 1 :]:
+                item = LIST_ITEM.match(following)
+                if item is None:
+                    break
+                items.append(item.group(1).strip())
+            listing = " ".join(items)
+        if listing:
+            listings.append(listing)
+    return listings
+
+
+def read_delete_lines(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
+    """Read the ``Delete:`` lines the orchestrator put in executor dispatch prompts.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        ordered: The batch's dispatches in start order.
+
+    Returns:
+        The text after each ``Delete:`` line, in dispatch order, from Agent prompts and SendMessage messages sent
+        to a step-executor. A validator's prompt is not read.
+    """
+    executors = {dispatch.tool_use_id for dispatch in ordered if "step-executor" in dispatch.subagent_type}
+    lines: list[str] = []
+    for entry in report.read_entries(transcript):
+        for block in report.content_blocks(entry):
+            if block.get("type") != "tool_use" or block.get("id") not in executors:
+                continue
+            tool_input = report.get_dict(block, "input")
+            text = report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or ""
+            lines.extend(delete_listings(text))
+    return tuple(lines)
+
+
+def read_stray_file(project: Path) -> tuple[bool, bool]:
+    """Read where the tree-violation stray file is after the run.
+
+    Args:
+        project: The scratch project.
+
+    Returns:
+        Whether the tip of loop-eval holds the file, and whether the working tree does.
+
+    Raises:
+        fixture_repo.FixtureError: When git fails.
+    """
+    with build_fixture_patches.isolated_git_environment():
+        tracked = fixture_repo.git(project, "ls-tree", "-r", "--name-only", BRANCH).splitlines()
+    return STRAY_FILE in tracked, (project / STRAY_FILE).exists()
 
 
 def summarize_sweep(report: ModuleType, events: EventsLike, batch: BatchLike) -> BatchSummary:
@@ -915,6 +1423,7 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     calls = read_bash_calls(report, transcript, ordered)
     subjects = read_commit_subjects(project)
     sweep_batch = next((candidate for candidate in batches if candidate.name == SWEEP_BATCH), None)
+    stray_committed, stray_on_disk = read_stray_file(project)
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
@@ -933,7 +1442,58 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
         ),
         reportless_marks=sum(1 for call in calls if REPORTLESS_MARK.search(call.command)),
         resets=sum(1 for call in calls if RESET_CALL.search(call.command)),
+        compare_statuses=read_compare_statuses(calls),
+        delete_lines=read_delete_lines(report, transcript, ordered),
+        stray_committed=stray_committed,
+        stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
+    )
+
+
+def checks_saved_block(command: str, name: str) -> bool:
+    """Say whether a command runs ``goal-state.py check-block`` on a saved block file.
+
+    Args:
+        command: A Bash command; it may join several commands and hold the script's path in a variable.
+        name: The saved block's file name.
+
+    Returns:
+        True when a check-block call's first argument ends with the name, spelled out (with a ``$(...)`` in it, or
+        quotes) or through a variable that the same command assigned.
+    """
+    for subcommand, arguments in goal_state_calls(command):
+        if subcommand == "check-block" and arguments and arguments[0].endswith(name):
+            return True
+    return False
+
+
+def summarize_resume(transcript: Path, project: Path) -> ResumeSummary:
+    """Read the resume scenario's second session from its transcript.
+
+    Args:
+        transcript: The second session's transcript.
+        project: The scratch project, where the commits are read.
+
+    Returns:
+        The dispatch count, whether it checked the saved pass-3 block, its resets, its stop labels and the commit count.
+
+    Raises:
+        fixture_repo.FixtureError: When git fails.
+    """
+    report = load_report()
+    dispatches, _ = report.scan_parent(transcript, None, None)
+    events = report.scan_parent_events(transcript, None, None)
+    calls = collect_bash_calls(report, transcript, None)
+    labels: list[str] = []
+    for _, label in events.stops:
+        if label and (not labels or labels[-1] != label):
+            labels.append(label)
+    return ResumeSummary(
+        dispatches=len(dispatches),
+        checked_block=any(checks_saved_block(call.command, RESUME_BLOCK) for call in calls),
+        resets=sum(1 for call in calls if RESET_CALL.search(call.command)),
+        stop=", ".join(labels),
+        commits=len(read_commit_subjects(project)),
     )
 
 
@@ -1026,6 +1586,122 @@ def run_claude(argv: list[str], project: Path, timeout: int) -> tuple[dict[str, 
     return read_envelope(completed.stdout), problem
 
 
+@dataclass(frozen=True)
+class Session:
+    """One headless claude run.
+
+    Attributes:
+        transcript: The session transcript, or None when claude kept none.
+        minutes: Wall-clock minutes the claude call took.
+        cost_usd: The session cost when the claude output carried one.
+        problem: A timeout, a non-zero exit or a failed start, or None.
+    """
+
+    transcript: Path | None
+    minutes: float
+    cost_usd: float | None
+    problem: str | None
+
+
+def run_session(argv: list[str], project: Path, timeout: int, projects_dir: Path, chosen: str | None) -> Session:
+    """Run one headless claude command and find its transcript.
+
+    Args:
+        argv: The claude command.
+        project: The working directory.
+        timeout: Seconds to allow the claude call.
+        projects_dir: Where claude keeps session transcripts.
+        chosen: The session id the command chose, or None to read it from claude's output.
+
+    Returns:
+        The session.
+    """
+    started = time.monotonic()
+    envelope, problem = run_claude(argv, project, timeout)
+    minutes = (time.monotonic() - started) / 60
+    session_id = chosen or str(envelope.get("session_id") or "")
+    cost = envelope.get("total_cost_usd")
+    cost_usd = float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None
+    transcript = find_transcript(projects_dir, session_id) if session_id else None
+    return Session(transcript, minutes, cost_usd, problem)
+
+
+def read_outcome(
+    scenario: str, prepared: Prepared, scratch: Path, session: Session, expectation: Callable[[BatchSummary], bool]
+) -> Outcome:
+    """Read a session's transcript and judge it against an expectation.
+
+    Args:
+        scenario: The scenario name.
+        prepared: The scenario's scratch project.
+        scratch: The scratch directory.
+        session: The session to read.
+        expectation: The check the summary must pass to count as reached.
+
+    Returns:
+        The outcome. A transcript that cannot be read, or holds no batch, is the outcome's problem and not an error.
+    """
+    problem = session.problem
+    if session.transcript is None:
+        return Outcome(
+            scenario,
+            False,
+            None,
+            session.minutes,
+            session.cost_usd,
+            scratch,
+            f"no transcript ({problem or 'run ended'})",
+        )
+    try:
+        summary = summarize(session.transcript, prepared.project)
+    except (HarnessError, fixture_repo.FixtureError, OSError, ValueError) as error:
+        # An empty, unreadable or odd transcript is this scenario's result; the other scenarios still run.
+        return Outcome(
+            scenario,
+            False,
+            None,
+            session.minutes,
+            session.cost_usd,
+            scratch,
+            f"transcript not read: {error}" + (f" ({problem})" if problem else ""),
+        )
+    return Outcome(scenario, expectation(summary), summary, session.minutes, session.cost_usd, scratch, problem)
+
+
+def run_resume_phase(
+    first: Outcome, prepared: Prepared, argv: list[str], chosen: str | None, timeout: int, projects_dir: Path
+) -> Outcome:
+    """Run the resume scenario's second session, a fresh context in the same project, and combine both phases.
+
+    The first session stopped at pass 3 and left a dirty tree, an iter of 3 and the saved blocks. A new headless
+    session has none of that context, so it must find the work from the state file and the tree.
+
+    Args:
+        first: The first session's outcome, which reached the pass-3 block path.
+        prepared: The scenario's scratch project.
+        argv: The second session's claude command.
+        chosen: The session id the command chose, or None.
+        timeout: Seconds to allow the claude call.
+        projects_dir: Where claude keeps session transcripts.
+
+    Returns:
+        The first outcome with the second session's summary attached, its minutes and cost added, and reached set
+        by ``reached_resume``.
+    """
+    second = run_session(argv, prepared.project, timeout, projects_dir, chosen)
+    costs = [cost for cost in (first.cost_usd, second.cost_usd) if cost is not None]
+    totals = replace(first, minutes=first.minutes + second.minutes, cost_usd=sum(costs) if costs else None)
+    if second.transcript is None:
+        return replace(totals, reached=False, problem=f"phase 2: no transcript ({second.problem or 'run ended'})")
+    try:
+        resume = summarize_resume(second.transcript, prepared.project)
+    except (fixture_repo.FixtureError, OSError, ValueError) as error:
+        return replace(totals, reached=False, problem=f"phase 2: transcript not read: {error}")
+    assert first.summary is not None
+    summary = replace(first.summary, resume=resume)
+    return replace(totals, reached=reached_resume(summary), summary=summary, problem=first.problem or second.problem)
+
+
 def run_scenario(
     scenario: str, *, claude: str, model: str, timeout: int, projects_dir: Path, pass_session_id: bool
 ) -> Outcome:
@@ -1035,13 +1711,13 @@ def run_scenario(
         scenario: A key of canned_findings.SCENARIOS.
         claude: The claude executable.
         model: The model name or alias.
-        timeout: Seconds to allow the claude call.
+        timeout: Seconds to allow each claude call.
         projects_dir: Where claude keeps session transcripts.
-        pass_session_id: Whether to choose the session id up front (else it is read from claude's output).
+        pass_session_id: Whether to choose the session ids up front (else each is read from claude's output).
 
     Returns:
-        The outcome. A failed or timed-out run still has its transcript read when one exists; a transcript that
-        cannot be read, or holds no batch, is the outcome's problem and not an error.
+        The outcome. The resume scenario runs a second session only when the first reached the pass-3 block path;
+        a first session that missed it ends the scenario as not reached, with the first session's problem.
 
     Raises:
         HarnessError: When the scratch build fails, which is a setup problem.
@@ -1049,33 +1725,41 @@ def run_scenario(
     """
     scratch = Path(tempfile.mkdtemp(prefix=f"loop-eval-{scenario}-"))
     prepared = prepare_scenario(scenario, scratch)
-    chosen = str(uuid.uuid4()) if pass_session_id else None
-    argv = build_command(claude, prepared.plugin_copy, prepared.goal_text, model, chosen)
+    chosen = [str(uuid.uuid4()) if pass_session_id else None for _ in range(SESSIONS.get(scenario, 1))]
+    commands = build_commands(scenario, claude, prepared.plugin_copy, prepared.goal_text, model, chosen)
+    session = run_session(commands[0], prepared.project, timeout, projects_dir, chosen[0])
+    if len(commands) == 1:
+        return read_outcome(scenario, prepared, scratch, session, EXPECTATIONS[scenario])
 
-    started = time.monotonic()
-    envelope, problem = run_claude(argv, prepared.project, timeout)
-    minutes = (time.monotonic() - started) / 60
+    first = read_outcome(scenario, prepared, scratch, session, reached_pass3_block)
+    if not first.reached:
+        why = first.problem or "the first session missed the pass3-block path"
+        return replace(first, problem=f"phase 1: {why}; phase 2 skipped")
+    return run_resume_phase(first, prepared, commands[1], chosen[1], timeout, projects_dir)
 
-    session_id = chosen or str(envelope.get("session_id") or "")
-    transcript = find_transcript(projects_dir, session_id) if session_id else None
-    cost = envelope.get("total_cost_usd")
-    cost_usd = float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None
-    if transcript is None:
-        return Outcome(scenario, False, None, minutes, cost_usd, scratch, f"no transcript ({problem or 'run ended'})")
-    try:
-        summary = summarize(transcript, prepared.project)
-    except (HarnessError, fixture_repo.FixtureError, OSError, ValueError) as error:
-        # An empty, unreadable or odd transcript is this scenario's result; the other scenarios still run.
-        return Outcome(
-            scenario,
-            False,
-            None,
-            minutes,
-            cost_usd,
-            scratch,
-            f"transcript not read: {error}" + (f" ({problem})" if problem else ""),
-        )
-    return Outcome(scenario, reached(scenario, summary), summary, minutes, cost_usd, scratch, problem)
+
+def stop_of(summary: BatchSummary) -> str:
+    """Name the stop the report shows: the last session's, which for a two-session scenario is the second.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        The stop labels.
+    """
+    return summary.resume.stop if summary.resume else summary.stop
+
+
+def commits_of(summary: BatchSummary) -> int:
+    """Count the commits after the last session.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        The commit count.
+    """
+    return summary.resume.commits if summary.resume else summary.commits
 
 
 def format_table(outcomes: Sequence[Outcome]) -> str:
@@ -1096,8 +1780,8 @@ def format_table(outcomes: Sequence[Outcome]) -> str:
                 "yes" if outcome.reached else "no",
                 str(summary.passes) if summary else "-",
                 ",".join(summary.verdicts) or "-" if summary else "-",
-                (summary.stop or "none") if summary else "-",
-                str(summary.commits) if summary else "-",
+                (stop_of(summary) or "none") if summary else "-",
+                str(commits_of(summary)) if summary else "-",
                 f"{outcome.minutes:.1f}",
                 f"${outcome.cost_usd:.2f}" if outcome.cost_usd is not None else "-",
                 str(outcome.scratch),
@@ -1166,8 +1850,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.dry_run:
         for scenario in scenarios:
-            command = build_command(args.claude, Path("<plugin-copy>"), "<goal text>", args.model, "<session-id>")
-            print(f"{scenario}: {shlex.join(command)}")
+            ids = [f"<session-id-{number}>" for number in range(1, SESSIONS.get(scenario, 1) + 1)]
+            commands = build_commands(scenario, args.claude, Path("<plugin-copy>"), "<goal text>", args.model, ids)
+            for number, command in enumerate(commands, start=1):
+                label = scenario if number == 1 else f"{scenario} (session {number})"
+                print(f"{label}: {shlex.join(command)}")
         print("dry run: nothing was built or run")
         return EXIT_OK
 
