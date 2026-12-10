@@ -65,10 +65,11 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 ### Per Turn
 
 1. STATE AND BRANCH: on this context's first turn, and after /clear or a compaction, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show`; exit 3 means HEAD is on main or master: echo the RESUME block and STOP.
+   Exit 1 is a Failure: echo the stderr message, echo RESUME, STOP.
    Other turns work from the context's own memory of the state; the executor checks the branch itself before any work and aborts on main or master.
 1b. STATE: treat the `show` output as the source of truth for `batch`, `iter`, `executor_id`, `probes_dir`, `class_sites`, `fix_delta`, `reportless_validator`, and `unconfirmed_deltas`; a context that lost its memory starts from this output.
    Start a batch with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py start-batch <name>`, which writes `iter` as 0, then `set iter=1` before the first validator dispatch.
-   Record each agent id and each probes directory as it arrives: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
+   Record the executor's agent id and the class sites as they arrive: `set executor_id=<id>` (used for SendMessage only when this context made that dispatch), and `set class_sites=<json list>` from a Fix-Report's `Sites:`.
    `goal-state.py check-block` records each block's `probes_dir`, so the last entry of `probes_dir` is the `Probes dir:` for the next confirm.
 2. INTERRUPTION CHECK: last cold Agent dispatch (including a cold fallback) ended with no report block (limit pause, crash, kill)?
    Exception: if the report-less dispatch was a validator, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare` first; on `same`, when the state's `reportless_validator` is not the current iter, run `goal-state.py set reportless_validator=<iter>` and dispatch the validator again alone, with no reset and the same iter.
@@ -261,6 +262,7 @@ Every path that ends a batch or a run, and who acts next.
 | A `block` at pass 3 (see "Rounds") | none | Read the finding and its evidence in the Failure block, fix the code or rule on the finding, then resume with `/goal @goal.md`. |
 | A tree-check violation around a validator dispatch (`repo-state`, or a second violation in the batch) | the repair in Per Turn step 5, once | Read the paths `goal-state.py compare` listed, undo what changed them, then resume. |
 | `goal-state.py compare` exits 1 (no snapshot, or a git error) | none | Read the stderr message, fix the snapshot or git error, then resume. |
+| `goal-state.py show` exits 1 (a corrupt state file, Per Turn step 1) | none | Read the stderr message, repair or remove the state file (`goal-state.py path` prints it), then resume. |
 | A second stale findings block (`check-block` exit 2 twice, Per Turn step 5) | one validator redispatch | Read the `check-block` output, find what changed the tree during the pass, then resume. |
 | A second validator on the same pass ends with no report block (Per Turn step 2) | one redispatch | Read the validator's transcript for why it ends with no block (a limit, a crash, an unavailable tool), fix that, then resume. |
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |

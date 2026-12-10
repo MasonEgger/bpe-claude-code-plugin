@@ -61,7 +61,7 @@ def test_the_two_lists_cover_every_skill_directory() -> None:
     assert not set(SESSION_MODEL_SKILLS) & set(SONNET_SKILLS)
 
 
-@pytest.mark.parametrize("agent_file", sorted(AGENTS_DIR.glob("*.md")), ids=lambda p: p.name)
+@pytest.mark.parametrize("agent_file", sorted(AGENTS_DIR.glob("*.md")), ids=lambda agent_path: agent_path.name)
 def test_agent_model_is_a_family_alias(agent_file: Path) -> None:
     lines = model_lines(agent_file)
 

@@ -1,7 +1,7 @@
 ---
 name: init
 description: Fixes what /bpe:goal pre-flight refuses on, each write behind a confirmation.
-allowed-tools: AskUserQuestion, Read, Write, Edit, Bash(git:*), Bash(test:*), Bash(grep:*), Bash(ls:*), Bash(mkdir:*), Bash(mktemp:*), Bash(diff:*)
+allowed-tools: AskUserQuestion, Read, Write, Edit, Bash(git:*), Bash(test:*), Bash(grep:*), Bash(ls:*), Bash(mkdir:*)
 model: sonnet
 disable-model-invocation: true
 ---
@@ -53,6 +53,5 @@ Report each change made and each one declined.
 - Never switch the session model and never edit `settings.json` or `settings.local.json`.
 - Never commit, stage, or push anything.
 - Every write (`.gitignore`, `.ai-sessions/`, spec.md) waits for the user's yes.
-- Write scratch files only to a `mktemp` path outside the repo.
 
 For which model to pick, see `${CLAUDE_PLUGIN_ROOT}/references/model-tiers.md`.
