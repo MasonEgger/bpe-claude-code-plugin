@@ -33,11 +33,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [ ] Step 4: Add the resume Scenario
 - [ ] Step 5: Update the Note Template for the New Paths
 
-## Section 6: The Validator Eval: a Linter, and No Fable
+## Section 6: A Linter in the Validator Eval
 
 - [ ] Step 1: Add the Fixture Lint Script and Linters in the Answer Key
 - [ ] Step 2: Add the linter-use Fixture
-- [ ] Step 3: Refuse a Fable Model in Both Evals
 
 ## Section 7: The Loop Diagram
 

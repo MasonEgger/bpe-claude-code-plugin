@@ -32,6 +32,7 @@ Decisions the owner made on 2026-12-10 while this plan was drafted:
 - Live runs: both evals run after the loop (see "After the Loop").
 - Model profiles are removed, not reworded: nothing in the plugin has ever applied one (the `profile-check` hook prints a note after the model is chosen, and no dispatch passes a profile's model), so the hook, the `bpe.local.md` schema, and the profile half of `/bpe:init` go, and the Recommended Tier Map stays as advice in `bpe/references/model-tiers.md`.
 - The evals refuse a Fable model: an eval never spends Fable.
+  This was built by hand on 2026-12-10, before the run, with tests (`refuse_fable` in `tests/eval/run_validator_eval.py`, used by both harnesses, in the argument parser and in `build_command`), so no step here builds it; its Planned sentence in spec.md is folded in at the archive.
 
 Evidence for #64 from this planning session: the session ran on `claude-fable-5-2` until `/bpe:plan` was invoked, and the installed `plan` skill's `model: opus` moved the turn to `claude-opus-5-5`, so the profile-check note fired against the already-switched model, as the issue describes.
 
@@ -42,7 +43,7 @@ Evidence for #64 from this planning session: the session ran on `claude-fable-5-
 - [ ] Section 3: Playbook Bookkeeping and the Headless Stop
 - [ ] Section 4: Loop Harness Checks the Path It Claims
 - [ ] Section 5: Four More Loop Paths
-- [ ] Section 6: The Validator Eval: a Linter, and No Fable
+- [ ] Section 6: A Linter in the Validator Eval
 - [ ] Section 7: The Loop Diagram
 - [ ] Section 8: Docs and Release
 
@@ -639,7 +640,7 @@ Some neighbors of those paths stay unreachable, and the template must say so rat
    - The template is the documentation; the fixtures README is updated in Section 8.
 ```
 
-## Section 6: The Validator Eval: a Linter, and No Fable
+## Section 6: A Linter in the Validator Eval
 
 **Tools:**
 - Skills: python:python
@@ -722,38 +723,6 @@ Write `change.patch` by hand against the base (the builder in `tests/eval/build_
 8. Verify meaningful test coverage and run `uv run pytest -q tests/test_seeded_fixtures.py tests/test_run_validator_eval.py`, `uv run python tests/eval/run_validator_eval.py --dry-run`, then `just check`.
 ```
 
-### Step 3: Refuse a Fable Model in Both Evals
-
-**NOTE**: Decided on 2026-12-10: an eval never spends Fable.
-`run_validator_eval.py` and `run_loop_eval.py` both take `--model` (default `opus`) and pass it to `claude`; neither checks it.
-The guard is on the name: a value that contains `fable` in any case is refused, with exit 2 (the existing code for bad options), before anything is built, and in a dry run too.
-`run_loop_eval.py` already imports from `run_validator_eval`, so the check lives there once.
-
-```text
-1. RED: Write tests first:
-   - tests/test_run_validator_eval.py: test, parametrized over "fable", "claude-fable-5-2", and "Fable", that main(["--model", <value>, "--dry-run"]) returns 2 and prints to stderr a line that names the value and says evals do not run on Fable; test that the same values without --dry-run return 2 without calling the fake claude (the fake writes a marker file when run; assert it is absent); test that "opus", "sonnet", and "claude-opus-5-5" pass the check.
-   - tests/test_loop_eval.py: the same three refused values return 2 from run_loop_eval.main with --dry-run and without, and no scratch directory is built (tempfile.mkdtemp is not called: patch it to raise).
-
-2. Document the rule:
-   - Module docstrings of tests/eval/run_validator_eval.py and tests/eval/run_loop_eval.py: the --model line says a Fable model is refused with exit 2.
-   - tests/fixtures/seeded/README.md: one sentence under the run instructions for each eval.
-
-3. GREEN: Write minimal code to make the tests pass:
-   - tests/eval/run_validator_eval.py: refuse_fable(model: str) -> str, an argparse type function that raises argparse.ArgumentTypeError when "fable" is in model.lower(); use it as the type of --model.
-   - tests/eval/run_loop_eval.py: import refuse_fable and use it as the type of -M/--model.
-
-4. RED: Add integration tests:
-   - Run `uv run python tests/eval/run_validator_eval.py --model fable --dry-run` and `uv run python tests/eval/run_loop_eval.py --model fable --dry-run` as subprocesses and assert exit code 2 for both.
-
-5. GREEN: No further wiring; the justfile recipes pass the model through to these options.
-
-6. REFACTOR: Keep the refused family name in one module constant, REFUSED_MODEL_FAMILY = "fable".
-
-7. Update documentation: the justfile comment lines above validator-eval and loop-eval say a Fable model is refused.
-
-8. Verify meaningful test coverage and run `uv run pytest -q tests/test_run_validator_eval.py tests/test_loop_eval.py`, `just validator-eval 1 fable; test $? -ne 0`, then `just check`.
-```
-
 ## Section 7: The Loop Diagram
 
 **Tools:** none
@@ -830,7 +799,7 @@ If `npx` cannot fetch or run the renderer (no network, no browser download), sto
 ## After the Loop
 
 The loop ends with the final sweep.
-Before the PR, in one session that loads the installed plugin, with `--model opus` passed explicitly (after Section 6 both evals refuse a Fable model):
+Before the PR, in one session that loads the installed plugin, with `--model opus` passed explicitly (both evals refuse a Fable model):
 
 - Run `just loop-eval` live (orchestrator `--model opus`; about $20 for the eight scenarios on the 0.7.6 figures).
   Copy `tests/eval/loop/note-template.md` to `.ai-sessions/research/loop-eval-0.7.7.md` and record which path each scenario reached, the verdicts, the goal_status verdicts per run, and the cost.
@@ -848,6 +817,7 @@ Before the PR, in one session that loads the installed plugin, with `--model opu
 - Test repos commit with `fixture_repo.GIT_QUIET` (or `git -c core.hooksPath=/dev/null -c commit.gpgsign=false commit`); a global pre-commit hook rejects commits without a session summary. Never use `--no-verify` in this repo.
 - Never run `goal-state.py` against this repo; its tests use `tmp_path` repos.
 - Nothing in `just check` calls a model: the loop harness and the validator eval are tested with a fake claude and `--dry-run`, and only `just validator-eval` and `just loop-eval` spend tokens.
+- A test that calls a harness's `main()` without `--dry-run` passes `--claude` a fake or a path that does not exist, so a test can never start a real session.
 - Test data copied from the saved loop-eval transcripts keeps only the fields the code reads; never copy a whole transcript into `tests/`.
 - `deps: frozen`: stdlib only in `bpe/scripts/`, `bpe/hooks/`, and `tests/eval/`; `pyyaml` stays the one dev dependency, and the Mermaid CLI in Section 7 is run through `npx` and never added to the project.
 - No step edits spec.md, an agent's `model:` line, or any file outside the `paths:` Invariant; Section 1 Step 1 is the only step that edits a skill's `model:` line, and Section 1 Step 3 is the only step that edits another skill's frontmatter (`init`'s description and argument hint).

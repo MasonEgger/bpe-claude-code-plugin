@@ -464,6 +464,29 @@ class TestBadArguments:
         assert exit_info.value.code == 2
         assert capsys.readouterr().err
 
+    @pytest.mark.parametrize("model", ["fable", "claude-fable-5-2", "Fable", "FABLE[1m]"])
+    @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+    def test_a_fable_model_is_refused_loudly(
+        self, ev: ModuleType, model: str, extra: list[str], fake_claude: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as exit_info:
+            ev.main(["--claude", str(fake_claude), "--model", model, *extra])
+        assert exit_info.value.code == 2
+        error = capsys.readouterr().err
+        assert "REFUSED" in error
+        assert model in error
+
+    def test_build_command_refuses_a_fable_model_whoever_calls_it(self, ev: ModuleType) -> None:
+        with pytest.raises(ev.EvalError, match="REFUSED"):
+            ev.build_command("claude", "PROMPT", model="claude-fable-5-2")
+
+    @pytest.mark.parametrize("model", ["opus", "sonnet", "claude-opus-5-5", "haiku"])
+    def test_other_models_pass_the_fable_check(self, ev: ModuleType, model: str) -> None:
+        assert ev.refuse_fable(model) == model
+
+    def test_the_model_defaults_to_opus_when_none_is_given(self, ev: ModuleType) -> None:
+        assert ev.build_parser().parse_args([]).model == "opus"
+
     def test_a_missing_claude_binary_exits_two_without_a_dry_run(
         self, ev: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

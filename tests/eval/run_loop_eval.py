@@ -15,7 +15,8 @@ The four scenarios are ``pass3-warn``, ``pass3-block``, ``confined`` and ``red-f
 ``canned_findings.py`` for what each returns). The loop runs in full mode only.
 
 Options: ``-s/--scenario`` (one scenario, default all), ``-c/--claude`` (the claude executable), ``-M/--model``
-(default opus), ``-t/--timeout`` (seconds per scenario, default 1800), ``-p/--projects-dir`` (where claude keeps
+(default opus; a value that contains "fable" is refused with exit 2, in a dry run too),
+``-t/--timeout`` (seconds per scenario, default 1800), ``-p/--projects-dir`` (where claude keeps
 session transcripts, default ``~/.claude/projects``) and ``-d/--dry-run`` (print each scenario's command line and
 build nothing).
 
@@ -53,7 +54,13 @@ from types import ModuleType
 import build_fixture_patches
 import canned_findings
 import fixture_repo
-from run_validator_eval import DISABLE_INSTALLED_PLUGIN, HELP_TIMEOUT_SECONDS
+from run_validator_eval import (
+    DISABLE_INSTALLED_PLUGIN,
+    FABLE_REFUSAL,
+    HELP_TIMEOUT_SECONDS,
+    REFUSED_MODEL_FAMILY,
+    refuse_fable,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_DIR = REPO_ROOT / "bpe"
@@ -424,7 +431,12 @@ def build_command(
     Returns:
         The argv. The prompt follows ``-p`` directly, because ``--allowedTools`` takes a list and would swallow
         a prompt placed after it. Sessions are persisted, since the report reads the transcript.
+
+    Raises:
+        HarnessError: When the model names a Fable model; an eval never runs on Fable.
     """
+    if REFUSED_MODEL_FAMILY in model.lower():
+        raise HarnessError(FABLE_REFUSAL.format(model=model))
     argv = [
         claude,
         "-p",
@@ -723,7 +735,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run_loop_eval.py", description="Run the goal loop on a scratch project.")
     parser.add_argument("-s", "--scenario", choices=["all", *SCENARIOS], default="all", help="the scenario to run")
     parser.add_argument("-c", "--claude", default="claude", help="the claude executable")
-    parser.add_argument("-M", "--model", default=DEFAULT_MODEL, help="the model name or alias (default: opus)")
+    parser.add_argument(
+        "-M",
+        "--model",
+        type=refuse_fable,
+        default=DEFAULT_MODEL,
+        help="the model name or alias (default: opus; a Fable model is refused)",
+    )
     parser.add_argument(
         "-t", "--timeout", type=positive_seconds, default=DEFAULT_TIMEOUT_SECONDS, help="seconds per scenario"
     )

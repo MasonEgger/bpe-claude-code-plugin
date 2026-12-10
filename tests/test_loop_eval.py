@@ -751,6 +751,26 @@ class TestMain:
             harness.main(bad)
         assert raised.value.code == 2
 
+    @pytest.mark.parametrize("model", ["fable", "claude-fable-5-2", "Fable"])
+    @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+    def test_a_fable_model_is_refused_loudly(
+        self, harness: ModuleType, model: str, extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The claude path does not exist, so a missing guard fails this test and can never start a real session.
+        with pytest.raises(SystemExit) as raised:
+            harness.main(["--claude", str(tmp_path / "no-such-claude"), "--model", model, *extra])
+        assert raised.value.code == 2
+        error = capsys.readouterr().err
+        assert "REFUSED" in error
+        assert model in error
+
+    def test_build_command_refuses_a_fable_model_whoever_calls_it(self, harness: ModuleType, tmp_path: Path) -> None:
+        with pytest.raises(harness.HarnessError, match="REFUSED"):
+            harness.build_command("claude", tmp_path, "GOAL", model="fable")
+
+    def test_the_model_defaults_to_opus_when_none_is_given(self, harness: ModuleType) -> None:
+        assert harness.build_parser().parse_args([]).model == "opus"
+
     def test_a_claude_that_cannot_run_is_a_setup_problem(
         self, harness: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
