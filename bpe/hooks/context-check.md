@@ -34,13 +34,14 @@ The output shape is `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "ad
 The matcher is `Agent|SendMessage`.
 `Agent` carries the cold implement, validator, and fallback dispatches.
 `SendMessage` carries the warm fix and finalize continuations, which is where the 90 percent check after a finalize reads its line.
-`PostToolUse` fires after a tool call returns.
-The last assistant entry in the transcript is the request that issued the call, so the reading covers the parent context up to that request and excludes the report the call returned.
-It therefore trails by one report even for a synchronous dispatch.
-Agent dispatches in current Claude Code sessions can also return asynchronously.
-In that case the hook may fire when the dispatch launches, not when it completes, and the reading lags by one more dispatch.
-This file does not claim which of the two a given session uses; the 5-point gap between the two checkpoint thresholds (90 after a finalize, 95 after any dispatch) absorbs the lag.
-Fire timing was not established by running a live session; verify with `claude --debug` if the distinction matters.
+`PostToolUse` fires when the tool call returns its result.
+In the 0.7.6 loop eval (Claude Code 2.1.341, headless `claude -p`, 27 dispatches), every `Agent` call returned its report as the tool result, so the hook fired after the report came back.
+Every `SendMessage` call returned a launch acknowledgment at once, so the hook fired at launch; the report arrived seconds later as a task notification, and no hook fired then.
+The reading comes from the last parent assistant entry written to the transcript when the hook runs: the request that issued the call, or, when that entry is not yet written, the API response before it.
+Either way it excludes the report the call produced and trails by at most that report and one API response; it never trailed a further dispatch.
+The 5-point gap between the two checkpoint thresholds (90 after a finalize, 95 after any dispatch) absorbs that lag.
+An interactive session can return an `Agent` call as a launch acknowledgment too, with the report arriving later; the hook then fires at launch, as it does for `SendMessage`.
+That case was not measured in the eval.
 
 ## Fail-Open Contract
 

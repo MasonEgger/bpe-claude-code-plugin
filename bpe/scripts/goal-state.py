@@ -8,6 +8,7 @@
 
 Usage:
     goal-state.py [--state PATH] tree
+    goal-state.py [--state PATH] base
     goal-state.py [--state PATH] snapshot
     goal-state.py [--state PATH] compare
     goal-state.py [--state PATH] path
@@ -22,6 +23,11 @@ tree
     Print a tree id for the working tree, untracked files included and ignored
     files left out. The id comes from a temporary copy of the index, so the real
     index and every file stay as they were.
+base
+    Print the merge base of HEAD and the default branch, the first of these that
+    resolves: origin/HEAD's target, origin/main, origin/master, local main, local
+    master. Remote-tracking refs come first because a local main can be stale.
+    Exits 1 when none exists. It reads only, so a validator may run it.
 snapshot
     Record the tuple {tree, head, index_tree, stash_count, worktree_count} under
     the "tuple" key of the state file and print it as JSON. index_tree is the
@@ -56,25 +62,33 @@ check-block
     Read a findings block (plain JSON, or inside a fenced block) and compare its
     top-level "tree" with the recorded tuple's tree. Prints {"status": "fresh"}
     and exits 0 when they match; prints {"status": "stale", ...} and exits 2 when
-    they differ. A block with no "tree" is untied: status "untied", a note on
-    stderr, and exit code 0.
+    they differ. A block with no "tree" is untied: it prints {"status": "untied",
+    ...} and exits 2, like a stale block, because a block that names no tree
+    cannot vouch for the one on disk.
+    The orchestrator's synthesized finalize-test-failure block is never sent
+    through this command; it names no tree by design.
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
     Prints {"confined": true} when the block holds no block finding, every
-    changed file is named by a finding's "file" or is a test path, and added plus
-    deleted lines total at most --bound (default 40). Otherwise prints
+    changed file is named by a finding (its "file", or the path part of an entry
+    in its "sites": the text before the first ":" or whitespace) or is a test
+    path, and added plus deleted lines total at most --bound (default 40).
+    Otherwise prints
     {"confined": false, "reasons": [...]} with one reason per failing rule.
     A binary file counts as over the bound. Exit code 0 either way.
 
 State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
-validator_ids, probes_dir, class_sites, tuple. Run-scoped (start-batch keeps
+validator_ids, probes_dir, class_sites, tuple, fix_delta (the latest passing
+Fix-Report's Delta, read by a cold confirm), reportless_validator (the iter on
+which a validator already ended with no report). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, and any other key set by hand.
 
 Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
-2 (mismatch or stale, with the JSON classification on stdout).
+2 (mismatch, stale, or untied, with the JSON classification on stdout).
 """
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -95,8 +109,21 @@ TUPLE_KEY = "tuple"
 DEFAULT_BOUND = 40
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n```", re.DOTALL)
+# A class finding's site is "path:line (note)", "path via note", or a bare path; the path ends at the first match.
+SITE_PATH_END = re.compile(r"[:\s]")
 # The state schema: start-batch clears BATCH_SCOPED keys and keeps everything else (run-scoped).
-BATCH_SCOPED = ("batch", "iter", "executor_id", "validator_ids", "probes_dir", "class_sites", TUPLE_KEY)
+BATCH_SCOPED = (
+    "batch",
+    "iter",
+    "executor_id",
+    "validator_ids",
+    "probes_dir",
+    "class_sites",
+    TUPLE_KEY,
+    "fix_delta",
+    "reportless_validator",
+)
+MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas",)
 TEST_DIRS = frozenset({"tests", "test"})
 REPO_STATE_FIELDS = ("head", "index_tree", "stash_count", "worktree_count")
@@ -173,6 +200,50 @@ def tree_id(repo: Path) -> str:
         The tree id.
     """
     return temp_index_tree(repo, add_all=True)
+
+
+def default_branch(repo: Path) -> str:
+    """Resolve the default branch, remote-tracking refs before local branches.
+
+    The order is origin/HEAD's target, origin/main, origin/master, local main, local master.
+    A local main can lag the remote, so it is tried only when no remote-tracking ref resolves.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        A ref name that git can resolve.
+
+    Raises:
+        GoalStateError: When none of origin/HEAD, origin/main, origin/master, main, or master exists.
+    """
+    candidates: list[str] = []
+    with contextlib.suppress(GoalStateError):
+        candidates.append(git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"))
+    candidates += [f"refs/remotes/origin/{name}" for name in ("main", "master")]
+    candidates += [f"refs/heads/{name}" for name in ("main", "master")]
+    for ref in candidates:
+        try:
+            git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        except GoalStateError:
+            continue
+        return ref
+    raise GoalStateError("no default branch found; tried origin/HEAD, origin/main, origin/master, main, and master")
+
+
+def merge_base(repo: Path) -> str:
+    """Find the merge base of HEAD and the default branch.
+
+    Args:
+        repo: Any directory inside the repository.
+
+    Returns:
+        The merge base commit id.
+
+    Raises:
+        GoalStateError: When there is no default branch or no merge base.
+    """
+    return git(repo, "merge-base", default_branch(repo), "HEAD")
 
 
 def head_id(repo: Path) -> str:
@@ -427,6 +498,11 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     findings = block.get("findings")
     entries = [item for item in findings if isinstance(item, dict)] if isinstance(findings, list) else []
     named = {str(item.get("file", "")).removeprefix("./") for item in entries}
+    # A class finding's sites name files too; a site reads "path:line (note)" or is a bare path.
+    for item in entries:
+        sites = item.get("sites")
+        if isinstance(sites, list):
+            named.update(SITE_PATH_END.split(str(site).strip(), maxsplit=1)[0].removeprefix("./") for site in sites)
     reasons: list[str] = []
     if block.get("verdict") == "block" or any(item.get("severity") == "block" for item in entries):
         reasons.append("a block finding is present")
@@ -452,6 +528,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state", type=Path, default=None, help="state file (default: <git-dir>/bpe/goal-state.json)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tree", help="print a tree id for the working tree")
+    commands.add_parser("base", help="print the merge base of HEAD and the default branch")
     commands.add_parser("snapshot", help="record the tuple and print it")
     commands.add_parser("compare", help="compare the repository with the recorded tuple")
     commands.add_parser("path", help="print the state file path")
@@ -489,6 +566,9 @@ def run(args: argparse.Namespace, repo: Path) -> int:
     command: str = args.command
     if command == "tree":
         print(tree_id(repo))
+        return EXIT_OK
+    if command == "base":
+        print(merge_base(repo))
         return EXIT_OK
     path = state_path(repo, args.state)
     if command == "path":
@@ -537,10 +617,8 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         raise GoalStateError("no snapshot is recorded; run snapshot first")
     if command == "check-block":
         status, detail = check_block(read_block(args.file), recorded)
-        if status == "untied":
-            print(f"untied: {detail}", file=sys.stderr)
         print(json.dumps({"status": status, "detail": detail}))
-        return EXIT_MISMATCH if status == "stale" else EXIT_OK
+        return EXIT_MISMATCH if status in MISMATCH_STATUSES else EXIT_OK
     result = compare(repo, recorded)
     print(json.dumps(result))
     return EXIT_OK if result["status"] == "same" else EXIT_MISMATCH

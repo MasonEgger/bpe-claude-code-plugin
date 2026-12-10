@@ -55,14 +55,27 @@ otherwise batch-<n> in order. Columns:
     Batch               the name above.
     Implement dispatch  the implement dispatch's description.
     Passes              validator passes and final-sweep passes (a sweep-kind dispatch
-                        to the step-executor is a fix, not a pass).
+                        to the step-executor is a fix, not a pass). A continuation is
+                        never a pass. Review dispatches of one batch whose prompts carry
+                        the same "Iteration: N" line are one pass, whatever sent them
+                        again (a cold redispatch after a failed length-cap resend, a
+                        redispatch after a stale block, a report-less validator sent
+                        again, or a redispatch after a voided pass). A review dispatch
+                        whose prompt has no Iteration line is a new pass unless its
+                        previous dispatch in the batch is a continuation to a validator
+                        agent (a length-cap resend that errored or returned no block).
+                        A cold implement dispatch inside the batch starts the iterations
+                        over, so a batch redone after a reset counts its passes again.
+                        The prompt is read only for that number and is never printed.
     Pass 3              yes when Passes is 3 or more.
-    Stop                resume, checkpoint, or cap: the first assistant text after the
-                        batch's first dispatch starts, and before the next batch's first
-                        dispatch starts, that holds the first line of the RESUME block,
-                        a line starting "CHECKPOINT:", or "dispatch cap reached"; empty
-                        when no such message exists. A batch that stopped and was rerun
-                        in the same session shows the stop that interrupted it.
+    Stop                every stop label in the batch's window, in order and comma-separated
+                        (resume, checkpoint, or cap). The window runs from the batch's first
+                        dispatch start to the next batch's first dispatch start; a message
+                        counts when it holds the first line of the RESUME block, a line
+                        starting "CHECKPOINT:", or "dispatch cap reached". A label repeated
+                        with no dispatch of the batch started between the two messages is one
+                        stop. Empty when the window has none. A batch that stopped and was
+                        rerun in the same session shows the stops that interrupted it.
     Minutes             summed dispatch minutes.
     Cache-read, Output  summed token usage.
     Idle min            gaps over 10 minutes between the end of one dispatch (its last
@@ -119,6 +132,8 @@ KIND_BY_FIRST_WORD = {
     "sweep": "sweep",
 }
 MODE_LINE = re.compile(r"^\s*Mode:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
+# The pass number the orchestrator sends a validator or final-validator, such as "Iteration: 2" or "**Iteration:** 2".
+ITERATION_LINE = re.compile(r"^[\s*-]*Iteration\**\s*[:=]\**\s*(\d+)", re.IGNORECASE | re.MULTILINE)
 KIND_ORDER = ("implement", "validator", "fix", "finalize", "sweep", "other")
 IDLE_GAP_MINUTES = 10
 FINDINGS_BLOCK = re.compile(r"^[ \t]*```(?:findings|json)[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL | re.MULTILINE)
@@ -179,6 +194,7 @@ class Dispatch:
     target: str | None = None
     continuation: bool = False
     kind: str = "other"
+    iteration: int | None = None
     usage: Usage = field(default_factory=Usage)
 
     @property
@@ -205,8 +221,32 @@ class Batch:
 
     @property
     def passes(self) -> int:
-        """Validator and final-sweep review dispatches in the batch."""
-        return sum(1 for dispatch in self.dispatches if is_review_pass(dispatch))
+        """Validator and final-sweep review passes in the batch.
+
+        Review dispatches that carry the same iteration are one pass, because the playbook sends a
+        validator again with the same iteration whenever the pass itself has to be redone. A cold
+        implement dispatch inside the batch starts the count of iterations over, because a batch
+        redone after a reset reviews a new tree from pass 1. A review dispatch with no iteration is
+        a new pass unless it comes right after a continuation to a validator, which makes it the
+        cold redispatch of a failed length-cap resend.
+        """
+        count = 0
+        seen_iterations: set[int] = set()
+        previous: Dispatch | None = None
+        for dispatch in sorted(self.dispatches, key=lambda item: item.start):
+            if dispatch.kind == "implement" and not dispatch.continuation:
+                seen_iterations.clear()
+            if is_review_pass(dispatch):
+                if dispatch.iteration is not None:
+                    new_pass = dispatch.iteration not in seen_iterations
+                    seen_iterations.add(dispatch.iteration)
+                else:
+                    resent = previous is not None and previous.continuation and "validator" in previous.subagent_type
+                    new_pass = not resent
+                if new_pass:
+                    count += 1
+            previous = dispatch
+        return count
 
     @property
     def pass_3(self) -> str:
@@ -496,6 +536,9 @@ def scan_parent(session: Path, since: datetime | None, until: datetime | None) -
                         name=get_str(tool_input, "name"),
                     )
                     dispatch.kind = classify(dispatch.description)
+                    iteration_match = ITERATION_LINE.search(get_str(tool_input, "prompt") or "")
+                    if iteration_match:
+                        dispatch.iteration = int(iteration_match.group(1))
                 elif name == "SendMessage":
                     summary = get_str(tool_input, "summary") or ""
                     dispatch = Dispatch(
@@ -797,6 +840,31 @@ def add_idle_minutes(batches: list[Batch]) -> None:
             batch_of[id(earlier)].idle_minutes += gap
 
 
+def stops_in_window(
+    events: ParentEvents, start: datetime, end: datetime | None, dispatch_starts: list[datetime]
+) -> str:
+    """List the stop labels of a batch's window.
+
+    Args:
+        events: The parent events, holding each stop message's timestamp and label.
+        start: When the batch's first dispatch started; a stop must come after it.
+        end: When the next batch's first dispatch started, or None for the last batch.
+        dispatch_starts: When each dispatch of the batch started.
+
+    Returns:
+        The labels in order, comma-separated. A label equal to the previous kept one is dropped
+        when no dispatch of the batch started between the two messages.
+    """
+    kept: list[tuple[datetime, str]] = []
+    for stamp, label in events.stops:
+        if not label or stamp <= start or (end is not None and stamp >= end):
+            continue
+        if kept and kept[-1][1] == label and not any(kept[-1][0] < begun < stamp for begun in dispatch_starts):
+            continue
+        kept.append((stamp, label))
+    return ", ".join(label for _, label in kept)
+
+
 def build_batches(dispatches: list[Dispatch], events: ParentEvents) -> list[Batch]:
     """Group, name, and measure the batches of a run.
 
@@ -816,14 +884,7 @@ def build_batches(dispatches: list[Dispatch], events: ParentEvents) -> list[Batc
 
         # A stop belongs to the batch it interrupts or ends: from its first dispatch to the next batch's first.
         next_start = starts[index + 1] if index + 1 < len(batches) else None
-        batch.stop = next(
-            (
-                label
-                for stamp, label in events.stops
-                if label and stamp > starts[index] and (next_start is None or stamp < next_start)
-            ),
-            "",
-        )
+        batch.stop = stops_in_window(events, starts[index], next_start, [item.start for item in batch.dispatches])
     add_idle_minutes(batches)
     return batches
 

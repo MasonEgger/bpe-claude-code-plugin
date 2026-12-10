@@ -19,6 +19,7 @@ just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
 just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the seeded fixtures, 3 runs each on opus by default; not part of check
+just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
@@ -46,16 +47,19 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires two Python hooks; each has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
 
 ### Tests and the Validator Eval
 
 Everything here lives outside `bpe/` and does not ship.
 `tests/fixtures/seeded/` holds three planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
-`just validator-eval` is the only recipe that calls a model, so it stays out of `just check`.
-The `--agent` path of `run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
-The fallback path, a parent prompt that dispatches the validator through the Agent tool, has not run against a model.
+`just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
+`run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
+`build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
+`run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
+`run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
+The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
 
 ### Fixed Shapes Come From Scripts
 
@@ -98,13 +102,17 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 `goal.md` holds only the completion condition, an instruction to read the Orchestrator Playbook once per context, and the hard rules; the procedure itself lives in `validator-protocol.md`, so changing it needs no regeneration.
 The playbook path in `goal.md` is the absolute plugin root, filled in by the renderer, because the `/goal` orchestrator cannot resolve `${CLAUDE_PLUGIN_ROOT}`.
 `/bpe:goal` refuses a plan whose sections lack a `**Tools:**` or `**Batch:**` line (`check-artifacts.py plan.md todo.md` must exit 0 first); a section with `**Tools:** none` gets no per-batch validator pass and is covered only by the final sweep.
-The parent session is the orchestrator and makes exactly one dispatch per turn.
+The parent session is the orchestrator and makes exactly one dispatch at a time.
+In a headless run the evaluator need not end the turn between dispatches, and the sequential rule still holds.
+`goal.md` carries no clause that counts a stop as met: a stop is ended by the user (`/goal clear`, or an instruction to continue), and a stop-hook re-prompt gets the same block again and nothing else.
 
 Per batch: the executor implements (uncommitted), the validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
 The loop is review, confirm, confirm, stop: pass 1 hunts, later passes are scoped to the fix delta and what is still open, and the only stop the loop itself produces is a `block` at pass 3 (every other stop is in the playbook's `## Stops` table).
 The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction does not lose it.
 At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
+The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
+A sweep that ends clean with new info findings commits them in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 
 ### Model Tiers

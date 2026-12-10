@@ -37,7 +37,7 @@ Populate every required section. Pull content from this conversation:
 - Suggested skills for next session (which skills the next `/bpe:execute-plan` should invoke at its hardened skill-loading step; see "Suggested Skills Populating Rule" in the reference)
 - Follow-Ups (only when the dispatch carried `Info findings:`)
 
-If `.ai-sessions/implementation-notes.md` exists and contains a `## Step <N>` section for the step this summary covers, extract its bullets and add a `## Deviations from Plan` section to the session summary with them.
+If `.ai-sessions/implementation-notes.md` exists and contains a `## Step <N>` section for the step this summary covers, extract its bullets and add a `## Deviations from Plan` section to the session summary with them, in the position the session summary template in the format reference gives it.
 Then remove that `## Step N` section from `implementation-notes.md`: keep the file if other sections remain, else delete the file.
 The entry format (`- Plan said: <what>` / `- Deviated: <what actually happened>` / `- Impact: <consequence>` under a `## Step N` heading) is defined in the format reference ("implementation-notes.md Format" section).
 

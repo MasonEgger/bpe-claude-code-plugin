@@ -1,7 +1,7 @@
 ---
 name: apply-review
 description: Load saved review feedback from /bpe:review and apply changes to the reviewed artifact
-argument-hint: "[feedback-json-path] (optional; defaults to the most recent /tmp/bpe-review-*-feedback.json)"
+argument-hint: "[feedback-json-path] (optional; defaults to the most recent ${TMPDIR:-/tmp}/bpe-review-*-feedback.json)"
 model: opus
 disable-model-invocation: true
 ---
@@ -14,7 +14,7 @@ Consume the feedback JSON written by `/bpe:review` and apply the user's annotati
 
 If the user passed a feedback path as an argument, use that file. This is the escape hatch for replaying an older review or for the case where the user ran two reviews in parallel and the wrong one is "most recent."
 
-Otherwise, find the most recent feedback JSON in the temp directory (`/bpe:review` generates the path with `mktemp`, which honors `$TMPDIR`):
+Otherwise, find the most recent feedback JSON in the temp directory (`/bpe:review` generates the path with `mktemp`, which honors `$TMPDIR`; the server's PID and URL files are always under literal `/tmp`, and only the page and feedback paths follow `$TMPDIR`):
 
 ```bash
 ls -t "${TMPDIR:-/tmp}"/bpe-review-*-feedback.json 2>/dev/null | head -1

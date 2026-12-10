@@ -41,7 +41,8 @@ grep -q '^commit-msg\.md$' .gitignore && echo "gitignore commit-msg.md: ok" || e
 grep -q '^goal\.md$' .gitignore && echo "gitignore goal.md: ok" || echo "gitignore goal.md: MISSING"
 grep -cE '^\*\*(Tools|Validator consults):\*\*' plan.md 2>/dev/null || echo 0
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md
-git log --format=%s "$(git merge-base main HEAD)"..HEAD | grep -c '^Apply final sweep fixes$' || echo 0
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base
+git log --format=%s "$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)"..HEAD | grep -cE '^(Apply final sweep fixes|Record final sweep follow-ups)$' || echo 0
 ```
 
 Then resolve the verification command through a three-stage cascade:
@@ -62,8 +63,9 @@ The resolved command need not be a test runner; for a prose or config project it
 - `git status --short` is non-empty. Tell the user: "Refusing to start with uncommitted or untracked changes. The goal loop's interruption recovery resets the tree to HEAD (`git reset --hard && git clean -fd`) and would destroy them. Commit or stash first."
 - `plan.md` or `todo.md` is missing.
 - `check-artifacts.py plan.md todo.md` exits 1. Print its output and tell the user to repair plan.md or todo.md and re-run (re-render todo.md with `render-artifact.py todo --output todo.md` after a plan fix). This includes a legacy plan with no `**Tools:**` line (a `**Validator consults:**` block only) or no `**Batch:**` line; the fix is to add those lines to each section.
-- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" exists on the branch since main. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed its fixes."
+- Zero unchecked items in `todo.md`, and a commit with the subject "Apply final sweep fixes" or "Record final sweep follow-ups" exists on the branch since the default branch. Tell the user: "The run is finished: every todo item is checked and the final sweep already committed."
 - Zero unchecked items in `todo.md` in step mode. Tell the user: "Step mode has no final sweep; there is nothing left to run."
+- `goal-state.py base` exits 1 in full or section mode (step mode has no final sweep and skips this check). Tell the user: "No default branch found (origin/HEAD, origin/main, origin/master, main, or master); the final sweep needs one to diff against. Run `git remote set-head origin --auto` or create the branch."
 - `commit-msg.md` is not gitignored. Tell the user to add it and re-run.
 - `goal.md` is not gitignored. Tell the user to add it and re-run; this command writes the `/goal` block there as a working artifact.
 - The verification-command cascade resolves nothing: no manifest match, no `**Verification command:**` field in spec.md, and the user didn't supply one.
@@ -71,7 +73,8 @@ The resolved command need not be a test runner; for a prose or config project it
 Zero unchecked items in full or section mode, with no sweep commit on the branch, is not a refusal.
 Say "Every todo item is checked; this run goes straight to the final sweep." and continue.
 In section mode, "zero unchecked items" means zero under the named section.
-A branch whose earlier sweep returned clean has no sweep commit, so a resumed run sweeps it again; that costs one final-validator dispatch and changes nothing.
+A branch whose earlier sweep returned clean with no info findings has no sweep commit, so a resumed run sweeps it again; that costs one final-validator dispatch and changes nothing.
+A clean sweep with new info findings commits them, and one with none commits nothing.
 
 The Tools-block count from pre-flight is informational, not a refusal trigger.
 Every section has a `**Tools:**` line by this point (`check-artifacts.py` refused the plan otherwise); a count of zero means every line reads `none`, and the orchestrator skips the validator loop.
@@ -105,7 +108,7 @@ Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; 
 
 No condition names `.ai-sessions/lessons.md`.
 A lesson is written by a finalize dispatch and travels in that batch's commit, so "all commits are pushed" already covers it.
-A clause about lessons gave the orchestrator something to satisfy that it has no way to commit: in a 0.7.5 scratch run it stopped with RESUME after a clean sweep to record one.
+A clause about lessons would give the orchestrator something it has no way to commit, and an orchestrator that reads it as unmet stops with RESUME after a clean sweep.
 
 ## Step 3: Write the `/goal` Argument to `goal.md`
 
@@ -153,8 +156,9 @@ A continuation `Failure: context exhausted` also does not halt; it takes the col
 A `CHECKPOINT:` block is a pause, not a failure: the orchestrator echoes it and STOPs; see "Resuming from a CHECKPOINT" below.
 The orchestrator playbook (`validator-protocol.md` "## Orchestrator Playbook") instructs the parent to echo its `### RESUME` block verbatim before stopping.
 That block is the recovery cheat-sheet; the paths below cover the common failure modes in more detail.
-goal.md's condition carries a clause meant to count a closing CHECKPOINT: or RESUME block as met (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in); `/goal @goal.md` resumes the run.
-If the stop hook re-prompts after such a stop, the orchestrator re-echoes the same block and stops again with no dispatch.
+The `/goal` evaluator does not count a stop as met, so it may re-prompt; the orchestrator then repeats its block and does nothing else.
+You end the stop: `/goal clear`, or tell the session to continue once the root cause is fixed.
+The state file keeps the run either way, and `/goal @goal.md` resumes it.
 
 ### Resume steps
 
@@ -182,13 +186,13 @@ If the stop hook re-prompts after such a stop, the orchestrator re-echoes the sa
 ### Resuming from a CHECKPOINT
 
 When the playbook ends a turn with a `CHECKPOINT:` block, the context is nearly full and nothing is wrong.
-The `/goal` condition's clause is meant to accept the CHECKPOINT: block as a stop (in the 0.7.5 release run the stop hook rejected a RESUME stop with the clause present and re-prompted until the user stepped in), and `/goal @goal.md` resumes.
 Run `/clear`, then `/goal @goal.md`.
 No regeneration is needed: goal.md carries the condition, and a fresh context reads the playbook before its first dispatch.
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
 The next run starts at the first `- [ ]`.
 A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.
 The state file (`goal-state.json` in the git directory) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
+A saved block the orchestrator synthesized after a red finalize (`finalize-test-failure`) names no tree and is resumed by resending its fix, not by a validator pass.
 
 ### When to regenerate goal.md
 
@@ -200,4 +204,5 @@ Re-run `/bpe:goal` before `/goal @goal.md` if any of these changed since the las
   Editing `references/validator-protocol.md` "## Orchestrator Playbook" takes effect on the next turn with no regeneration.
 - **Template change.** Editing `templates/goal.md.tmpl` still requires re-running `/bpe:goal` to rewrite goal.md.
 
-Do NOT `/goal clear` unless you want to abandon the current goal entirely. `clear` resets the evaluator's state; the next `/goal @goal.md` starts a fresh loop and the transcript loses the failure context.
+`/goal clear` ends the evaluator's loop.
+It does not touch the state file, so the next `/goal @goal.md` resumes the run from the first `- [ ]`; use it to end a stop, and not while a dispatch is outstanding.

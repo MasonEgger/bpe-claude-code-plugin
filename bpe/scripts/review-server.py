@@ -461,7 +461,7 @@ def inject_runtime_helpers(html_text: str) -> str:
 def inject_save_script(html_text: str, artifact_path: str, feedback_name: str) -> str:
     """Inject the Save, Copy, and Download controls and their script before </body>.
 
-    The review page template (the #17 generation path) ships only the Save
+    The page the review skill writes ships only the Save
     button and the comment boxes; the Copy JSON and Download JSON controls are
     added here at serve time, so any already-generated page gains them. Save
     posts to the relative '/save' on the same origin, so the target is never

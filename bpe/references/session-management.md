@@ -83,11 +83,18 @@ _Omit this section entirely if the session was not driven by `/goal` / `/bpe:goa
 - {Interesting patterns, noteworthy moments, or highlights}
 - ...
 
+## Deviations from Plan
+
+_Optional. Holds the bullets absorbed from `.ai-sessions/implementation-notes.md` for the step the summary covers. Leave this section out when there are none._
+
+- {Plan said / Deviated / Impact, as the notes file records them}
+- ...
+
 ## Follow-Ups
 
-_Optional. Leave this section out when the batch has no `info` findings._
+_Optional. Leave this section out when the dispatch carried no `Info findings:` block._
 
-- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding}
+- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding; the final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep"}
 - ...
 
 ## Suggested Skills for Next Session
@@ -314,6 +321,8 @@ This list is canonical; the two skills conform to it.
 `## Project overview` carries the project's mission, what it is and where it is going; there is no separate mission section.
 `## Starting context`, `## Available tooling`, `## Invariants`, `## Roadmap / phase log`, and `## Goals` are each defined in their own section below.
 `## Goals` is the What: the project as it behaves today, one entry per feature, edited in place as the project evolves rather than appended to (see "Goals Section (spec.md)").
+`## External tool candidates` is optional.
+`/bpe:plan` writes it, directly after `## Available tooling`, to cache tool discovery results; it is not a canonical section and the checker ignores it there.
 `## Non-goals` records what the project deliberately does not do, permanently.
 `## Component boundaries` is a standing description of the project's independently implementable components, with their inputs, outputs, and responsibilities, edited in place.
 `## Success criteria` is a standing description of how a reader tells the project works, edited in place.
@@ -327,6 +336,8 @@ The blindspot pass in `/bpe:brainstorm` (Step 0) and `/bpe:retrofit` (procedure 
 This section is the canonical definition of that record; both skills conform to it.
 
 - **Format**: an H2 heading, `## Starting context`, followed by the user's context answer verbatim. Do not paraphrase, summarize, or clean up the user's words.
+  When the answer is recorded after the project started (a retrofit migration), one line comes first:
+  `Recorded YYYY-MM-DD, when <occasion>, in answer to "<the question>":`, then the answer verbatim.
 - **Placement**: between `# <title>` and `## Project overview` in spec.md.
 - **Purpose**: calibrates the plan writer and the validator. `/bpe:plan` reads it to pitch step granularity to what the user already knows; the `bpe:validator` agent reads it to weight findings against the user's stated familiarity.
 
@@ -338,7 +349,11 @@ This section is the canonical definition of that record; both skills conform to 
 - **Format**: an H2 heading, `## Available tooling`, followed by one intro sentence, then labeled fields in this order: `**MCPs:**` (bullet list), `**Skills:**` (bullet list), `**Verification command:**` (optional single line, see below), `**Notes:**` (free-form validator guidance). Empty MCP and skill lists are valid; the section still exists so plan.md has a known structure to read.
 - **Placement**: after `## Invariants`, before `## Roadmap / phase log` in spec.md.
 - **Purpose**: `/bpe:plan` propagates the MCP and skill lists to per-section `**Tools:**` declarations in plan.md (legacy plans: `**Validator consults:**`); `/bpe:goal` passes them to the `bpe:validator` agent when dispatching it.
-- **Verification command field**: a single line, `**Verification command:** <command>`, e.g. `**Verification command:** vale docs/`. Written only when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod). `/bpe:goal`'s pre-flight resolves its verification command through a cascade: manifest autodetect, then this field, then asking the user. Exit 0 of the resolved command is the goal condition's success signal, so the command must succeed only when the work is verifiably done.
+- **Verification command field**: a single line, `**Verification command:** <command>`, e.g. `**Verification command:** vale docs/`.
+  `/bpe:brainstorm` and `/bpe:retrofit` write it when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod).
+  `/bpe:init` offers to record any resolved command when the line is absent and never changes an existing line.
+  `/bpe:goal`'s pre-flight resolves its verification command through a cascade: manifest autodetect, then this field, then asking the user, so the field decides the command only when no manifest matches.
+  Exit 0 of the resolved command is the goal condition's success signal, so the command must succeed only when the work is verifiably done.
 
 ## Invariants Section (spec.md)
 

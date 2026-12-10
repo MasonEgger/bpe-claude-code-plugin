@@ -248,6 +248,31 @@ class TestPlanRules:
         assert exit_code == 1
         assert rules_of(printed) == ["plan-batch-missing"]
 
+    def test_two_steps_with_the_same_title_in_one_section_fail_naming_both(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], workdir: Path
+    ) -> None:
+        # The task marker is not part of the title, so "Build the thing (task)" repeats Step 1.
+        plan = CLEAN_PLAN.replace("### Step 2: Document the thing (task)", "### Step 2: Build the thing (task)")
+        (workdir / "plan.md").write_text(plan)
+
+        exit_code, printed = run_checker(checker, capsys, [workdir / "plan.md"])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["plan-step-duplicate-title"]
+        assert "Step 1" in printed[0]
+        assert "Step 2" in printed[0]
+
+    def test_the_same_title_in_two_sections_passes(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], workdir: Path
+    ) -> None:
+        plan = CLEAN_PLAN.replace("### Step 1: Ship the thing", "### Step 1: Build the thing")
+        (workdir / "plan.md").write_text(plan)
+
+        exit_code, printed = run_checker(checker, capsys, [workdir / "plan.md"])
+
+        assert exit_code == 0
+        assert printed == []
+
 
 class TestTodoRules:
     """Rules that apply to todo.md, alone or against plan.md."""

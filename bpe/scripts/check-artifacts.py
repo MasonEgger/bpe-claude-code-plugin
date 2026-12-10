@@ -23,6 +23,11 @@ Lines inside code fences are never read as headings.
     plan-step-heading   A `### Step` heading does not read `### Step N: <title>` with an optional trailing ` (task)`.
     plan-step-order     Step numbers in a section do not run 1, 2, 3, and so on with no gaps or repeats.
                         Numbering restarts at 1 in each section.
+    plan-step-duplicate-title
+                        Two steps in one section have the same title (a trailing ` (task)` is not part of the title).
+                        The message names both step numbers.
+                        render-artifact.py carries todo.md marks by section heading and title, so two such steps
+                        would share one check.
     plan-tools-missing  The section has no `**Tools:**` line before its first step (`**Tools:** none` counts).
     plan-batch-missing  The section has no `**Batch:**` line before its first step, and not every step has its own.
 
@@ -55,6 +60,7 @@ A heading check has false positives ("### OAuth 2.0 Login" reads as a version) a
 Exit codes:
     0  No hard failure was found; warnings, if any, were printed.
     1  At least one hard failure was found.
+    2  Bad arguments (an argparse usage error).
 """
 
 from __future__ import annotations
@@ -209,6 +215,17 @@ def parse_plan(path: Path, text: str) -> tuple[list[PlanSection], list[Problem]]
                     )
                 )
             expected_number = number + 1
+            earlier = next((step for step in current.steps if step.title == heading[2]), None)
+            if earlier is not None:
+                problems.append(
+                    Problem(
+                        path,
+                        line_number,
+                        "plan-step-duplicate-title",
+                        f"Step {earlier.number} and Step {number} in '{current.heading}' "
+                        f"share the title '{heading[2]}'",
+                    )
+                )
             current_step = PlanStep(number=number, title=heading[2])
             current.steps.append(current_step)
         elif TOOLS_LINE.match(line) and current.step_heading_count == 0:

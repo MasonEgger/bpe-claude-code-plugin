@@ -124,7 +124,7 @@ Feature step titles carry no marker.
 
 7. Update documentation with [specific updates]
 
-8. Verify meaningful test coverage of YOUR application logic and run `just check`
+8. Verify meaningful test coverage of YOUR application logic and run the project's verification command (the one /bpe:goal resolves)
 ```
 
 ### Task template (non-TDD generic)
@@ -237,11 +237,12 @@ Use the flag when the session pool already covers the project domain or when the
 
 ### Caching results to spec.md
 
-After Pass 2 returns usable results, append them to spec.md under a `## External tool candidates` section.
+After Pass 2 returns usable results, add them to spec.md under a `## External tool candidates` section, without writing spec.md directly.
 If the section is absent, create it directly after `## Available tooling`.
+Write the whole spec with the new section to `<scratch-dir>/spec.md` (a `mktemp -d` directory), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` on it and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms.
+On a no, keep the candidates for this run only and say so.
 Keep each candidate on its own line in the agent's `<name> :: <note> :: <source>` shape so provenance survives.
 On later `/bpe:plan` runs, skip Pass 2 when `## External tool candidates` is already populated and reuse the cached list.
-(Re-running discovery with a `--refresh-discover` flag is future work, not yet implemented.)
 A `no relevant results` return caches nothing: leave spec.md untouched and tell the user discovery found nothing.
 
 ## Per-section Tools block
@@ -323,6 +324,7 @@ Also create a @todo.md that:
 Do not write todo.md by hand.
 After plan.md is written, render it: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py todo --output todo.md`.
 Use `--output`, never a shell redirect onto todo.md: the shell truncates the file before the script reads the `[x]` marks it must carry over.
+The marks carry over by section heading and step title, so give every step in a section its own title; `check-artifacts.py` rejects two steps in one section with the same title.
 Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md` and repair plan.md until it exits 0, re-rendering todo.md after each repair.
 
 The spec is in the file called @spec.md

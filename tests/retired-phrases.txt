@@ -9,3 +9,31 @@ convergence extension
 cap not reached
 at the start of every turn
 contains any new lessons captured during the run
+also met, for now
+re-echo
+0.7.5 release run
+0.7.5 scratch run
+Plans written before 0.6.0
+written before 0.7.3
+a note on stderr, and exit code 0
+The validator returns `Failure:`
+which is their only record
+merge-base main HEAD
+dispatches it through the Agent tool
+step 5 overwrites the file
+append them to spec.md
+Otherwise it binds to `127.0.0.1`
+the #17 generation path
+loops without a limit
+refresh-discover
+and run `just check`
+No network unless the section's Tools block allows it
+This skill should be used when the user asks to "set up bpe"
+(Moved from the Agent)
+One dispatch (Agent or SendMessage) per turn
+same file and rule, the line optional
+makes no second commit.
+origin/HEAD, else main, else master
+found (origin/HEAD, main, or master)
+Fire timing was not established by running a live session
+it can lag a further dispatch when Agent calls return asynchronously

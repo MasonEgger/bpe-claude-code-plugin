@@ -262,6 +262,7 @@ class RunBuilder:
         agent_type: str = "bpe:step-executor",
         end: int | None = None,
         text: str = "",
+        prompt: str = "",
     ) -> None:
         """Add an Agent dispatch whose subagent works until minute end.
 
@@ -271,6 +272,7 @@ class RunBuilder:
             agent_type: The subagent_type to record.
             end: Minute of the subagent's last entry; defaults to the start minute.
             text: The subagent's final report, delivered to the parent; none when empty.
+            prompt: The dispatch prompt; none is recorded when empty.
         """
         self.count += 1
         agent_id = f"agent{self.count:02d}"
@@ -278,6 +280,8 @@ class RunBuilder:
         call = agent_call(minute, call_id, description)
         block = call["message"]["content"][0]  # type: ignore[index]
         block["input"]["subagent_type"] = agent_type
+        if prompt:
+            block["input"]["prompt"] = prompt
         result = agent_result(minute, call_id)
         result["toolUseResult"]["agentId"] = agent_id  # type: ignore[index]
         self.parent += [call, result]
@@ -522,7 +526,7 @@ class TestByBatch:
             ([], ""),
         ],
     )
-    def test_stop_reads_the_first_stop_message_after_the_last_dispatch(
+    def test_stop_reads_the_stop_messages_after_the_last_dispatch(
         self, report: ModuleType, tmp_path: Path, texts: list[str], expected: str
     ) -> None:
         run = RunBuilder()
@@ -547,6 +551,154 @@ class TestByBatch:
         (batch,) = load_batches(report, run.write(tmp_path))
 
         assert batch.passes == 1
+
+    def test_a_cold_redispatch_after_a_failed_resend_is_the_same_pass(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first pass 1", agent_type="bpe:validator")
+        run.send(3, "agent02", "Shorten the findings fields")
+        run.dispatch(5, "Validate first pass 1 again", agent_type="bpe:validator")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_validator_after_a_fix_is_a_new_pass_even_after_a_resend(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first pass 1", agent_type="bpe:validator")
+        run.send(3, "agent02", "Shorten the findings fields")
+        run.send(4, "agent01", "Fix the findings")
+        run.dispatch(6, "Validate first pass 2", agent_type="bpe:validator")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 2
+
+    def test_a_final_validator_redispatch_after_a_resend_is_the_same_sweep_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(5, "Finalize first")
+        run.dispatch(10, "Sweep the branch", agent_type="bpe:final-validator")
+        run.send(11, "agent03", "Shorten the findings fields")
+        run.dispatch(13, "Sweep the branch again", agent_type="bpe:final-validator")
+
+        _, sweep = load_batches(report, run.write(tmp_path))
+
+        assert (sweep.name, sweep.passes) == ("sweep", 1)
+
+    def test_a_redispatch_after_a_stale_block_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # check-block exit 2 drops the block, and the validator is dispatched again with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_bold_iteration_label_is_read_like_a_plain_one(self, report: ModuleType, tmp_path: Path) -> None:
+        # Some orchestrators write the field as "**Iteration:** 1"; the same-iteration rule must still apply.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="**Iteration:** 1", text=findings_text())
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="**Iteration:** 1")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_batch_redone_after_a_reset_counts_its_passes_again(self, report: ModuleType, tmp_path: Path) -> None:
+        # A Recovery resets the tree and redoes the batch from implement, so its pass 1 reviews a new tree.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(5, "Implement first")
+        run.dispatch(7, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1", text=findings_text())
+        run.dispatch(9, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 2
+
+    def test_a_redispatch_of_a_report_less_validator_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # A validator that ended with no report, on compare same, is dispatched again alone with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Section: A\nIteration: 2")
+        run.dispatch(5, "Validate first", agent_type="bpe:validator", prompt="Section: A\nIteration: 2")
+        run.dispatch(8, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.passes == 1
+
+    def test_a_redispatch_after_a_voided_pass_with_the_same_iteration_is_the_same_pass(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        # compare batch-files voids the pass; a Restore fix runs, then the validator goes again with the same iter.
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.send(3, "agent01", "Fix: restore the batch files")
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator", prompt="Iteration: 1")
+        run.send(6, "agent01", "Fix the findings")
+        run.dispatch(8, "Re-validate first", agent_type="bpe:validator", prompt="Iteration: 2")
+        run.dispatch(10, "Finalize first")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert (batch.passes, batch.pass_3) == (2, "no")
+
+    def test_a_resume_then_a_checkpoint_in_one_batch_shows_both(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator")
+        run.say(3, RESUME_LINE)
+        run.dispatch(10, "Implement first")
+        run.dispatch(12, "Validate first", agent_type="bpe:validator")
+        run.dispatch(15, "Finalize first")
+        run.say(16, "CHECKPOINT: Context: 91% of 1M.")
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.stop == "resume, checkpoint"
+
+    def test_a_repeated_block_with_no_dispatch_between_is_one_stop(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        for minute in (3, 4, 5):
+            run.say(minute, RESUME_LINE)
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.stop == "resume"
+
+    def test_the_same_stop_twice_with_a_dispatch_between_is_listed_twice(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.say(3, RESUME_LINE)
+        run.dispatch(10, "Implement first")
+        run.say(12, RESUME_LINE)
+
+        (batch,) = load_batches(report, run.write(tmp_path))
+
+        assert batch.stop == "resume, resume"
 
     def test_a_stop_in_the_middle_of_a_batch_that_is_then_rerun_is_shown(
         self, report: ModuleType, tmp_path: Path
@@ -677,6 +829,38 @@ class TestByBatchMain:
         assert "Stop-hook rejections" in header
         orchestrator = table_rows(out, "## Orchestrator")[0]
         assert orchestrator[-2:] == ["1", "1"]
+
+    def test_a_resend_then_a_cold_redispatch_prints_one_pass(
+        self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.dispatch(2, "Validate first", agent_type="bpe:validator")
+        run.send(3, "agent02", "Shorten the findings fields")
+        run.dispatch(5, "Validate first again", agent_type="bpe:validator")
+        run.dispatch(8, "Finalize first")
+        session = run.write(tmp_path)
+
+        assert report.main([str(session), "--repo", str(tmp_path / "plain")]) == 0
+
+        rows = table_rows(capsys.readouterr().out, "## By Batch")
+        assert rows[0][:4] == ["batch-1", "Implement first", "1", "no"]
+
+    def test_a_two_stop_batch_prints_both_in_the_stop_cell(
+        self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement first")
+        run.say(3, RESUME_LINE)
+        run.dispatch(10, "Implement first")
+        run.dispatch(15, "Finalize first")
+        run.say(16, "CHECKPOINT: Context: 91% of 1M.")
+        session = run.write(tmp_path)
+
+        assert report.main([str(session), "--repo", str(tmp_path / "plain")]) == 0
+
+        rows = table_rows(capsys.readouterr().out, "## By Batch")
+        assert rows[0][4] == "resume, checkpoint"
 
     def test_transcript_with_no_implement_dispatch_is_one_unassigned_batch(
         self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]

@@ -20,8 +20,8 @@ With `--resync`, retrofit instead reconciles an existing spec.md to what the cod
    Check for spec.md at the repo root.
    If it does not exist, proceed in new-spec mode.
    If it exists and `--resync` is in $ARGUMENTS, proceed in resync mode (see Resync Mode); the spec is edited in place, never overwritten.
-   If it exists and `--replace` is in $ARGUMENTS, proceed in new-spec mode; step 5 overwrites the file.
-   If it exists and neither flag is present, refuse: tell the user a spec.md already exists, that `/bpe:retrofit --resync` reconciles it to the code and `/bpe:retrofit --replace` overwrites it, then stop.
+   If it exists and `--replace` is in $ARGUMENTS, proceed in new-spec mode; step 5 replaces the file only after the user confirms a diff.
+   If it exists and neither flag is present, refuse: tell the user a spec.md already exists, that `/bpe:retrofit --resync` reconciles it to the code and `/bpe:retrofit --replace` replaces it after a confirmed diff, then stop.
 
 2. **Read repo state.**
    Run `ls` at the repo root.
@@ -59,6 +59,9 @@ With `--resync`, retrofit instead reconciles an existing spec.md to what the cod
    - Out of scope: what the project deliberately does not do, ever, and, for each goal, the three to five adjacent features an eager agent would bolt on without being asked (brainstorm's Adjacency pass, run against the goals the repo and the Q&A establish). Propose never, not now, or now for each, defaulting to not now; the single confirm carries the sort.
 
 5. **Write spec.md at the repo root.**
+   When spec.md does not exist, write it at the repo root.
+   With `--replace`, write it to `<scratch-dir>/spec.md` (a `mktemp -d` directory), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms; on a no, leave spec.md as it was.
+   With `--replace`, the Invariants pointer bullets go into the scratch spec, and the Vendoring writes (the vendored files and the `claudeMdExcludes` entry in settings.local.json) run only after the user confirms the diff; on a no, write none of them.
    Once it is written, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md`; fix any hard failure, and list warnings for the user.
    Write the sections in the canonical order defined under "Spec Section Order (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`, the same order `/bpe:brainstorm` writes, under `# <title>`: `## Starting context`, `## Project overview`, `## Invariants`, `## Available tooling`, `## Roadmap / phase log`, `## Goals`, `## Non-goals`, `## Component boundaries`, `## Success criteria`.
    `## Starting context` records the step 3 context answer verbatim.
@@ -91,7 +94,7 @@ With `--resync`, retrofit instead reconciles an existing spec.md to what the cod
 
    If the user says no validators apply at the project level, write the section with both lists empty and `**Notes:** No domain validators apply for this project. /bpe:plan will declare "**Tools:** none" for every section.` This still creates the section so plan.md has a known structure to read.
 
-   When vendoring was confirmed in step 4, run the Vendoring procedure from `${CLAUDE_PLUGIN_ROOT}/skills/brainstorm/SKILL.md` inline before writing, so the vendored files, the Invariants pointer bullets, and the author's `claudeMdExcludes` entry land together.
+   When vendoring was confirmed in step 4, run the Vendoring procedure from `${CLAUDE_PLUGIN_ROOT}/skills/brainstorm/SKILL.md` inline before writing, so the vendored files, the Invariants pointer bullets, and the author's `claudeMdExcludes` entry land together; with `--replace` that happens only after the diff is confirmed.
 
 ## Resync Mode
 
@@ -129,8 +132,9 @@ Content is preserved or moved with the user's confirmation, never silently dropp
 2. Classify what maps nowhere.
    Dated addenda, work packages, interview agendas, and research notes are phase content, not project law.
    Propose moving each into the `.ai-sessions/<slug>/` archive of the phase it drove (or `.ai-sessions/research/` for research material), one confirmation per section.
+   The moves are written only after the step 5 diff of the spec is confirmed; on a no, nothing moves.
 3. Create the missing sections.
-   `## Starting context` absent: ask the one context question from Procedure step 3 now and date the answer, so a later reader knows it was recorded at migration rather than at project start.
+   `## Starting context` absent: ask the one context question from Procedure step 3 now and record it with the dated lead line that "Starting Context Section" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines, so a later reader knows it was recorded at migration rather than at project start.
    `## Invariants`: derive candidates from the repo-state read plus everything the old spec stated as mandatory or forbidden, and confirm them in one question.
    `## Goals`: when the old spec has no project-level requirements (or only phase-named subsections), build it from the repo: the Feature Status table and `### Rules Every Feature Follows` first, then one entry per feature from the Procedure step 2 read, confirmed in groups, with the staging from Resync step 3.
    Behavior the old spec described as planned becomes a `Planned (ITEM):` sentence under an `**Upcoming:**` item the user names.

@@ -158,6 +158,124 @@ class TestTree:
         assert capsys.readouterr().out.strip() == gs.tree_id(repo)
 
 
+class TestBase:
+    @staticmethod
+    def fork_with_commit_on_work(repo: Path) -> str:
+        """Commit once more on work and return the fork commit (the init commit).
+
+        Args:
+            repo: The test repo, on branch work.
+
+        Returns:
+            The fork commit id.
+        """
+        fork = git(repo, "rev-parse", "HEAD")
+        (repo / "b.txt").write_text("b\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work")
+        return fork
+
+    def test_origin_head_names_the_default_branch(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/trunk", fork)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_origin_head_wins_over_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/trunk", fork)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        git(repo, "branch", "main", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_a_dangling_origin_head_falls_through_to_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        git(repo, "branch", "main", fork)
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_a_newer_origin_main_wins_over_a_stale_local_main_when_origin_head_is_unset(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        stale = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "main", stale)
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "update-ref", "refs/remotes/origin/main", fork)
+        (repo / "c.txt").write_text("c\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "more work")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_origin_master_wins_over_a_local_main(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "update-ref", "refs/remotes/origin/master", fork)
+        git(repo, "branch", "main", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_local_master_is_used_when_it_is_the_only_one(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "master", fork)
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_main_wins_over_master(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        fork = self.fork_with_commit_on_work(repo)
+        git(repo, "branch", "main", fork)
+        git(repo, "branch", "master", "HEAD")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_it_prints_the_merge_base_not_the_branch_tip(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "branch", "main", fork)
+        git(repo, "checkout", "-q", "main")
+        (repo / "m.txt").write_text("m\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "main moves")
+        git(repo, "checkout", "-q", "work")
+        (repo / "w.txt").write_text("w\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work moves")
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert capsys.readouterr().out.strip() == fork
+
+    def test_no_default_branch_is_an_error_naming_what_was_tried(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "base") == EXIT_ERROR
+        err = capsys.readouterr().err
+        assert "origin/HEAD" in err
+        assert "origin/main" in err
+        assert "origin/master" in err
+        assert "main" in err
+        assert "master" in err
+
+    def test_it_changes_nothing(self, gs: ModuleType, repo: Path) -> None:
+        git(repo, "branch", "main", "HEAD")
+        (repo / "untracked.txt").write_text("u\n")
+        index = repo / ".git" / "index"
+        before = (index.read_bytes(), git(repo, "status", "--porcelain"))
+        assert run_main(gs, repo, "base") == EXIT_OK
+        assert (index.read_bytes(), git(repo, "status", "--porcelain")) == before
+
+
 def recorded_tree(repo: Path) -> str:
     """Read the tree id of the recorded tuple.
 
@@ -293,6 +411,22 @@ class TestSubprocess:
         assert result.returncode == EXIT_MISMATCH
         assert json.loads(result.stdout) == {"status": "batch-files", "paths": ["a.txt"]}
 
+    def test_base_prints_the_fork_commit_from_a_feature_branch(self, repo: Path) -> None:
+        fork = git(repo, "rev-parse", "HEAD")
+        git(repo, "branch", "main", fork)
+        (repo / "b.txt").write_text("b\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "work")
+        result = run_script(repo, "base")
+        assert result.returncode == EXIT_OK
+        assert result.stdout.strip() == fork
+
+    def test_base_without_a_default_branch_exits_1_with_a_message(self, repo: Path) -> None:
+        result = run_script(repo, "base")
+        assert result.returncode == EXIT_ERROR
+        assert "goal-state.py:" in result.stderr
+        assert result.stdout == ""
+
     def test_outside_a_git_repo_exits_1_with_a_message(self, tmp_path: Path) -> None:
         result = run_script(tmp_path, "tree")
         assert result.returncode == EXIT_ERROR
@@ -346,6 +480,22 @@ class TestStateCommands:
         state = state_of(repo)
         assert state == {"batch": "run-b", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
 
+    def test_start_batch_clears_the_fix_delta_and_the_report_less_marker(self, gs: ModuleType, repo: Path) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_main(gs, repo, "set", f"fix_delta={pair}", "reportless_validator=2")
+        run_main(gs, repo, "append", "unconfirmed_deltas", "abc..def")
+        assert run_main(gs, repo, "start-batch", "next") == EXIT_OK
+        assert state_of(repo) == {"batch": "next", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
+
+    def test_set_stores_a_delta_pair_as_a_string(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_main(gs, repo, "set", f"fix_delta={pair}")
+        capsys.readouterr()
+        run_main(gs, repo, "show")
+        assert json.loads(capsys.readouterr().out)["fix_delta"] == pair
+
 
 def write_block(directory: Path, block: dict[str, object], name: str = "block.json") -> Path:
     """Write a findings block to a file.
@@ -381,14 +531,21 @@ class TestCheckBlock:
         assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
         assert json.loads(capsys.readouterr().out)["status"] == "stale"
 
-    def test_untied_block_passes_with_a_note_on_stderr(
-        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_untied_block_exits_2(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         run_main(gs, repo, "snapshot")
         block = write_block(repo.parent, {"verdict": "clean"})
         capsys.readouterr()
-        assert run_main(gs, repo, "check-block", str(block)) == EXIT_OK
-        assert "untied" in capsys.readouterr().err
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "untied"
+
+    def test_a_block_whose_tree_is_null_is_untied(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean", "tree": None})
+        capsys.readouterr()
+        assert run_main(gs, repo, "check-block", str(block)) == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["status"] == "untied"
 
     def test_fenced_block_is_read(self, gs: ModuleType, repo: Path) -> None:
         run_main(gs, repo, "snapshot")
@@ -469,6 +626,32 @@ class TestDelta:
         base, head = commit_change(repo, {"a.txt": "two\n", "tests/test_a.py": "x = 1\n"})
         assert self.run_delta(gs, repo, base, head, [finding("a.txt")]) == {"confined": True}
 
+    def test_confined_when_the_changed_files_are_named_only_in_a_class_findings_sites(
+        self, gs: ModuleType, repo: Path
+    ) -> None:
+        base, head = commit_change(repo, {"docs/guide.md": "two\n", "src/tool.py": "x = 2\n"})
+        class_finding = {
+            **finding("a.txt"),
+            "scope": "class",
+            "sites": [
+                "docs/guide.md:203 (RESUME bullet, 2 sentences)",
+                "src/tool.py:639 via TestMain (5 dirs per run)",
+            ],
+        }
+        assert self.run_delta(gs, repo, base, head, [class_finding]) == {"confined": True}
+
+    def test_a_bare_path_in_sites_names_the_file(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"src/tool.py": "x = 2\n"})
+        class_finding = {**finding("a.txt"), "scope": "class", "sites": ["src/tool.py"]}
+        assert self.run_delta(gs, repo, base, head, [class_finding]) == {"confined": True}
+
+    def test_a_file_named_neither_in_file_nor_in_sites_is_still_not_confined(self, gs: ModuleType, repo: Path) -> None:
+        base, head = commit_change(repo, {"docs/guide.md": "two\n", "other.py": "x = 1\n"})
+        class_finding = {**finding("a.txt"), "scope": "class", "sites": ["docs/guide.md:203 (RESUME bullet)"]}
+        result = self.run_delta(gs, repo, base, head, [class_finding])
+        assert result["confined"] is False
+        assert reasons_of(result) == ["other.py changed but no finding names it and it is not a test path"]
+
     def test_not_confined_with_a_block_finding(self, gs: ModuleType, repo: Path) -> None:
         base, head = commit_change(repo, {"a.txt": "two\n"})
         result = self.run_delta(gs, repo, base, head, [finding("a.txt", "block")], verdict="block")
@@ -523,6 +706,22 @@ class TestStateIntegration:
             "executor_id": "e9",
             "unconfirmed_deltas": ["abc..def"],
         }
+
+    def test_start_batch_drops_the_fix_delta_and_the_report_less_marker(self, repo: Path) -> None:
+        pair = f"{'a' * 40}..{'b' * 40}"
+        run_script(repo, "start-batch", "a")
+        run_script(repo, "set", f"fix_delta={pair}", "reportless_validator=1")
+        run_script(repo, "start-batch", "b")
+        shown = json.loads(run_script(repo, "show").stdout)
+        assert "fix_delta" not in shown
+        assert "reportless_validator" not in shown
+
+    def test_untied_block_exits_2_by_script_path(self, repo: Path) -> None:
+        run_script(repo, "snapshot")
+        block = write_block(repo.parent, {"verdict": "clean", "findings": []})
+        result = run_script(repo, "check-block", str(block))
+        assert result.returncode == EXIT_MISMATCH
+        assert "untied" in result.stdout
 
     def test_delta_with_a_base_that_is_not_a_tree_id_exits_1(self, repo: Path) -> None:
         block = write_block(repo.parent, {"verdict": "warn", "findings": []})

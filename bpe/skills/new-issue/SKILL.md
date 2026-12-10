@@ -1,6 +1,6 @@
 ---
 name: new-issue
-description: This skill should be used when the user asks to "file an issue", "write up an issue", or "open a GitHub issue for this". Drafts a GitHub issue in the agent-ready format and posts it only after confirmation.
+description: Drafts a GitHub issue in the agent-ready format and posts it only after confirmation.
 argument-hint: "[what the issue is about]"
 allowed-tools: Bash(gh:*), Bash(python3:*), Bash(mktemp:*), Read, Write
 model: sonnet

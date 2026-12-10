@@ -51,6 +51,29 @@ Not a section.
 1. Ship.
 """
 
+SAME_TITLE_PLAN = """# Plan: Same
+
+## Section 1: A
+
+**Tools:** none
+
+**Batch:** one
+
+### Step 1: Write the docs (task)
+
+1. Write.
+
+## Section 2: B
+
+**Tools:** none
+
+**Batch:** two
+
+### Step 1: Write the docs (task)
+
+1. Write.
+"""
+
 EXPECTED_TODO = """# Todo: Demo Plan
 
 Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
@@ -158,6 +181,84 @@ class TestTodo:
         assert "- [ ] Step 1: Ship it" in out
         assert "- [x] Step 1: Ship it" not in out
 
+    def test_a_title_checked_in_one_section_stays_unchecked_in_another(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        first, second = out.split("## Section 2: B")
+        assert "- [x] Step 1: Write the docs" in first
+        assert "- [ ] Step 1: Write the docs" in second
+        assert "- [x]" not in second
+
+    def test_a_step_under_a_renamed_section_comes_out_unchecked(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN.replace("## Section 1: A", "## Section 1: Alpha"))
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert "- [x]" not in out
+
+    def test_output_flag_keeps_exactly_the_one_check_on_a_same_title_plan(
+        self, renderer: ModuleType, tmp_path: Path
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        todo = tmp_path / "todo.md"
+        todo.write_text(
+            "# Todo: Same\n\n## Section 1: A\n\n- [x] Step 1: Write the docs\n\n"
+            "## Section 2: B\n\n- [ ] Step 1: Write the docs\n"
+        )
+
+        code = renderer.main(["todo", "--plan", str(plan), "--output", str(todo)])
+
+        assert code == 0
+        assert todo.read_text().count("- [x]") == 1
+        assert todo.read_text().count("- [ ]") == 1
+
+    def test_a_todo_with_no_section_headings_keeps_checks_for_titles_unique_in_the_plan(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(TWO_SECTION_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Demo Plan\n\n"
+            "- [x] Step 1: Build the thing\n- [ ] Step 2: Document the thing\n- [x] Step 1: Ship it\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert out == EXPECTED_TODO.replace("- [ ] Step 1: Build the thing", "- [x] Step 1: Build the thing").replace(
+            "- [ ] Step 1: Ship it", "- [x] Step 1: Ship it"
+        )
+
+    def test_a_todo_with_no_section_headings_leaves_a_title_repeated_in_the_plan_unchecked(
+        self, renderer: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        plan = tmp_path / "plan.md"
+        plan.write_text(SAME_TITLE_PLAN)
+        (tmp_path / "todo.md").write_text(
+            "# Todo: Same\n\n- [x] Step 1: Write the docs\n- [ ] Step 1: Write the docs\n"
+        )
+
+        _, out = run_todo(renderer, plan, capsys)
+
+        assert "- [x]" not in out
+        assert out.count("- [ ] Step 1: Write the docs") == 2
+
     def test_output_flag_refreshes_an_existing_todo_and_keeps_its_checks(
         self, renderer: ModuleType, tmp_path: Path
     ) -> None:
@@ -202,12 +303,6 @@ class TestTodo:
         assert out == ""
 
 
-STOP_CLAUSE = (
-    "This goal is also met, for now, when your last message ends with a CHECKPOINT: block or a RESUME block; "
-    "the user resumes the run with /goal @goal.md."
-)
-
-
 class TestGoal:
     GOAL_INPUT = {
         "condition": "Every item is checked off.",
@@ -222,14 +317,14 @@ class TestGoal:
         code, out, _ = run_with_stdin(renderer, "goal", self.GOAL_INPUT, monkeypatch, capsys)
 
         assert code == 0
-        assert out.startswith("Every item is checked off.\n" + STOP_CLAUSE + "\n\nYou're the orchestrator")
+        assert out.startswith("Every item is checked off.\n\nYou're the orchestrator")
         assert "Mode: full. Test: pytest -q. Branch: release-0.7.4." in out
         plugin_root = RENDERER_PATH.resolve().parent.parent
         assert f"READ {plugin_root}/references/validator-protocol.md" in out
         assert "${CLAUDE_PLUGIN_ROOT}" not in out
         assert not re.search(r"\$(condition|mode|test_cmd|branch)", out)
 
-    def test_stop_clause_follows_the_condition_and_a_long_condition_stays_under_the_cap(
+    def test_a_long_condition_stays_under_the_cap_with_no_stop_clause(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         payload = {**self.GOAL_INPUT, "condition": "x" * 600}
@@ -237,7 +332,8 @@ class TestGoal:
         code, out, _ = run_with_stdin(renderer, "goal", payload, monkeypatch, capsys)
 
         assert code == 0
-        assert out.startswith("x" * 600 + "\n" + STOP_CLAUSE + "\n")
+        assert out.startswith("x" * 600 + "\n\n")
+        assert "also met, for now" not in out
         assert len(out) < 4000
 
     def test_over_the_cap_exits_1_with_the_length_and_empty_stdout(
