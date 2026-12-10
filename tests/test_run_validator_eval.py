@@ -140,7 +140,7 @@ def log_entries(tmp_path: Path) -> list[dict[str, object]]:
 
 class TestPromptAndCommand:
     def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
-        assert ev.discover_fixtures() == ["first-review", "fix-regression", "nit-behavior"]
+        assert ev.discover_fixtures() == ["first-review", "fix-regression", "linter-use", "nit-behavior"]
 
     def test_a_review_prompt_has_the_playbook_fields_and_no_confirm_fields(self, ev: ModuleType) -> None:
         key = ev.fixture_repo.load_key("first-review")
@@ -158,6 +158,20 @@ class TestPromptAndCommand:
         assert "Fix delta:" not in prompt
         assert "Probes dir:" not in prompt
         assert "Class sites:" not in prompt
+
+    def test_a_key_with_linters_puts_them_in_the_prompt_with_the_real_eval_path(self, ev: ModuleType) -> None:
+        key = ev.fixture_repo.load_key("first-review")
+        key["linters"] = ["python3 {eval_dir}/lint_tally.py tally", "ruff check ."]
+        prompt = ev.build_prompt("first-review", key, None, None)
+        expected = f"Linters: python3 {EVAL_DIR}/lint_tally.py tally, ruff check ."
+        assert expected in prompt.splitlines()
+        assert "{eval_dir}" not in prompt
+        assert str(EVAL_DIR).startswith("/")
+
+    def test_a_key_with_no_linters_still_says_none(self, ev: ModuleType) -> None:
+        key = ev.fixture_repo.load_key("first-review")
+        assert "linters" not in key
+        assert "Linters: none" in ev.build_prompt("first-review", key, None, None).splitlines()
 
     def test_a_confirm_prompt_adds_previous_findings_and_the_fix_delta(self, ev: ModuleType) -> None:
         key = ev.fixture_repo.load_key("nit-behavior")
@@ -200,6 +214,36 @@ class TestPromptAndCommand:
     def test_a_missing_claude_binary_raises(self, ev: ModuleType, tmp_path: Path) -> None:
         with pytest.raises(ev.EvalError, match="not-here"):
             ev.supports_agent_option(str(tmp_path / "not-here"))
+
+
+class TestLinterUseDryRun:
+    def test_the_linter_use_prompt_holds_the_absolute_lint_script_path(
+        self, ev: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = ev.main(["--dry-run", "--fixture", "linter-use", "--claude", str(tmp_path / "no-such-claude")])
+        assert code == 0
+        assert f"Linters: python3 {EVAL_DIR}/lint_tally.py tally" in capsys.readouterr().out
+
+    def test_the_dry_run_script_exits_zero_for_the_fixture(self, tmp_path: Path) -> None:
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                str(EVAL_DIR / "run_validator_eval.py"),
+                "--dry-run",
+                "--claude",
+                str(tmp_path / "no-such-claude"),
+                "--fixture",
+                "linter-use",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert f"{EVAL_DIR}/lint_tally.py" in result.stdout
 
 
 class TestExtractFindings:
@@ -245,7 +289,7 @@ class TestDryRun:
         code = ev.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")])
         out = capsys.readouterr().out
         assert code == 0
-        for name in ("first-review", "fix-regression", "nit-behavior"):
+        for name in ("first-review", "fix-regression", "nit-behavior", "linter-use"):
             assert name in out
         assert "3 runs" in out
         assert "min pass 2" in out
@@ -287,9 +331,18 @@ class TestDryRun:
         assert "lists no --agent option" in err
         assert "has no other path" in err
 
-    def test_the_justfile_recipe_runs_the_dry_run_cleanly(self) -> None:
+    def test_the_justfile_recipe_runs_the_dry_run_cleanly(self, tmp_path: Path) -> None:
+        # The recipe passes no --claude; the test points it at a missing executable so no real claude runs.
         result = subprocess.run(
-            ["uv", "run", "python", str(EVAL_DIR / "run_validator_eval.py"), "--dry-run"],
+            [
+                "uv",
+                "run",
+                "python",
+                str(EVAL_DIR / "run_validator_eval.py"),
+                "--dry-run",
+                "--claude",
+                str(tmp_path / "no-such-claude"),
+            ],
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -504,6 +557,28 @@ class TestBadArguments:
         assert "snapshot failed" in capsys.readouterr().err
 
 
+class TestNoRealClaude:
+    """A test that runs run_validator_eval.py as a subprocess must point --claude at a fake or missing executable."""
+
+    @staticmethod
+    def eval_subprocess_calls() -> list[tuple[str, int, str]]:
+        found: list[tuple[str, int, str]] = []
+        for path in sorted((REPO_ROOT / "tests").glob("test_*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run" and node.args):
+                    continue
+                argv = ast.unparse(node.args[0])
+                if "run_validator_eval.py" in argv:
+                    found.append((path.name, node.lineno, argv))
+        return found
+
+    def test_every_subprocess_run_of_the_eval_script_passes_claude(self) -> None:
+        calls = self.eval_subprocess_calls()
+        assert len(calls) >= 2, "the guard finds no subprocess call, so it is vacuous"
+        missing = [f"{name}:{line}" for name, line, argv in calls if "'--claude'" not in argv]
+        assert not missing, f"these calls would run the claude on PATH: {missing}"
+
+
 class TestDocstrings:
     """Every function in tests/eval/ documents its parameters, return value, and raised errors."""
 
@@ -521,6 +596,7 @@ class TestDocstrings:
             "build_fixture_patches",
             "canned_findings",
             "run_loop_eval",
+            "lint_tally",
         ],
     )
     def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:

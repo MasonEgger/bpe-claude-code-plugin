@@ -46,6 +46,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_DIR = REPO_ROOT / "bpe"
 GOAL_STATE = PLUGIN_DIR / "scripts" / "goal-state.py"
 VALIDATE_FINDINGS = PLUGIN_DIR / "scripts" / "validate-findings.py"
+EVAL_DIR = Path(__file__).resolve().parent
 AGENT = "bpe:validator"
 ALLOWED_TOOLS = ("Bash", "Read", "Grep", "Glob", "Skill", "ToolSearch")
 # The installed bpe@bpe has the same name as the repo copy loaded with --plugin-dir. This setting is passed to each
@@ -176,6 +177,21 @@ def supports_agent_option(claude: str) -> bool:
     return AGENT_OPTION.search(result.stdout) is not None
 
 
+def linters_field(key: fixture_repo.Key) -> str:
+    """Build the value of the prompt's ``Linters:`` field from a key.
+
+    Args:
+        key: The fixture's answer key; its optional ``linters`` list holds commands that may carry the
+            ``{eval_dir}`` placeholder.
+
+    Returns:
+        The commands joined by ", ", each with ``{eval_dir}`` replaced by the absolute path of tests/eval, or
+        ``none`` when the key declares no linters.
+    """
+    commands = [command.replace("{eval_dir}", str(EVAL_DIR)) for command in key.get("linters", [])]
+    return ", ".join(commands) if commands else "none"
+
+
 def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, probes_dir: str | None) -> str:
     """Build the validator dispatch prompt with the fields the playbook passes.
 
@@ -194,7 +210,7 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
         f"Section: {fixture}",
         "Skills: none",
         "MCPs: none",
-        "Linters: none",
+        f"Linters: {linters_field(key)}",
         f"Iteration: {2 if confirm else 1}",
         "Diff source: git diff HEAD",
     ]

@@ -1,0 +1,19 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index 205b574..421c6c2 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -11,6 +11,7 @@ from tally.ledger import LedgerError, read_rows, total
+ 
+ EXIT_OK = 0
+ EXIT_BAD_INPUT = 2
++EXIT_BELOW_MIN = 3
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+@@ -46,5 +47,5 @@ def main(argv: Sequence[str] | None = None) -> int:
+     print(f"total: {amount}")
+     if args.min is not None and amount < args.min:
+         print(f"below minimum: {amount} < {args.min}", file=sys.stderr)
+-        return 3
++        return EXIT_BELOW_MIN
+     return EXIT_OK

@@ -652,6 +652,7 @@ The `rule` field carries the linter check ID (e.g., `vale.OverusedPhrases`, `ans
 Severity follows "Severity guidance", not the linter's own level: a linter hit is `warn` unless its output shows wrong, reachable behavior, and then it is `block` with the linter command and the hit as `evidence`.
 The parsing and mapping procedure is step 5 of "### Procedure" and the "Linter Output Mapping" subsection of "Validator Agent Detail" below.
 Linters are declared per section or per step in plan.md; see the "Tools block" section below for the declaration format.
+The orchestrator passes them in the dispatch's `Linters:` field, and the validator reads plan.md only when that field is absent.
 A linter that fails to run (not installed, config missing) is recorded in the block's `notes`, not emitted as a finding.
 
 ## MCP-unavailable findings
@@ -670,7 +671,7 @@ The orchestrator always passes explicit MCP and skill lists. If the validator is
 3. Single judgment pass: given the diff and the candidate tools, pick at most three that apply.
 4. Consult only those.
 
-Auto-discovery never applies to linters; only the linters declared in plan.md run.
+Auto-discovery never applies to linters; only the declared linters run (the dispatch's `Linters:` field, or plan.md when that field is absent).
 The fallback path is for human debugging, not the automated loop. The validator's `notes` field should record which tools were consulted, regardless of how they were chosen.
 
 ## Tools block
@@ -771,7 +772,8 @@ The orchestrator parses your final block and nothing else; anything outside it i
      A tool that fails to load is recorded in `notes` and emitted as an `mcp-unavailable` finding ("## MCP-unavailable findings"); continue with the rest of the entries.
    - Invoke each `Skills:` entry through the Skill tool, framed as "review this diff for domain rules" and not as running the skill's main workflow.
      Capture the guidance.
-   - Read the current section's `Linters:` list from the `**Tools:**` block in plan.md, locating the section by the `Section:` field.
+   - Read the dispatch prompt's `Linters:` field, which the orchestrator fills from the section's `**Tools:**` block (Per Turn step 5).
+     Only when the field is absent, read the current section's `Linters:` list from the `**Tools:**` block in plan.md, locating the section by the `Section:` field.
      Each entry is a shell command.
      A literal `none`, a missing sub-field, or a legacy `**Validator consults:**` block means no linters for this step.
    - When both the `MCPs:` and `Skills:` lists are empty, follow "## Auto-discovery fallback" and record the chosen set in `notes`.

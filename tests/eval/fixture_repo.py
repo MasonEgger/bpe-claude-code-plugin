@@ -65,6 +65,7 @@ Key = TypedDict(
         "expected": list[ExpectedItem],
         "forbidden": list[ForbiddenItem],
         "previous_findings": NotRequired[dict[str, object]],
+        "linters": NotRequired[list[str]],
     },
 )
 

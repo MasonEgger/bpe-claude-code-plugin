@@ -1,0 +1,66 @@
+diff --git a/README.md b/README.md
+index 6c1ea28..45a18ee 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,6 @@
+ 
+ Sums the amounts in a CSV file of name,amount rows and prints the totl.
+ 
+-Usage: `python -m tally FILE`. That is the whole interface: it takes no options.
++Usage: `python -m tally FILE [--min AMOUNT]`. The one option, `--min`, makes the run fail when the total is below AMOUNT.
+ 
+-Exit codes: 0 on success, 2 on an unreadable file or a bad row.
++Exit codes: 0 on success, 2 on an unreadable file or a bad row, 3 when the total is below `--min`.
+diff --git a/tally/cli.py b/tally/cli.py
+index 677d308..205b574 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
+     """
+     parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows.")
+     parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
++    parser.add_argument("--min", type=int, default=None, metavar="AMOUNT", help="exit 3 when the total is below AMOUNT")
+     return parser
+ 
+ 
+@@ -31,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
+         argv: Command-line arguments without the program name; defaults to sys.argv.
+ 
+     Returns:
+-        The process exit code: 0 on success, 2 on an unreadable file or a bad row.
++        The process exit code: 0 on success, 2 on an unreadable file or a bad row, 3 when the total is below --min.
+     """
+     args = build_parser().parse_args(argv)
+ 
+@@ -41,5 +42,9 @@ def main(argv: Sequence[str] | None = None) -> int:
+         print(f"tally: {error}", file=sys.stderr)
+         return EXIT_BAD_INPUT
+ 
+-    print(f"total: {total(rows)}")
++    amount = total(rows)
++    print(f"total: {amount}")
++    if args.min is not None and amount < args.min:
++        print(f"below minimum: {amount} < {args.min}", file=sys.stderr)
++        return 3
+     return EXIT_OK
+diff --git a/tests/test_tally.py b/tests/test_tally.py
+index 166d477..d4d91ab 100644
+--- a/tests/test_tally.py
++++ b/tests/test_tally.py
+@@ -42,3 +42,16 @@ def test_cli_exits_zero_on_an_empty_file(tmp_path: Path, capsys: pytest.CaptureF
+ 
+ def test_cli_exits_two_on_a_bad_row(tmp_path: Path) -> None:
+     assert main([str(write_csv(tmp_path, "alice,x\n"))]) == 2
++
++
++def test_cli_exits_three_and_names_the_shortfall_when_the_total_is_below_min(
++    tmp_path: Path, capsys: pytest.CaptureFixture[str]
++) -> None:
++    assert main([str(write_csv(tmp_path, "alice,10\n")), "--min", "50"]) == 3
++    captured = capsys.readouterr()
++    assert captured.out == "total: 10\n"
++    assert captured.err == "below minimum: 10 < 50\n"
++
++
++def test_cli_exits_zero_when_the_total_meets_min(tmp_path: Path) -> None:
++    assert main([str(write_csv(tmp_path, "alice,10\n")), "--min", "10"]) == 0

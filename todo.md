@@ -35,8 +35,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: A Linter in the Validator Eval
 
-- [ ] Step 1: Add the Fixture Lint Script and Linters in the Answer Key
-- [ ] Step 2: Add the linter-use Fixture
+- [x] Step 1: Add the Fixture Lint Script and Linters in the Answer Key
+- [x] Step 2: Add the linter-use Fixture
 
 ## Section 7: The Loop Diagram
 
