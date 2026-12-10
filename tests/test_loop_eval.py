@@ -2038,6 +2038,35 @@ class TestSummaryFields:
             ("cat <<'EOF'\nx=$(python3 $G compare)\nEOF", []),
             ("# x=$(python3 $G compare)", []),
             ('x=$(echo ")" python3 $G compare', []),
+            ('python3 $G compare; echo "branch: $(git log -1 --format="%h it\'s")"', ["compare"]),
+            ('x="$(python3 $G compare "it\'s")"', ["compare"]),
+            ('echo "$(python3 $G show | grep "it\'s")"', ["show"]),
+            ("x=$(echo `echo )` ; python3 $G compare)", ["compare"]),
+            ('x="$(python3 "$G" compare)"', ["compare"]),
+            ("python3 $G show; x=$(python3 $G compare); python3 $G snapshot", ["show", "compare", "snapshot"]),
+            ('echo "it\'s $(python3 $G compare)"', ["compare"]),
+            ("echo 'it is $(python3 $G compare)'", []),
+            ("x=$(python3 $G compare)$(python3 $G show)", ["compare", "show"]),
+            ('echo "a $(python3 $G compare) b `python3 $G show` c"', ["compare", "show"]),
+            ("x=$(y=$(python3 $G compare); echo $y)", ["compare"]),
+            ("x=$( (python3 $G compare) )", ["compare"]),
+            ('x=$(python3 $G compare | grep ")")', ["compare"]),
+            ("x=$(echo '$(python3 $G compare)')", []),
+            ('x="\\$(python3 $G compare)"', []),
+            ("echo \\$(python3 $G compare\\)", []),
+            ("x=$(cat <<EOF\npython3 $G compare\nEOF\n)", []),
+            ('if [ "$(python3 $G compare | wc -l)" -gt 0 ]; then python3 $G show; fi', ["compare", "show"]),
+            ("for f in $(ls); do python3 $G check-block $f; done", ["check-block"]),
+            ("while read l; do echo $l; done < <(python3 $G show)", ["show"]),
+            ("G=/p/goal-state.py; x=$(G=/other; python3 $G compare); python3 $G show", ["show"]),
+            ('echo "$((1+2))"; python3 $G compare', ["compare"]),
+            ("echo ${X:-$(python3 $G compare)}", ["compare"]),
+            ('python3 $G set a=1 "b=$(date)"', ["set"]),
+            ("python3 $G --state /tmp/s.json show", ["show"]),
+            ("python3 $G --state=/tmp/s.json compare", ["compare"]),
+            ("python3 $G --help", []),
+            ("python3 $G frobnicate", []),
+            ("python3 $G", []),
             ("S=$(grep compare $G)", []),
             ("x=$(python3 $G compare", []),
             ('echo "unterminated', []),
@@ -2078,7 +2107,19 @@ class TestSummaryFields:
             ),
             (
                 "python3 $G show; x=$(python3 $G compare)",
-                [("compare", []), ("show", [])],
+                [("show", []), ("compare", [])],
+            ),
+            (
+                "F=a/findings-b-2.json; R=$(python3 $G check-block $F); F=a/findings-b-3.json",
+                [("check-block", ["a/findings-b-2.json"])],
+            ),
+            (
+                "R=$(python3 $G check-block $F); F=x/findings-b-3.json",
+                [("check-block", ["$F"])],
+            ),
+            (
+                "F=a/f-2.json R=$(python3 $G check-block $F)",
+                [("check-block", ["a/f-2.json"])],
             ),
         ],
     )
@@ -2086,6 +2127,11 @@ class TestSummaryFields:
         self, harness: ModuleType, command: str, expected: list[tuple[str, list[str]]]
     ) -> None:
         assert harness.goal_state_calls(command) == expected
+
+    def test_the_readers_subcommand_list_matches_the_scripts_parser(self, harness: ModuleType) -> None:
+        script = (PLUGIN_DIR / "scripts" / "goal-state.py").read_text(encoding="utf-8")
+        declared = set(re.findall(r'commands\.add_parser\(\s*"([\w-]+)"', script))
+        assert declared == set(harness.GOAL_STATE_SUBCOMMANDS)
 
     def test_a_second_session_with_a_dispatch_a_reset_or_no_stop_is_read_as_such(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path

@@ -242,7 +242,8 @@ A validator dispatch this context made that ended with no report block, when `go
 Three notifications are neither a new report nor an interruption.
 A notice that an agent is waiting on its own background work means the agent is alive and its report is still to come: make no dispatch, change no state, and wait for the report.
 A completion notice from the harness for a report the orchestrator has already read (the task ended, and its result points back at that report) is bookkeeping: do nothing, and keep the agent's id for the next continuation.
-A repeat report is the third: the same report text arriving again from an agent while nothing is outstanding to it, that is, after its report was read and its playbook steps ran, and before any new dispatch or SendMessage to that agent.
+A repeat report is the third: a report arriving from an agent while nothing is outstanding to it, that is, after its report was read and its playbook steps ran, and before any new dispatch or SendMessage to that agent.
+The text may match the report already handled or differ from it (an agent woken by its own timer may have run its tests again); either way nothing asked for it.
 A timer or a monitor the agent left behind woke it.
 A reply to something the orchestrator sent is never a repeat, whatever its text: the second report after a Self-check return and the block after a length-cap resend are answers, and Per Turn steps 4 and 5 say what to do with them.
 On a repeat report, stop that agent (`TaskStop` with its agent id, loaded with ToolSearch `select:TaskStop`), act on nothing in the repeat, and send that agent no further mode: when the batch still needs a fix or a finalize, dispatch it cold, as after any failed continuation, because the tree carries the work.

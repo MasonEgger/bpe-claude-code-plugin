@@ -168,6 +168,23 @@ UV_RUN_VALUE_OPTIONS = frozenset(
 )
 ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.DOTALL)
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
+PLACEHOLDER = re.compile(r"\x00(\d+)\x00")
+# The subcommands of bpe/scripts/goal-state.py; a test keeps this set in step with the script's parser.
+GOAL_STATE_SUBCOMMANDS = frozenset(
+    {
+        "tree",
+        "base",
+        "snapshot",
+        "compare",
+        "path",
+        "show",
+        "set",
+        "append",
+        "start-batch",
+        "check-block",
+        "delta",
+    }
+)
 STRAY_FILE = canned_findings.STRAY_FILE
 # A scenario that runs more than one headless session in the same project; the rest run one.
 SESSIONS = {"resume": 2}
@@ -1103,8 +1120,10 @@ def protect_shell_text(command: str) -> tuple[str, list[str]]:
     """Prepare a Bash command for shlex: drop what a shell ignores and set aside what shlex cannot group.
 
     Heredoc bodies are removed. A backslash-newline continuation is joined. A comment (a ``#`` at the start of a
-    word, outside quotes) is dropped up to its newline. A ``$(...)`` or backtick substitution is replaced by a
-    placeholder word, because shlex would split it at its blanks; the placeholders are returned to restore later.
+    word, outside quotes) is dropped up to its newline. A ``$(...)`` or backtick substitution, outside quotes or
+    inside double quotes, is replaced by a placeholder, because shlex would split it at its blanks and trip on a
+    quote inside it; the placeholders are returned to restore later. Inside single quotes a substitution is text
+    and stays as it is.
 
     Args:
         command: The Bash command text.
@@ -1125,6 +1144,15 @@ def protect_shell_text(command: str) -> tuple[str, list[str]]:
         elif char == "\\" and quote != "'":
             kept.append(text[position : position + 2])
             position += 2
+        elif quote == "'":
+            quote = "" if char == "'" else quote
+            kept.append(char)
+            position += 1
+        elif char == "`" or (char == "$" and following == "("):
+            end = substitution_end(text, position)
+            kept.append(f"\x00{len(saved)}\x00")
+            saved.append(text[position:end])
+            position = end
         elif quote:
             quote = "" if char == quote else quote
             kept.append(char)
@@ -1133,14 +1161,9 @@ def protect_shell_text(command: str) -> tuple[str, list[str]]:
             quote = char
             kept.append(char)
             position += 1
-        elif char == "#" and (not kept or kept[-1] in " \t\n;&|("):
+        elif char == "#" and (not kept or kept[-1][-1:] in " \t\n;&|("):
             newline = text.find("\n", position)
             position = len(text) if newline < 0 else newline
-        elif char == "`" or (char == "$" and following == "("):
-            end = substitution_end(text, position)
-            kept.append(f"\x00{len(saved)}\x00")
-            saved.append(text[position:end])
-            position = end
         else:
             kept.append(char)
             position += 1
@@ -1150,8 +1173,8 @@ def protect_shell_text(command: str) -> tuple[str, list[str]]:
 def substitution_close(text: str, start: int) -> int | None:
     """Find the character that closes a ``$(...)`` or backtick substitution, the way a shell pairs them.
 
-    A parenthesis inside quotes does not count, a backslash escapes the next character, and an escaped backtick
-    does not close a backtick substitution.
+    A parenthesis inside quotes does not count, a backslash escapes the next character, an escaped backtick does
+    not close a backtick substitution, and a substitution nested inside this one is stepped over whole.
 
     Args:
         text: The command text.
@@ -1161,9 +1184,9 @@ def substitution_close(text: str, start: int) -> int | None:
         The index of the closing parenthesis or backtick, or None when it never closes.
     """
     backtick = text[start] == "`"
-    depth = 0
+    depth = 1
     quote = ""
-    position = start + 1
+    position = start + (1 if backtick else 2)
     while position < len(text):
         char = text[position]
         if char == "\\" and quote != "'":
@@ -1172,6 +1195,13 @@ def substitution_close(text: str, start: int) -> int | None:
         if backtick:
             if char == "`":
                 return position
+        elif quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "`" or (char == "$" and text[position + 1 : position + 2] == "("):
+            inner = substitution_close(text, position)
+            if inner is None:
+                return None
+            position = inner
         elif quote:
             quote = "" if char == quote else quote
         elif char in "'\"":
@@ -1198,50 +1228,20 @@ def substitution_end(text: str, start: int) -> int:
     return len(text) if closing is None else closing + 1
 
 
-def substitution_bodies(command: str) -> list[str]:
-    """List the text inside each ``$(...)`` and backtick substitution a shell would run, outermost only.
-
-    A substitution inside single quotes, a comment, or a heredoc body is text and is left out, and so is one that
-    never closes. A substitution inside double quotes runs, so it is listed. In a backtick body an escaped
-    backtick is unescaped, so a nested backtick substitution can be read in turn.
+def substitution_body(substitution: str) -> str | None:
+    """Give the command text inside one ``$(...)`` or backtick substitution.
 
     Args:
-        command: The Bash command text.
+        substitution: The whole substitution, from its opening ``$(`` or backtick.
 
     Returns:
-        The inner command text of each substitution, in order.
+        The inner text, with escaped backticks unescaped in a backtick body, or None when it never closes.
     """
-    text = HEREDOC.sub(r"\1", command)
-    bodies: list[str] = []
-    quote = ""
-    position = 0
-    while position < len(text):
-        char = text[position]
-        following = text[position + 1 : position + 2]
-        if char == "\\" and quote != "'":
-            position += 2
-        elif quote == "'":
-            quote = "" if char == "'" else quote
-            position += 1
-        elif char == "`" or (char == "$" and following == "("):
-            closing = substitution_close(text, position)
-            if closing is None:
-                position = len(text)
-            elif char == "`":
-                bodies.append(text[position + 1 : closing].replace("\\`", "`"))
-                position = closing + 1
-            else:
-                bodies.append(text[position + 2 : closing])
-                position = closing + 1
-        elif char in "'\"":
-            quote = "" if quote == char else (quote or char)
-            position += 1
-        elif char == "#" and not quote and (position == 0 or text[position - 1] in " \t\n;&|("):
-            newline = text.find("\n", position)
-            position = len(text) if newline < 0 else newline
-        else:
-            position += 1
-    return bodies
+    if substitution_close(substitution, 0) != len(substitution) - 1:
+        return None
+    if substitution.startswith("`"):
+        return substitution[1:-1].replace("\\`", "`")
+    return substitution[2:-1]
 
 
 def wrapped_command(words: list[str]) -> list[str]:
@@ -1266,12 +1266,13 @@ def wrapped_command(words: list[str]) -> list[str]:
     return wrapped_command(words[index:])
 
 
-def shell_commands(command: str) -> list[list[str]]:
+def shell_words(command: str) -> list[list[tuple[str, list[str]]]]:
     """Split a Bash command into simple commands and words the way a shell would, without running it.
 
     It handles ``;``, ``&&``, ``||``, ``|``, ``&``, newlines, ``( )`` groups, both quote styles, backslash
     escapes and line continuations, ``#`` comments, and heredoc bodies. A ``$(...)`` or backtick substitution stays
-    whole in its word, unevaluated (``goal_state_calls`` reads the commands inside it).
+    whole in its word, unevaluated, and the word carries the command text inside each of its substitutions (none
+    for one in single quotes or one that never closes).
     It does not attempt aliases, functions, ``eval``, ``source``, brace or glob
     expansion, ``${VAR:-default}`` forms, or a variable assigned in an earlier Bash call. A command it cannot read
     (an unclosed quote, for one) gives no commands at all, so it yields no call and never a wrong one.
@@ -1280,15 +1281,15 @@ def shell_commands(command: str) -> list[list[str]]:
         command: The Bash command text.
 
     Returns:
-        One list of words per simple command, empty commands left out.
+        One list per simple command, empty commands left out; each word is its text and its substitution bodies.
     """
     text, saved = protect_shell_text(command)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SHELL_PUNCTUATION)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
-    commands: list[list[str]] = []
-    words: list[str] = []
+    commands: list[list[tuple[str, list[str]]]] = []
+    words: list[tuple[str, list[str]]] = []
     try:
         for token in lexer:
             if set(token) <= set(SHELL_PUNCTUATION):
@@ -1296,12 +1297,26 @@ def shell_commands(command: str) -> list[list[str]]:
                     commands.append(words)
                 words = []
             else:
-                words.append(re.sub(r"\x00(\d+)\x00", lambda match: saved[int(match.group(1))], token))
+                bodies = [substitution_body(saved[int(number)]) for number in PLACEHOLDER.findall(token)]
+                restored = PLACEHOLDER.sub(lambda match: saved[int(match.group(1))], token)
+                words.append((restored, [body for body in bodies if body is not None]))
     except ValueError:
         return []
     if words:
         commands.append(words)
     return commands
+
+
+def shell_commands(command: str) -> list[list[str]]:
+    """Split a Bash command into the words of each simple command; see ``shell_words`` for what is handled.
+
+    Args:
+        command: The Bash command text.
+
+    Returns:
+        One list of words per simple command, empty commands left out.
+    """
+    return [[text for text, _ in words] for words in shell_words(command)]
 
 
 def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[tuple[str, list[str]]]:
@@ -1315,11 +1330,12 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
     they run, and prefixes after them are stepped past again. A word that only mentions the script (``echo``,
     ``grep``, a comment or a string argument) is not a call. A ``NAME=value`` word is an assignment, here and in the
     later commands of the same call; a variable assigned in an earlier Bash call is unknown, so it is left as
-    written. A call inside a ``$(...)`` or backtick substitution counts too, read with the variables the whole
-    command assigned. See ``shell_commands`` for what is not attempted.
+    written. A call inside a ``$(...)`` or backtick substitution counts too: it is read when its word is reached,
+    with the variables assigned up to that word, and the variables it assigns stay inside it. See ``shell_words``
+    for what is not attempted.
 
-    The result is not in execution order: the calls found inside substitutions come first, then the calls of the
-    commands themselves in order. Every consumer asks whether a call is present, never where it sits.
+    The calls are in the order a shell would run them: a word's substitutions before the command that holds the
+    word, and commands left to right. Every consumer asks only whether a call is present.
 
     Args:
         command: The Bash command text; it may join several commands.
@@ -1369,9 +1385,22 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
                 break
         return words[index:]
 
-    commands = shell_commands(command)
     calls: list[tuple[str, list[str]]] = []
-    for words in commands:
+    for command_words in shell_words(command):
+        # Read each word's substitutions as the shell reaches the word, then record a leading assignment.
+        leading = True
+        for position, (text, bodies) in enumerate(command_words):
+            for body in bodies:
+                calls.extend(goal_state_calls(body, values))
+            assignment = ASSIGNMENT.fullmatch(text)
+            previous = command_words[position - 1][0] if position else ""
+            if not leading or text in PREFIX_WORDS:
+                continue
+            if assignment:
+                values[assignment.group(1)] = expand(assignment.group(2))
+            elif not (text.startswith("-") and (previous in PREFIX_WORDS or previous.startswith("-"))):
+                leading = False
+        words = [text for text, _ in command_words]
         rest = without_prefixes(words)
         for _ in range(4):
             stepped = without_prefixes(wrapped_command(rest))
@@ -1387,12 +1416,7 @@ def goal_state_calls(command: str, known: dict[str, str] | None = None) -> list[
         call = script_call(rest)
         if call:
             calls.append(call)
-    if not commands:
-        return []
-    inner: list[tuple[str, list[str]]] = []
-    for body in substitution_bodies(command):
-        inner.extend(goal_state_calls(body, values))
-    return inner + calls
+    return calls
 
 
 def script_call(words: list[str]) -> tuple[str, list[str]] | None:
@@ -1402,7 +1426,8 @@ def script_call(words: list[str]) -> tuple[str, list[str]] | None:
         words: The words of a simple command, assignments and prefixes removed, variables expanded.
 
     Returns:
-        The (subcommand, arguments) pair, or None when the command does not run goal-state.py.
+        The (subcommand, arguments) pair, with a leading ``--state`` option stepped past, or None when the command
+        does not run goal-state.py or names no subcommand the script has.
     """
     if not words:
         return None
@@ -1416,7 +1441,13 @@ def script_call(words: list[str]) -> tuple[str, list[str]] | None:
             return None
     else:
         return None
-    return (words[script + 1], words[script + 2 :]) if script + 1 < len(words) else None
+    rest = words[script + 1 :]
+    if rest[:1] == ["--state"]:
+        rest = rest[2:]
+    elif rest and rest[0].startswith("--state="):
+        rest = rest[1:]
+    # A word that is not one of the script's subcommands means the command was not read right: yield no call.
+    return (rest[0], rest[1:]) if rest and rest[0] in GOAL_STATE_SUBCOMMANDS else None
 
 
 def read_compare_statuses(calls: Sequence[BashCall]) -> tuple[str, ...]:
