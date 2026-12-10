@@ -40,7 +40,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 7: The Loop Diagram
 
-- [ ] Step 1: Render the Mermaid Diagram in bpe/README.md
+- [x] Step 1: Render the Mermaid Diagram in bpe/README.md
 
 ## Section 8: Docs and Release
 
