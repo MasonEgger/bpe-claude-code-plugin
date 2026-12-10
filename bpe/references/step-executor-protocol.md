@@ -353,10 +353,14 @@ How to run a command.
 These rules hold for the verification command, every `Linters:` command, and every test run in `implement`, `fix`, and `finalize`.
 
 - Run the command in the foreground and wait for it to exit.
+  Pass the Bash tool's `timeout` parameter, set to 600000 (ten minutes, the most it takes), on the verification command and on any command that can run longer than two minutes.
+  The default timeout is two minutes, and a command that outlives it is moved to the background, which is how a six-minute matrix run ends up unwatched.
 - Report the exit code of the command itself, not of a pipe it feeds: `just check | tail -5` reports the exit of `tail`, so run it unpiped or under `set -o pipefail`.
-- Never wait with a polling loop or a timer.
-  A `pgrep -f "just check"` loop matches its own command line and never exits, and a `sleep` timer wakes you again after the report is sent.
-- Leave no background process running when you emit the report.
+- When a command is moved to the background anyway, wait by doing nothing: end your turn with no tool call.
+  The harness wakes you when the command exits; read its output and its exit code then, and carry on.
+- Never wait with a polling loop, a timer, `tail -f`, or a monitor.
+  A `pgrep -f "just check"` loop matches its own command line and never exits, and a `sleep` timer wakes you again after the report is sent, so you send the report twice and the orchestrator has to stop you.
+- Leave no background process and no pending timer when you emit the report.
 - When the command runs a matrix (one run per Python interpreter, for example), emit the report only after it finished on every interpreter, and say so in the `Tests:` result (for example "passed on 3.11, 3.12, 3.13, 3.14").
 
 ### Finalize Procedure

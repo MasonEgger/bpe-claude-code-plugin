@@ -493,6 +493,9 @@ The decisions behind each release, and the full text of the work package that dr
   Today none of the four has run live; the note template lists them as unreachable, and no live run has reached a CHECKPOINT or step and section modes either.
 - Planned (0.7.7 cleanup): each piece of bookkeeping the playbook asks of the orchestrator (`append validator_ids`, recording the sweep's probes directory, the branch and state checks at the start of a turn, the delta check after a pass-3 warn fix) is either checked by a script or dropped from the playbook.
   Today the live orchestrator in the 2026-12-09 loop eval ran `append validator_ids` on 0 of 13 validator dispatches, recorded the sweep's probes directory on 0 of 3 sweeps, skipped the turn-start checks on some turns, and skipped one delta check, with no change to any outcome.
+- Planned (0.7.7 cleanup): the executor runs the verification command in the foreground with the Bash tool's ten-minute timeout, and when a command is moved to the background it ends its turn and lets the harness wake it; the same holds for a validator's probes.
+  The orchestrator waits on a notice that an agent has background work of its own, and stops an agent that repeats a report it has already handled, dispatching cold if the batch needs another mode.
+  Today the rule says "foreground" without naming the timeout that makes a six-minute gate possible, so executors wait with timers, and in the 2026-12-10 goal run one resent its Fix-Report four times.
 - Planned (0.7.7 cleanup): the playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
   Today it says only that the user ends a stop and that the orchestrator repeats its block on a re-prompt.
 
