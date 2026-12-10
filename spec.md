@@ -21,7 +21,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - deps: frozen
 - paths: bpe/**, tests/**, .ai-sessions/**, .github/**, CLAUDE.md, README.md, justfile, plan.md, todo.md
 - Everything under `bpe/` ships to users; everything outside it is development material and does not ship.
-- Scripts and hooks under `bpe/` are Python 3.11 or later, standard library only, each with a PEP 723 header; nothing under `bpe/` imports `pyyaml`, which is a development dependency.
+- Scripts and hooks under `bpe/` are Python 3.11 or later, standard library only, each with a PEP 723 header; the development dependencies are only the tools the gate runs (ruff, mypy, pytest, pytest-cov).
 - Script filenames are hyphenated and skills reference them by path, so a script is never renamed to make it importable.
 - A fixed-shape artifact (todo.md, goal.md, accomplishment.md, an issue body) is rendered by `render-artifact.py` and checked by `check-artifacts.py`, never written freehand.
 - A rule that more than one skill or agent depends on lives in exactly one reference file under `bpe/references/`, and skills and agents point at it instead of restating it.

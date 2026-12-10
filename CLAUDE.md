@@ -70,7 +70,7 @@ It builds the input (a `plan.md`, or a JSON object on stdin), calls `render-arti
 Skills that edit `spec.md` write the new version to a scratch directory, check it there, show a diff, and move it into place only after the user confirms.
 `check-artifacts.py` reads the artifact type from the filename, so a scratch copy must still be named `spec.md`, `plan.md`, or `todo.md`.
 `render-artifact.py issue` reads its section order and required sections from `references/issue-format.md` at run time, so that file changes the renderer's behavior.
-The scripts are stdlib-only with PEP 723 headers; `pyyaml` is still a dev dependency in pyproject.toml but no test imports it, and nothing under `bpe/` may import it.
+The scripts are stdlib-only with PEP 723 headers, and the tests need only the standard library plus the dev tools in pyproject.toml (ruff, mypy, pytest, pytest-cov).
 
 ### References Are the Source of Truth
 
