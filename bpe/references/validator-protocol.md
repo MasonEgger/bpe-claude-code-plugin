@@ -267,7 +267,7 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
    A `/goal @goal.md` re-run skips pre-flight, so the user-facing rule is commit first or discard on purpose; in a fresh context any uncommitted work is taken to belong to the interrupted batch.
    The batch's base commit is HEAD until finalize, so the reset drops the whole batch.
    Uncheck the batch's steps in `todo.md` (a sweep has none to uncheck).
-2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, `class_sites`, `fix_delta`, and `reportless_validator` go, and `unconfirmed_deltas` stays.
+2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, `class_sites`, `fix_delta`, `deferred`, and `reportless_validator` go, and `unconfirmed_deltas` stays.
 3. Redo the current batch from `mode=implement`, regardless of how far the state machine had progressed; the final sweep reruns from iteration 1 instead.
    Validator findings from before the interruption are stale; do not carry them forward.
 
@@ -395,7 +395,7 @@ The block holds the `info` findings of every validator pass of the batch, so one
 
 An `info` finding whose `suggested_fix` is a one-line correction is applied in the batch's fix round when there is one, not parked.
 It rides in the fix dispatch inside the validated findings block, and the executor applies it with the block and warn findings.
-A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes, marked as deferred with the executor's reason, so an open finding is never lost between a report and a commit.
+A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes with no pass after its last fix round (Per Turn step 6), marked as deferred with the executor's reason, so an open finding is never lost between a report and a commit.
 The orchestrator still carries every `info` finding into the `Info findings:` block, applied or not, because the Fix-Report gives only a count; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
 In step mode no sweep runs, so such a bullet stays in the summary as a record.
 When the batch has no fix round (a clean or info-only verdict, or a `Tools: none` batch), nothing is applied and the findings are carried as above.
@@ -508,7 +508,7 @@ Verdict handling:
   Check 7d is skipped, because the sweep checks off no todo items.
 - Clean after fix passes that changed no file (every finding was deferred, so `git status --short` is empty): there is nothing to commit as a fix, and the sweep ends by the first bullet, with the last pass's `info` findings deduplicated and recorded under "Record final sweep follow-ups".
 - A `block` at pass 3: Failure with the finding and its evidence, then RESUME.
-  A `warn` at pass 3 gets one fix round, then the sweep commit.
+  A `warn` at pass 3 gets one fix round, then the sweep ends by the same split as the two bullets above: the fixes commit when the round changed the tree, the follow-ups path when it changed nothing.
 
 The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.
 The orchestrator then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
