@@ -833,11 +833,13 @@ class TestStateIntegration:
     def test_start_batch_drops_the_fix_delta_and_the_report_less_marker(self, repo: Path) -> None:
         pair = f"{'a' * 40}..{'b' * 40}"
         run_script(repo, "start-batch", "a")
-        run_script(repo, "set", f"fix_delta={pair}", "reportless_validator=1")
+        run_script(repo, "set", f"fix_delta={pair}", "reportless_validator=1", "deferred=docs.x: the plan forbids it")
+        assert json.loads(run_script(repo, "show").stdout)["deferred"] == "docs.x: the plan forbids it"
         run_script(repo, "start-batch", "b")
         shown = json.loads(run_script(repo, "show").stdout)
         assert "fix_delta" not in shown
         assert "reportless_validator" not in shown
+        assert "deferred" not in shown
 
     def test_untied_block_exits_2_by_script_path(self, repo: Path) -> None:
         run_script(repo, "snapshot")

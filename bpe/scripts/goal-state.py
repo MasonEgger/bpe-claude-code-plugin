@@ -88,7 +88,8 @@ State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
 validator_ids (no longer written; start-batch still clears it from an old state
 file), probes_dir, class_sites, tuple, fix_delta (the latest passing
 Fix-Report's Delta, read by a cold confirm), reportless_validator (the iter on
-which a validator already ended with no report). Run-scoped (start-batch keeps
+which a validator already ended with no report), deferred (the latest passing
+Fix-Report's Deferred line, read by a confirm and by finalize). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, and any other key set by hand.
 
 Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
@@ -133,6 +134,7 @@ BATCH_SCOPED = (
     TUPLE_KEY,
     "fix_delta",
     "reportless_validator",
+    "deferred",
 )
 MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas",)
