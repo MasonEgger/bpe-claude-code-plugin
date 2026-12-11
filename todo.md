@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Spec Rules in the Checker
 
-- [ ] Step 1: Add the Legacy Line and Make the Shape Rules Hard
-- [ ] Step 2: Require the Nine Canonical Sections
+- [x] Step 1: Add the Legacy Line and Make the Shape Rules Hard
+- [x] Step 2: Require the Nine Canonical Sections
 - [ ] Step 3: Read Upcoming Items and Planned Markers
 - [ ] Step 4: Compare the Feature Status Table With the Entries
 - [ ] Step 5: Add the Fixture With the Shape That Passed

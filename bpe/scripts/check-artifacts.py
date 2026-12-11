@@ -48,14 +48,26 @@ A 0.7-form spec gets these checks.
     spec-section-order  Hard. The canonical `## ` sections do not appear in the order that
                         references/session-management.md "Spec Section Order (spec.md)" lists.
                         Other `## ` headings (`## External tool candidates` after Available tooling) are ignored.
-Goals rules are warnings only.
+    spec-section-missing
+                        Hard. One of the nine canonical sections has no `## ` heading outside a code fence.
+                        One problem per missing section, at line 1, in canonical order.
+Goals rules.
 A heading check has false positives ("### OAuth 2.0 Login" reads as a version) and false negatives
-("### Active phase" names no version), so a warning is the strongest signal it can carry.
-    goals-status-table    Warning. Goals has no `### Feature Status` table.
-    goals-status-columns  Warning. The table header is not exactly Feature, State, Open Work, Docs, Code.
+("### Active phase" names no version), so goals-phase-heading is a warning, the strongest signal it can carry.
+The other three are shape checks and are hard.
+    goals-status-table    Hard. Goals has no `### Feature Status` table.
+    goals-status-columns  Hard. The table header is not exactly Feature, State, Open Work, Docs, Code.
     goals-phase-heading   Warning. A `###` heading under Goals names a version, an issue number, a release,
                           or a phase.
-    goals-marker          Warning. A `Planned (ITEM):` or `Known gap:` marker is malformed.
+    goals-marker          Hard. A `Planned (ITEM):` or `Known gap:` marker is malformed.
+The legacy line.
+A spec that has not migrated its Goals can opt out of the hard rules with the exact line
+`<!-- bpe-spec: legacy -->`, alone on a line directly under the `# ` title or anywhere before the first `## `
+heading, and outside a code fence.
+Any other text on the line, a fenced line, or a line after the first `## ` heading is not the legacy line.
+With it, every problem except spec-section-order is a warning, and one warning is added.
+    spec-legacy         Warning. The spec carries the legacy line, at that line's number.
+A pre-0.7 spec that carries the legacy line prints only spec-pre-0.7.
 
 Exit codes:
     0  No hard failure was found; warnings, if any, were printed.
@@ -66,6 +78,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import re
 import sys
 from dataclasses import dataclass, field
@@ -98,6 +111,7 @@ SPEC_SECTION_ORDER = (
     "## Component boundaries",
     "## Success criteria",
 )
+LEGACY_LINE = "<!-- bpe-spec: legacy -->"
 STATUS_COLUMNS = ["Feature", "State", "Open Work", "Docs", "Code"]
 
 
@@ -293,8 +307,25 @@ def check_todo(path: Path, text: str, plan_sections: list[PlanSection] | None) -
     return problems
 
 
+def find_legacy_line(lines: list[tuple[int, str]]) -> int | None:
+    """Find the legacy line, which must sit before the first `## ` heading.
+
+    Args:
+        lines: The spec's lines from outside_fences, with line numbers.
+
+    Returns:
+        The line number of the legacy line, or None when the spec has none.
+    """
+    for line_number, line in lines:
+        if line.startswith("## "):
+            return None
+        if line.strip() == LEGACY_LINE:
+            return line_number
+    return None
+
+
 def check_spec(path: Path, text: str) -> list[Problem]:
-    """Report the spec.md rules.
+    """Report the spec.md rules, relaxed to warnings by the legacy line.
 
     Args:
         path: The spec file, used in the problem lines.
@@ -304,6 +335,29 @@ def check_spec(path: Path, text: str) -> list[Problem]:
         The problems found; a pre-0.7 spec yields one warning and nothing else.
     """
     lines = list(outside_fences(text))
+    problems = check_spec_rules(path, lines)
+    legacy_line = find_legacy_line(lines)
+    if legacy_line is None or any(problem.rule == "spec-pre-0.7" for problem in problems):
+        return problems
+
+    relaxed = [
+        problem if problem.rule == "spec-section-order" else dataclasses.replace(problem, hard=False)
+        for problem in problems
+    ]
+    relaxed.append(Problem(path, legacy_line, "spec-legacy", "legacy layout; shape rules are warnings", hard=False))
+    return relaxed
+
+
+def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
+    """Report the spec.md rules at full strictness.
+
+    Args:
+        path: The spec file, used in the problem lines.
+        lines: The spec's lines from outside_fences, with line numbers.
+
+    Returns:
+        The problems found; a pre-0.7 spec yields one warning and nothing else.
+    """
     h2_headings = [(line_number, line) for line_number, line in lines if line.startswith("## ")]
 
     if not {"## Invariants", "## Roadmap / phase log"} & {heading for _, heading in h2_headings}:
@@ -323,7 +377,14 @@ def check_spec(path: Path, text: str) -> list[Problem]:
             )
         furthest_position = max(furthest_position, position)
 
-    # Goals shape: warnings only.
+    present = {heading for _, heading in h2_headings}
+    problems.extend(
+        Problem(path, 1, "spec-section-missing", f"'{heading}' is missing")
+        for heading in SPEC_SECTION_ORDER
+        if heading not in present
+    )
+
+    # Goals shape rules; goals-phase-heading is the one warning.
     goals_start = next((line_number for line_number, heading in h2_headings if heading == "## Goals"), None)
     if goals_start is None:
         return problems
@@ -344,9 +405,7 @@ def check_spec(path: Path, text: str) -> list[Problem]:
             None,
         )
     if status_header is None:
-        problems.append(
-            Problem(path, goals_start, "goals-status-table", "Goals has no '### Feature Status' table", hard=False)
-        )
+        problems.append(Problem(path, goals_start, "goals-status-table", "Goals has no '### Feature Status' table"))
     else:
         columns = [cell.strip() for cell in status_header[1].strip().strip("|").split("|")]
         if columns != STATUS_COLUMNS:
@@ -356,7 +415,6 @@ def check_spec(path: Path, text: str) -> list[Problem]:
                     status_header[0],
                     "goals-status-columns",
                     f"Feature Status columns must be {', '.join(STATUS_COLUMNS)}",
-                    hard=False,
                 )
             )
 
@@ -374,9 +432,7 @@ def check_spec(path: Path, text: str) -> list[Problem]:
         has_bad_planned = any(not PLANNED_MARKER.match(line, match.start()) for match in PLANNED_START.finditer(line))
         if has_bad_planned or KNOWN_GAP_MISSING_COLON.search(line):
             problems.append(
-                Problem(
-                    path, line_number, "goals-marker", "marker must read 'Planned (ITEM):' or 'Known gap:'", hard=False
-                )
+                Problem(path, line_number, "goals-marker", "marker must read 'Planned (ITEM):' or 'Known gap:'")
             )
 
     return problems
