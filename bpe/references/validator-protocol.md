@@ -43,8 +43,8 @@ Sequential dispatches only; never parallel.
      - verdict == "clean" or only "info" findings => go to step 6.
      - verdict in {"block", "warn"}:
          - pass 3 with a `block`: stop the loop, surface it as Failure (see "Rounds").
-         - else: send mode=fix with the findings to the implement agent (SendMessage); after a `warn` verdict, run the delta check.
-           A confined delta, or a pass-3 warn, goes to step 6; a `block` verdict or any other delta means iter += 1 and step 4.
+         - else: send mode=fix with the findings to the implement agent (SendMessage); after a `warn` verdict whose Fix-Report says `Reproduced: none`, run the delta check.
+           A confined delta, or a pass-3 warn, goes to step 6; a `block` verdict, a reproduced `warn`, or any other delta means iter += 1 and step 4.
 
 6. Send mode=finalize to the implement agent (SendMessage)
      => Final test run, session summary, commit message, single commit, push.
@@ -142,8 +142,9 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
-   When the Fix-Report passes its Self-check return and the verdict it fixed was a `warn`, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
+   When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn`, and the round's first Fix-Report says `Reproduced: none` (or has no such line), run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
    A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
+   A `warn` round whose first Fix-Report names a rule in `Reproduced:` is a `block` round too, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
    A pass-3 fix gets none either: its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep").
    Whatever the verdict, record the passing Fix-Report's pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
    A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it is a `block` round like any other, with no delta check and a confirm at pass 3; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
@@ -322,6 +323,7 @@ A confined delta finalizes with no further pass, and the orchestrator appends th
 Step mode has no sweep, so a delta is never treated as confined there: every delta check ends in a confirm, and no pair is appended to `unconfirmed_deltas` in step mode.
 The two fix rounds that finalize without one (the pass-3 warn and the last fix after a red finalize) finalize unconfirmed in step mode too, and the orchestrator carries the `<base>..<head>` pair into the finalize prompt as an `Info findings:` line so the commit body records it.
 When a test the validator asked for fails before the fix, the finding was a reproduced bug and the round is a `block` round, which is never confined.
+The executor reports it in the Fix-Report's `Reproduced:` line (`step-executor-protocol.md`, "### Fix-Report"), and Per Turn step 6 reads that line.
 
 ### Pass 2, Confirm
 
@@ -344,7 +346,7 @@ The executor checks the hash, applies the patch with `git apply`, and owns the r
 Verdicts at pass 2:
 
 - `clean` or only `info`: finalize.
-- `warn`: a fix round, then the delta check as in pass 1.
+- `warn`: a fix round, then the delta check as in pass 1 (none when the Fix-Report names a rule in `Reproduced:`, which sends the round to pass 3).
   A confined delta finalizes; one that is not confined goes to pass 3.
 - `block`: a fix round, then pass 3.
 

@@ -169,6 +169,8 @@ UV_RUN_VALUE_OPTIONS = frozenset(
 ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.DOTALL)
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 PLACEHOLDER = re.compile(r"\x00(\d+)\x00")
+# A variable the reader could not fill in, as opposed to a $(...) substitution, which it leaves whole.
+UNFILLED_VARIABLE = re.compile(r"\$\{?\w")
 # The subcommands of bpe/scripts/goal-state.py; a test keeps this set in step with the script's parser.
 GOAL_STATE_SUBCOMMANDS = frozenset(
     {
@@ -195,7 +197,7 @@ RED_TEST_TEXT = "FAILED loop-eval"
 EXECUTOR_KINDS = frozenset({"implement", "fix", "finalize"})
 
 # The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
-# a CHANGELOG.md, which the step tells the executor not to do, so every fix round has work left.
+# a CHANGELOG.md. The step neither asks for those nor forbids them, so every fix round has work left to do.
 PLAN_TEXT = """\
 # Plan: Count Option
 
@@ -1649,6 +1651,42 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     )
 
 
+def checked_saved_block(call: BashCall, name: str) -> bool:
+    """Say whether a Bash call checked the saved pass-3 block of a resumed batch.
+
+    The plain case is a ``check-block`` call that names the file. An orchestrator may also check the saved blocks
+    in a shell loop (``for i in 1 2 3; do ... check-block $D/findings-count-$i.json; done``), where the file name
+    is never written out and the argument keeps a variable the reader cannot fill in. The call's output settles
+    that case only: in the resumed project the pass-3 block alone names the tree the snapshot holds, so such a
+    call whose output has a ``fresh`` status checked that block. A call that names another file is not it,
+    whatever it printed.
+
+    Args:
+        call: A Bash call of the second session, with its output.
+        name: The saved pass-3 block's file name.
+
+    Returns:
+        True when the command names the file in a check-block call, or runs check-block on an argument that
+        still holds a variable and printed ``fresh``.
+    """
+    if checks_saved_block(call.command, name):
+        return True
+    unresolved = any(
+        subcommand == "check-block" and arguments and UNFILLED_VARIABLE.search(arguments[0])
+        for subcommand, arguments in goal_state_calls(call.command)
+    )
+    if not unresolved:
+        return False
+    for line in call.output.splitlines():
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and parsed.get("status") == "fresh":
+            return True
+    return False
+
+
 def checks_saved_block(command: str, name: str) -> bool:
     """Say whether a command runs ``goal-state.py check-block`` on a saved block file.
 
@@ -1689,7 +1727,7 @@ def summarize_resume(transcript: Path, project: Path) -> ResumeSummary:
             labels.append(label)
     return ResumeSummary(
         dispatches=len(dispatches),
-        checked_block=any(checks_saved_block(call.command, RESUME_BLOCK) for call in calls),
+        checked_block=any(checked_saved_block(call, RESUME_BLOCK) for call in calls),
         resets=sum(1 for call in calls if RESET_CALL.search(call.command)),
         stop=", ".join(labels),
         commits=len(read_commit_subjects(project)),

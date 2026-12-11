@@ -109,6 +109,7 @@ Deferred:   <none | rule1: reason; rule2: reason>
 Tests:      <command> → <exit-code> (<short result>)
 Self-check: <command> → <exit>; <command> → <exit>
 Evidence-reruns: <rule: command → exit; ... | none>
+Reproduced: <rule; rule | none>
 Delta:      <<base-tree-id>..<head-tree-id> | none>
 Tree:       dirty
 Ready:      for re-validation

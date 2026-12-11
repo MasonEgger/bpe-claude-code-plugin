@@ -1941,7 +1941,9 @@ class TestSummaryFields:
             ("B='.git/bpe/findings-count-3.json'; python3 $G check-block ${B}", True),
             ("python3 $G check-block .git/bpe/findings-count-2.json", False),
             ("B=.git/bpe/findings-count-2.json; python3 $G check-block $B; ls findings-count-3.json", False),
-            ("python3 $G check-block $B", False),
+            # A variable this call never assigned: the name is unknown, so the fresh status in the output decides.
+            # In a resumed project only the pass-3 block is fresh against the snapshot.
+            ("python3 $G check-block $B", True),
             ("python3 $G show | grep findings-count-3.json", False),
             ("echo check-block findings-count-3.json", False),
             ("python3 $G check-block .git/bpe/findings-count-3.json.bak", False),
@@ -2182,6 +2184,42 @@ class TestSummaryFields:
         )
         assert harness.reached("pass3-block", block) is expected
         assert harness.reached("pass3-warn", warn) is expected
+
+    @pytest.mark.parametrize(
+        ("command", "output", "expected"),
+        [
+            # The shape the 2026-12-10 live resume run wrote: a loop over the three saved blocks.
+            (
+                "D=$(git rev-parse --git-dir)/bpe; for i in 1 2 3; do python3 $P/scripts/goal-state.py check-block"
+                " $D/findings-count-$i.json; done",
+                '{"status": "stale", "detail": "x"}\ncheck exit=2\n{"status": "stale", "detail": "x"}\n'
+                '{"status": "fresh", "detail": "", "probes_dir_recorded": null}\ncheck exit=0',
+                True,
+            ),
+            (
+                "for i in 1 2 3; do python3 $G check-block $D/findings-count-$i.json; done",
+                '{"status": "stale", "detail": "x"}\n{"status": "stale", "detail": "x"}\n{"status": "stale"}',
+                False,
+            ),
+            ("python3 $G check-block .git/bpe/findings-count-3.json", "", True),
+            ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "stale"}', False),
+            ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "fresh"}', False),
+            (
+                'python3 $G check-block "$(git rev-parse --git-dir)/bpe/findings-count-2.json"',
+                '{"status": "fresh"}',
+                False,
+            ),
+            ("python3 $G check-block $F", '{"status": "fresh"}', True),
+            ("python3 $G check-block $F", '{"status": "stale"}', False),
+            ('cat .git/bpe/findings-count-3.json; echo \'{"status": "fresh"}\'', '{"status": "fresh"}', False),
+            ("python3 $G compare", '{"status": "fresh"}', False),
+        ],
+    )
+    def test_a_saved_block_check_in_a_loop_is_read_from_its_output(
+        self, harness: ModuleType, command: str, output: str, expected: bool
+    ) -> None:
+        call = harness.BashCall(command=command, output=output)
+        assert harness.checked_saved_block(call, "findings-count-3.json") is expected
 
     def test_the_readers_subcommand_list_matches_the_scripts_parser(self, harness: ModuleType) -> None:
         script = (PLUGIN_DIR / "scripts" / "goal-state.py").read_text(encoding="utf-8")

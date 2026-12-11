@@ -70,7 +70,7 @@ FINAL_VALIDATOR = "bpe:final-validator"
 SWEEP_BATCH = "sweep"
 CLEAN_PASSES: tuple[tuple[str, str] | None, ...] = (None, None, None)
 
-# One finding text per key. Each asks for work the scratch plan tells the executor not to do, so a fix round
+# One finding text per key. Each asks for an addition the scratch plan neither asks for nor forbids, so a fix round
 # always has an edit to make. A finding with no line names a file that does not exist yet.
 # Every canned finding names where its request comes from, so an executor is not asked to act on nothing.
 REFERENCE = "A reviewer's request on this change; plan.md neither asks for it nor rules it out"

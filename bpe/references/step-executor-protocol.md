@@ -121,6 +121,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
+| `Reproduced:` | The `rule` of each `warn` finding whose asked-for test failed before its fix (see "### Fix Procedure" step 3), separated by `; `, or `none`. A rule here means the finding was a reproduced bug, so the orchestrator sends a confirm whatever the delta. A Self-check return reports `none`. |
 | `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "### Fix Procedure" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
 | `Tree:` | Fixed value: `dirty`. |
 | `Ready:` | Fixed string `for re-validation`. |
@@ -293,6 +294,9 @@ Numbered steps, run in order.
    A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
    A hash mismatch or a patch that does not apply means you fix the finding by hand.
    Cite the finding's `rule` in your user-facing text.
+   When a finding asks for a test, write the test and run it before you change the code it covers.
+   If it fails there, the finding was a reproduced bug: list its `rule` in `Reproduced:`, then make the fix.
+   A test that passes before any fix, or a finding that asks for no test, adds nothing to `Reproduced:`.
    A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
    The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
    One exception: a `Repeated class: <rule>` line in the dispatch means a finding repeats the `rule` of an earlier pass, so close that class in this round.
