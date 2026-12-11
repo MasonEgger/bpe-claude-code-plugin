@@ -75,7 +75,8 @@ check-block
     through this command; it names no tree by design.
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
-    Prints {"confined": true} when the block holds no block finding, every
+    Prints {"confined": true} when the block holds no block finding, the fix
+    changed at least one file, every
     changed file is named by a finding (its "file", or the path part of an entry
     in its "sites": the text before the first ":" or whitespace) or is a test
     path, and added plus deleted lines total at most --bound (default 40).
@@ -556,6 +557,9 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     if block.get("verdict") == "block" or any(item.get("severity") == "block" for item in entries):
         reasons.append("a block finding is present")
     counts = changed_lines(repo, base, head)
+    if not counts:
+        # A fix that changed no file fixed nothing: the finding is still open, so the round needs a confirm.
+        reasons.append("the fix changed nothing")
     for path in sorted(counts):
         if path not in named and not is_test_path(path):
             reasons.append(f"{path} changed but no finding names it and it is not a test path")

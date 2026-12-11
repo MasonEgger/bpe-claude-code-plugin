@@ -498,6 +498,8 @@ The decisions behind each release, and the full text of the work package that dr
   Today the rule says "foreground" without naming the timeout that makes a six-minute gate possible, so executors wait with timers, and in the 2026-12-10 goal run one resent its Fix-Report four times.
 - Planned (0.7.7 cleanup): the delta check runs only where its answer decides the path, after a fix for a `warn` verdict; a fix for a `block` verdict goes to the confirm with no check, and so does a `warn` round at pass 1 or 2 whose Fix-Report names a rule in `Reproduced:`, the line where the executor reports a finding whose asked-for test failed before the round's first edit; at pass 3 the line adds no pass.
   Today the playbook asks for the check after every fix in one place and not after a block in another, and no report carries the reproduced-bug signal the "never confined" rule depends on.
+- Planned (0.7.7 cleanup): a fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; a deferred finding rides into the finalize dispatch's `Info findings:` block, so the commit body and the Follow-Ups record it.
+  Today an executor that declines a `warn` reports an empty delta, the delta check answers "confined", and the batch finalizes with the finding unfixed and no confirm, as the first live loop eval of 2026-12-10 showed.
 - Planned (0.7.7 cleanup): the playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
   Today it says only that the user ends a stop and that the orchestrator repeats its block on a re-prompt.
 

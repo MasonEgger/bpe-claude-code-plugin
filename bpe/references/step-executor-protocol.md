@@ -117,7 +117,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Findings:` | Count received: `B block, W warn, I info`. |
 | `Applied:` | Count of block+warn findings actually fixed, plus any one-line info fixes applied. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
-| `Deferred:` | `none` or `rule1: reason; rule2: reason` for findings that would not fix without breaking tests. |
+| `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the summary's Follow-Ups. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
@@ -307,6 +307,7 @@ Numbered steps, run in order.
    Report the sites you fixed in `Sites:`.
    If the tests go red, fix forward within reason.
    If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
+   Defer a finding the same way when its fix would break what the plan step says or a spec fence, with the conflict as the reason: never apply such a fix, and never leave the finding out of the report.
 4. Final test run.
    Tests MUST be green; if not, return `Failure:` with the test output.
    Capture the exit code and result.

@@ -731,6 +731,19 @@ class TestDelta:
         parsed: dict[str, object] = json.loads(out.stdout)
         return parsed
 
+    def test_a_fix_that_changed_nothing_is_not_confined(self, gs: ModuleType, repo: Path) -> None:
+        # An executor that declines a warn reports the same tree twice; "confined" there would finalize the
+        # batch with the finding unfixed and no confirm (seen in the 2026-12-10 loop eval).
+        base, _ = commit_change(repo, {"a.txt": "two\n"})
+        result = self.run_delta(gs, repo, base, base, [finding("a.txt")])
+        assert result == {"confined": False, "reasons": ["the fix changed nothing"]}
+
+    def test_an_empty_delta_with_a_block_finding_gives_both_reasons(self, gs: ModuleType, repo: Path) -> None:
+        base, _ = commit_change(repo, {"a.txt": "two\n"})
+        result = self.run_delta(gs, repo, base, base, [{**finding("a.txt"), "severity": "block"}], verdict="block")
+        assert result["confined"] is False
+        assert result["reasons"] == ["a block finding is present", "the fix changed nothing"]
+
     def test_confined_when_a_named_file_and_a_test_change_within_the_bound(self, gs: ModuleType, repo: Path) -> None:
         base, head = commit_change(repo, {"a.txt": "two\n", "tests/test_a.py": "x = 1\n"})
         assert self.run_delta(gs, repo, base, head, [finding("a.txt")]) == {"confined": True}

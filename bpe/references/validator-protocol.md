@@ -43,8 +43,8 @@ Sequential dispatches only; never parallel.
      - verdict == "clean" or only "info" findings => go to step 6.
      - verdict in {"block", "warn"}:
          - pass 3 with a `block`: stop the loop, surface it as Failure (see "Rounds").
-         - else: send mode=fix with the findings to the implement agent (SendMessage); after a `warn` verdict at pass 1 or 2 whose Fix-Report says `Reproduced: none`, run the delta check.
-           A confined delta, or a pass-3 warn (reproduced or not), goes to step 6; a `block` verdict, a reproduced `warn` at pass 1 or 2, or any other delta means iter += 1 and step 4.
+         - else: send mode=fix with the findings to the implement agent (SendMessage); after a `warn` verdict at pass 1 or 2 whose Fix-Report says `Reproduced: none` and `Deferred: none`, run the delta check.
+           A confined delta, or a pass-3 warn (reproduced, deferred, or neither), goes to step 6; a `block` verdict, a reproduced or deferred `warn` at pass 1 or 2, or any other delta means iter += 1 and step 4.
 
 6. Send mode=finalize to the implement agent (SendMessage)
      => Final test run, session summary, commit message, single commit, push.
@@ -145,7 +145,9 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line), run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
    A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report names a rule in `Reproduced:` is routed like a `block` round, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
-   At pass 3 `Reproduced:` changes nothing: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the line says, as "### Pass 3, the Last Confirm" describes.
+   A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding (its `Deferred:` line is not `none`) is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm.
+   Carry every deferred finding, with the executor's reason, into the finalize dispatch's `Info findings:` block when the batch finalizes, so the commit body and the summary's `## Follow-Ups` record it.
+   At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
    A pass-3 fix gets none either: its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep").
    Whatever the verdict, record the passing Fix-Report's pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
    A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it is a `block` round like any other, with no delta check and a confirm at pass 3; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
@@ -318,7 +320,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py delta <base> <head> --findin
 ```
 
 `<base>..<head>` is the Fix-Report's `Delta:`; a `Delta: none` is never confined.
-`{"confined": true}` means the verdict held no `block`, every changed file is one a finding names (in its `file`, or as the path part of an entry in its `sites`, the text before the first `:` or space) or a test path, and the delta is 40 changed lines or fewer.
+`{"confined": true}` means the verdict held no `block`, the fix changed at least one file, every changed file is one a finding names (in its `file`, or as the path part of an entry in its `sites`, the text before the first `:` or space) or a test path, and the delta is 40 changed lines or fewer.
 A file only a `sites_command` would print is not named, because the check runs no command.
 A confined delta finalizes with no further pass, and the orchestrator appends the pair to `unconfirmed_deltas` in the state file (`goal-state.py append unconfirmed_deltas <base>..<head>`) for the final sweep.
 Step mode has no sweep, so a delta is never treated as confined there: every delta check ends in a confirm, and no pair is appended to `unconfirmed_deltas` in step mode.
@@ -326,6 +328,7 @@ The two fix rounds that finalize without one (the pass-3 warn and the last fix a
 When a test the validator asked for fails before the fix, the finding was a reproduced bug, and at pass 1 or 2 the round is never confined: it gets a confirm, as a `block` round does.
 The executor reports it in the Fix-Report's `Reproduced:` line (`step-executor-protocol.md`, "### Fix-Report"), and Per Turn step 6 reads that line.
 The verdict itself stays a `warn`; at pass 3 the line changes nothing, because no pass follows.
+A fix that changed nothing is never confined either (`delta` says so), and neither is a round whose Fix-Report defers a must-fix finding: in both the finding is still open, and the confirm is where a validator sees that.
 
 ### Pass 2, Confirm
 
@@ -348,7 +351,7 @@ The executor checks the hash, applies the patch with `git apply`, and owns the r
 Verdicts at pass 2:
 
 - `clean` or only `info`: finalize.
-- `warn`: a fix round, then the delta check as in pass 1 (none when the Fix-Report names a rule in `Reproduced:`, which sends the round to pass 3).
+- `warn`: a fix round, then the delta check as in pass 1 (none when the Fix-Report names a rule in `Reproduced:` or defers a must-fix finding, which sends the round to pass 3).
   A confined delta finalizes; one that is not confined goes to pass 3.
 - `block`: a fix round, then pass 3.
 
@@ -359,7 +362,7 @@ Its dispatch carries the same four fields, with the pass 2 block as `Previous fi
 
 - `clean` or only `info`: finalize.
 - `warn`: one fix round.
-  No delta check runs on it, and a rule in its Fix-Report's `Reproduced:` line does not add a pass.
+  No delta check runs on it, and neither a rule in its Fix-Report's `Reproduced:` line nor a deferred finding adds a pass; a deferred finding is carried to finalize as an `Info findings:` entry.
   Its delta goes on `unconfirmed_deltas` (not in step mode) whether or not it is confined, and the batch finalizes with no pass 4.
 - `block`, whether still open from pass 2 or new on the second delta: stop with a Failure (see "## Stops").
   Nothing retries; the owner reads the finding and its evidence, fixes it or rules on it, and resumes with `/goal @goal.md`.
@@ -388,6 +391,7 @@ The block holds the `info` findings of every validator pass of the batch, so one
 
 An `info` finding whose `suggested_fix` is a one-line correction is applied in the batch's fix round when there is one, not parked.
 It rides in the fix dispatch inside the validated findings block, and the executor applies it with the block and warn findings.
+A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes, marked as deferred with the executor's reason, so an open finding is never lost between a report and a commit.
 The orchestrator still carries every `info` finding into the `Info findings:` block, applied or not, because the Fix-Report gives only a count; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
 In step mode no sweep runs, so such a bullet stays in the summary as a record.
 When the batch has no fix round (a clean or info-only verdict, or a `Tools: none` batch), nothing is applied and the findings are carried as above.
