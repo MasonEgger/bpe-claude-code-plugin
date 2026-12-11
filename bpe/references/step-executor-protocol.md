@@ -288,16 +288,18 @@ Numbered steps, run in order.
    Then run the tree snapshot command (below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix.
    `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`.
-3. Apply fixes one at a time.
+3. Write the asked-for tests, then apply fixes one at a time.
+   Before the round's first edit to anything else, write every test the findings you will fix ask for, and run them.
+   A test that fails there shows its finding was a reproduced bug: list that finding's `rule` in `Reproduced:`, whatever its severity, then make the fixes.
+   Running them all first matters, because one finding's fix can make another finding's test pass.
+   A test that passes before any fix, or a finding that asks for no test, adds nothing to `Reproduced:`.
+   A finding with a proven patch is the exception: write no test for it first, and apply the patch as described below, since the validator already ran it.
+   Then take the findings in turn.
    For each finding to fix, read the file and the surrounding context, apply the fix, and run the test suite.
    Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
    A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
    A hash mismatch or a patch that does not apply means you fix the finding by hand.
    Cite the finding's `rule` in your user-facing text.
-   Before the round's first edit to anything else, write every test the findings you will fix ask for, and run them.
-   A test that fails there shows its finding was a reproduced bug: list that finding's `rule` in `Reproduced:`, whatever its severity, then make the fixes.
-   Running them all first matters, because one finding's fix can make another finding's test pass.
-   A test that passes before any fix, or a finding that asks for no test, adds nothing to `Reproduced:`.
    A class finding (`scope: class`) lists its complete sites in `sites`, or prints them with `sites_command`: fix those sites, add the guard when `suggested_fix` names one, and do not look for sites beyond the list.
    The reviewer owns the enumeration ("## Class Findings" in `validator-protocol.md`); a missed site comes back as a finding on the next pass.
    One exception: a `Repeated class: <rule>` line in the dispatch means a finding repeats the `rule` of an earlier pass, so close that class in this round.
