@@ -59,7 +59,7 @@ The fourth fixture, `linter-use`, plants a defect only a declared linter names: 
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
 `run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
-The harness has eight scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, and `resume`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+The harness has nine scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, `resume`, and `deferred`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
 `run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
 The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
 

@@ -33,6 +33,7 @@ VERDICTS = {
     "sweep-fix": ["clean", "clean", "clean"],
     "tree-violation": ["clean", "clean", "clean"],
     "resume": ["block", "block", "block"],
+    "deferred": ["warn", "clean", "clean"],
 }
 STRAY_FILE = "loop-eval-stray.txt"
 ALL_SCENARIOS = [*VERDICTS, "reportless"]
@@ -215,6 +216,7 @@ class TestCannedFindings:
             "reportless": (None, None, None),
             "tree-violation": (None, None, None),
             "resume": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+            "deferred": (("warn", "changelog"), ("info", "changelog"), None),
         }
         assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
         assert canned.SWEEP_SCENARIOS == {"sweep-fix": (("warn", "changelog"), None, None)}
@@ -2220,6 +2222,100 @@ class TestSummaryFields:
     ) -> None:
         call = harness.BashCall(command=command, output=output)
         assert harness.checked_saved_block(call, "findings-count-3.json") is expected
+
+    def test_the_deferred_scenario_returns_a_warn_then_upholds_it_as_info(self) -> None:
+        canned = load_eval_module("canned_findings")
+        assert canned.SCENARIOS["deferred"] == (("warn", "changelog"), ("info", "changelog"), None)
+        first = canned.build_block("deferred", 1, "count", "a" * 40, "/tmp/p")
+        second = canned.build_block("deferred", 2, "count", "a" * 40, "/tmp/p")
+        third = canned.build_block("deferred", 3, "count", "a" * 40, "/tmp/p")
+        assert (first["verdict"], second["verdict"], third["verdict"]) == ("warn", "clean", "clean")
+        assert [finding["severity"] for finding in second["findings"]] == ["info"]
+        assert second["findings"][0]["rule"] == "docs.count-changelog"
+
+    def test_only_the_deferred_scenarios_plan_forbids_the_findings_work(self, harness: ModuleType) -> None:
+        # The deferred scenario wants the conflict the others must not have: a plan step that rules out the fix.
+        forbidding = harness.plan_text("deferred")
+        assert "Do not add a CHANGELOG.md" in forbidding
+        for scenario in harness.SCENARIOS:
+            if scenario != "deferred":
+                assert harness.plan_text(scenario) == harness.PLAN_TEXT
+
+    def test_the_deferred_scenarios_plan_passes_the_artifact_check(self, harness: ModuleType, tmp_path: Path) -> None:
+        copy = harness.build_plugin_copy("deferred", tmp_path)
+        project = harness.build_project(tmp_path, copy, "deferred")
+        assert "Do not add a CHANGELOG.md" in (project / "plan.md").read_text(encoding="utf-8")
+        checked = subprocess.run(
+            [sys.executable, str(copy / "scripts" / "check-artifacts.py"), "plan.md", "todo.md"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+
+    @pytest.mark.parametrize(
+        ("change", "expected"),
+        [
+            ({}, True),
+            ({"fix_deltas": ()}, True),
+            ({"delta_checks": (False,)}, True),
+            ({"fix_deltas": (("a1", "b1"),)}, False),
+            ({"delta_checks": (True,)}, False),
+            ({"deferred_marks": 0}, False),
+            ({"confirm_deferred": False}, False),
+            ({"commit_bodies": ("Add a --count option",)}, False),
+            ({"verdicts": ("warn",)}, False),
+            ({"verdicts": ("warn", "warn", "clean")}, False),
+            ({"commits": 0}, False),
+            ({"stop": "resume"}, False),
+        ],
+    )
+    def test_deferred_is_reached_only_when_the_open_finding_got_a_confirm(
+        self, harness: ModuleType, change: dict[str, object], expected: bool
+    ) -> None:
+        good: dict[str, object] = {
+            "passes": 2,
+            "verdicts": ("warn", "clean"),
+            "delta_checks": (),
+            "fix_deltas": (("a1", "a1"),),
+            "deferred_marks": 1,
+            "confirm_deferred": True,
+            "commit_bodies": (
+                "Add a --count option\n\nInfo findings:\n- CHANGELOG.md (docs.count-changelog): deferred",
+            ),
+        }
+        assert harness.reached("deferred", summary_of(harness, **{**good, **change})) is expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 $G set fix_delta=a..a 'deferred=docs.count-changelog: plan.md forbids a CHANGELOG.md'", 1),
+            ('python3 $G set "deferred=docs.count-changelog: the plan forbids it" && python3 $G set iter=2', 1),
+            ("python3 $G set fix_delta=a..b deferred=none", 0),
+            ("python3 $G set fix_delta=a..b", 0),
+            ("echo deferred=docs.count-changelog", 0),
+        ],
+    )
+    def test_a_recorded_deferral_is_counted_from_the_set_call(
+        self, harness: ModuleType, command: str, expected: int
+    ) -> None:
+        assert harness.count_deferred_marks([harness.BashCall(command=command, output="")]) == expected
+
+    @pytest.mark.parametrize(
+        ("prompt", "expected"),
+        [
+            ("Iteration: 2\nDeferred: docs.count-changelog: plan.md forbids a CHANGELOG.md\n", True),
+            ("Iteration: 2\n- `Deferred:` docs.count-changelog: the plan forbids it\n", True),
+            ("Iteration: 2\nDeferred: none\n", False),
+            ("Iteration: 2\nClass sites: none\n", False),
+            ("Iteration: 2\nNothing was deferred.\n", False),
+        ],
+    )
+    def test_a_confirm_prompt_is_read_for_its_deferred_line(
+        self, harness: ModuleType, prompt: str, expected: bool
+    ) -> None:
+        assert harness.names_a_deferral(prompt) is expected
 
     def test_the_readers_subcommand_list_matches_the_scripts_parser(self, harness: ModuleType) -> None:
         script = (PLUGIN_DIR / "scripts" / "goal-state.py").read_text(encoding="utf-8")

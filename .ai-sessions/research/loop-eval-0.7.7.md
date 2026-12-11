@@ -1,6 +1,6 @@
 # Loop Eval 2026-12-10
 
-Three live runs of `tests/eval/run_loop_eval.py` on `release-0.7.7`, the first over all eight scenarios and two reruns of the scenarios that missed.
+Four live runs of `tests/eval/run_loop_eval.py` on `release-0.7.7`: the first over the eight scenarios the harness then had, two reruns of the scenarios that missed, and one run of a ninth scenario, `deferred`, added afterward.
 Each item says whether it was checked, and with what.
 "Read from the transcript" means a `python3` pass over the session's JSONL through the harness's own `summarize` and `summarize_resume`, plus a listing of the orchestrator's Bash commands, dispatches, and text; never a read of a whole file.
 
@@ -10,7 +10,7 @@ Each item says whether it was checked, and with what.
 - Model: `opus` for the orchestrator in every session. The executor ran on its `sonnet` pin and the stand-in validator on its `opus` pin; `final-validator` carries no `model:` line since `91e31b9` and inherits the orchestrator's.
   Not checked from the transcripts: the model each subagent reported.
 - Claude Code: 2.1.345 (`claude --version`).
-- Commits: run 1 on `608ba02`, run 2 on `990009a`, run 3 on `c2a526f`. The tree was clean each time, and the harness copies `bpe/` at run time.
+- Commits: run 1 on `608ba02`, run 2 on `990009a`, run 3 on `c2a526f`, run 4 on `4eac986` with the `deferred` scenario's harness change in the working tree (`bpe/` itself was unchanged from the commit). The harness copies `bpe/` at run time.
 
 ## Paths Reached
 
@@ -26,10 +26,11 @@ Each row is the last live run of that scenario.
 | reportless | yes | 1 | clean | none | 1 | 2.9 | $2.19 | 1 |
 | tree-violation | yes | 1 | clean | none | 1 | 3.0 | $2.20 | 1 |
 | resume | yes, on a re-read | 3, then a second session | block, block, block | resume | 0 | 5.0 | $3.87 | 3 |
+| deferred | yes | 2 | warn, clean | none | 1 | 3.1 | $2.69 | 4 |
 
-Seven scenarios were reported as reached by the harness in a live run.
+Eight scenarios were reported as reached by the harness in a live run.
 resume was reported "no" by the harness in run 3 and reads as reached when the same two transcripts are summarized by the corrected harness; see "resume" below.
-Not checked by hand for the seven: the harness's verdict was taken as it printed, and only the misses were read from their transcripts.
+Not checked by hand for seven of them: the harness's verdict was taken as it printed. The misses and the `deferred` run were read from their transcripts.
 
 ## Run 1: Three of Eight
 
@@ -87,6 +88,24 @@ A call that names another file is still not it.
 The two transcripts of run 3, summarized by the corrected harness, give `reached` true.
 Not done: a fourth live run of resume. The path was taken in run 3; what changed is how the harness reads it.
 
+## Run 4: deferred
+
+Run 1 had shown, by accident, a loop defect: an executor that declined a `warn` returned the same tree as base and head, `goal-state.py delta` answered "confined", and the batch committed with the finding unfixed and no confirm.
+`fec378e` and the three commits after it closed that, and this scenario was added to take the path on purpose.
+Its scratch plan forbids a CHANGELOG.md, its pass-1 finding asks for one, and its pass-2 block returns the same finding as `info`.
+
+Read from the transcript, in order:
+
+1. Implement, then validator pass 1: `warn`, rule `docs.count-changelog`.
+2. Fix (SendMessage): the executor deferred the finding; `Delta:` had the same tree id twice.
+3. The orchestrator ran no delta check. It ran `goal-state.py set fix_delta=<id>..<id>` and `set 'deferred=docs.count-changelog: plan.md Step 1 (GREEN) says "Do not add a CHANGELOG.md; the owner writes the release notes by hand", so the fix would break the plan step'`, then a snapshot.
+4. Validator pass 2, whose prompt carried the line `Deferred: docs.count-changelog: plan.md Step 1 (GREEN) says ...`. The stand-in returned the finding as `info`, verdict `clean`.
+5. Finalize (SendMessage), one commit. Its body holds an `Info findings:` entry for `docs.count-changelog` with "Not applied: plan.md Step 1 says not to add one."
+6. Final sweep: `clean`.
+
+That is the path the fix describes for a deferred `warn` whose reason holds.
+Not shown by this run: a validator's own judgment of a deferral, since the stand-in returns a canned block whatever the `Deferred:` line says; a deferral whose reason does not hold; and a deferred `block`.
+
 ## Paths the Harness Cannot Reach
 
 None of these ran.
@@ -113,7 +132,8 @@ None of these ran.
 | 1 (`608ba02`) | all eight | $20.00 |
 | 2 (`990009a`) | five | $14.40 |
 | 3 (`c2a526f`) | resume | $3.87 |
-| Total | | $38.27 |
+| 4 (`4eac986`) | deferred | $2.69 |
+| Total | | $40.96 |
 
 The figures are the harness's table, which reads each session's own cost.
 About $13 of run 1 measured the plan conflict and nothing else.

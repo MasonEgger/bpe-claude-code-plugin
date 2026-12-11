@@ -7,6 +7,8 @@ returns its stdout. The scratch project is a small CLI whose plan adds a ``--cou
 else. Each finding asks for a specific addition the plan neither asks for nor forbids, and that an implementer
 would not make unprompted, so a fix round changes the tree. The plan must stay silent on these: when it forbade
 them (the first live run of these scenarios, 2026-12-10), executors declined the fixes and the deltas were empty.
+The one exception is ``deferred``, whose plan does forbid the CHANGELOG.md on purpose: the executor is meant
+to decline the fix, so the run takes the deferred-finding path (a confirm that upholds the deferral as ``info``).
 The findings:
 
 * ``alias``: ``tally/cli.py`` needs a ``-c`` short alias for ``--count`` (rule ``docs.count-alias``).
@@ -25,6 +27,10 @@ Each scenario names its verdict at passes 1, 2 and 3:
   test wrapper in the scratch directory consumes the first, and ``armed`` keeps a second pass 1 from
   arming it again. While the flag is set the wrapper fails until ``CHANGELOG.md`` mentions ``--count``, so the
   fix round of the red finalize changes the tree too.
+
+* ``deferred``: a warn on CHANGELOG.md at pass 1, the same finding as ``info`` at pass 2 (so the verdict is
+  clean), clean at pass 3. Its plan forbids the CHANGELOG.md, so the executor defers the finding, the confirm
+  upholds the deferral, and the batch finalizes with the finding recorded.
 
 * ``sweep-fix``: clean at every batch pass. ``--sweep`` returns a warn on CHANGELOG.md at sweep pass 1 and a clean
   block at sweep pass 2, so the run ends with a sweep fix pass and a second commit, "Apply final sweep fixes".
@@ -111,6 +117,7 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (None, None, None),
     "reportless": (None, None, None),
     "tree-violation": (None, None, None),
+    "deferred": (("warn", "changelog"), ("info", "changelog"), None),
 }
 SCENARIOS["resume"] = SCENARIOS["pass3-block"]
 # The sweep's verdict at each of its passes; a scenario not listed here gets a clean sweep.
@@ -165,7 +172,7 @@ def build_block(
     findings = [build_finding(*step)] if step else []
     return {
         "validator": FINAL_VALIDATOR if sweep else VALIDATOR,
-        "verdict": step[0] if step else "clean",
+        "verdict": step[0] if step and step[0] != "info" else "clean",
         "iter": iteration,
         "batch": SWEEP_BATCH if sweep else batch,
         "tree": tree,

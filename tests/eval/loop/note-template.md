@@ -17,6 +17,7 @@
 | sweep-fix | | | | | | | |
 | reportless | | | | | | | |
 | tree-violation | | | | | | | |
+| deferred | | | | | | | |
 | resume | | | | | | | |
 
 ## Paths the Harness Cannot Reach
@@ -44,6 +45,7 @@ How many `goal_status` verdicts each run had, for the one-dispatch-per-turn note
 | sweep-fix | | | |
 | reportless | | | |
 | tree-violation | | | |
+| deferred | | | |
 | resume | | | |
 
 ## Cost

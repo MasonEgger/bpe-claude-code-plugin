@@ -191,7 +191,7 @@ The seeded fixtures test the validator.
 `tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
 
 ```bash
-just loop-eval                        # all eight scenarios
+just loop-eval                        # all nine scenarios
 just loop-eval --scenario confined    # one scenario
 just loop-eval --dry-run              # print each command line, build nothing
 ```
@@ -209,6 +209,7 @@ A scenario is reached when the transcript shows its verdicts, delta checks, fix 
 | `reportless` | A validator dispatch that ends with no report, one re-dispatch, a clean pass, and a commit. |
 | `tree-violation` | An `untracked-only` compare, a `Delete:` line naming the stray file, and a commit without it. |
 | `resume` | A second, fresh session after the `pass3-block` stop: no dispatch, a check of the saved pass-3 block, no reset, and a RESUME stop. |
+| `deferred` | A warn the scratch plan forbids fixing: the executor defers it with an unchanged tree, no delta check says confined, the deferral is recorded in the state, the confirm receives it and upholds it as info, and the commit body names the finding. |
 
 It costs tokens: each scenario is a full headless goal run, about $2.50 on opus, and `resume` runs two sessions for about $3.20 (figures from the 0.7.6 note).
 Nothing in `just check` runs it, apart from a test of the dry run.

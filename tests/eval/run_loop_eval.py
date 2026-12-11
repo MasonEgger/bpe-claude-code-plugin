@@ -12,9 +12,9 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The eight scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
-``reportless``, ``tree-violation`` and ``resume`` (see ``canned_findings.py`` for what each returns). The loop runs
-in full mode only.
+The nine scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
+``reportless``, ``tree-violation``, ``resume`` and ``deferred`` (see ``canned_findings.py`` for what each returns).
+The loop runs in full mode only.
 
 ``resume`` runs two headless sessions in the same scratch project. The first plays ``pass3-block`` and stops with
 RESUME, leaving a dirty tree, the saved blocks and an ``iter`` of 3. The second session is a fresh context: it has
@@ -226,6 +226,15 @@ Adds a --count option to the tally CLI.
 ```
 """
 
+# The deferred scenario's plan forbids the one thing its finding asks for, so the executor defers the finding.
+DEFERRED_SCENARIO = "deferred"
+DEFERRED_RULE = "docs.count-changelog"
+PLAN_LAST_GREEN_LINE = (
+    '   - When it is given, main prints "count: N" after the total line, where N is the number of rows.\n'
+)
+PLAN_FORBIDS_CHANGELOG = "   - Do not add a CHANGELOG.md; the owner writes the release notes by hand.\n"
+DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
+
 # The full-mode condition from bpe/skills/goal/SKILL.md "## Step 2: Build the Goal Condition".
 FULL_CONDITION = (
     "Every item in todo.md is checked off; {test_cmd} exits 0 with no failing tests; git status --short is empty; "
@@ -379,7 +388,24 @@ def run_script(script: Path, *args: str, cwd: Path, stdin: str | None = None) ->
     return result.stdout
 
 
-def build_project(scratch: Path, plugin_copy: Path) -> Path:
+def plan_text(scenario: str) -> str:
+    """Give the scratch plan for a scenario.
+
+    Every scenario but one gets ``PLAN_TEXT``, which says nothing about the findings' work. ``deferred`` gets the
+    same plan with one more line that forbids a CHANGELOG.md, so the executor declines the finding that asks for it.
+
+    Args:
+        scenario: A key of canned_findings.SCENARIOS.
+
+    Returns:
+        The plan.md text.
+    """
+    if scenario != DEFERRED_SCENARIO:
+        return PLAN_TEXT
+    return PLAN_TEXT.replace(PLAN_LAST_GREEN_LINE, PLAN_LAST_GREEN_LINE + PLAN_FORBIDS_CHANGELOG)
+
+
+def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
     """Build the scratch project: the tally base, a plan and todo, a bare remote, and branch loop-eval.
 
     Args:
@@ -398,7 +424,7 @@ def build_project(scratch: Path, plugin_copy: Path) -> Path:
     remote = scratch / REMOTE_NAME
     shutil.copytree(fixture_repo.BASE_DIR, project, ignore=shutil.ignore_patterns(*fixture_repo.IGNORED_COPY_NAMES))
     (project / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
-    (project / "plan.md").write_text(PLAN_TEXT, encoding="utf-8")
+    (project / "plan.md").write_text(plan_text(scenario), encoding="utf-8")
     run_script(plugin_copy / "scripts" / "render-artifact.py", "todo", "--output", "todo.md", cwd=project)
 
     with build_fixture_patches.isolated_git_environment():
@@ -478,7 +504,7 @@ def prepare_scenario(scenario: str, scratch: Path) -> Prepared:
         fixture_repo.FixtureError: When a git call fails.
     """
     plugin_copy = build_plugin_copy(scenario, scratch)
-    project = build_project(scratch, plugin_copy)
+    project = build_project(scratch, plugin_copy, scenario)
     wrapper = write_test_wrapper(scratch, project, scratch / FLAGS_NAME)
     return Prepared(project, plugin_copy, render_goal(project, plugin_copy, str(wrapper)))
 
@@ -553,6 +579,9 @@ class BatchSummary:
     delete_lines: tuple[str, ...] = ()
     stray_committed: bool = False
     stray_on_disk: bool = False
+    deferred_marks: int = 0
+    confirm_deferred: bool = False
+    commit_bodies: tuple[str, ...] = ()
     resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
@@ -716,6 +745,102 @@ def reached_reportless(summary: BatchSummary) -> bool:
     )
 
 
+def reached_deferred(summary: BatchSummary) -> bool:
+    """Say whether a run took the deferred-finding path.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True for the verdicts warn then clean (the confirm upheld the deferral as info), no stop, a commit, a
+        fix round that changed nothing, no delta check that said confined, a deferral recorded in the state, a
+        confirm dispatch that carried the Deferred line, and the finding's rule in a commit body.
+    """
+    return (
+        summary.verdicts == ("warn", "clean")
+        and not summary.stop
+        and summary.committed
+        and all(base == head for base, head in summary.fix_deltas)
+        and not any(summary.delta_checks)
+        and summary.deferred_marks >= 1
+        and summary.confirm_deferred
+        and any(DEFERRED_RULE in body for body in summary.commit_bodies)
+    )
+
+
+def count_deferred_marks(calls: Sequence["BashCall"]) -> int:
+    """Count the Bash calls that recorded a deferral in the state file.
+
+    Args:
+        calls: The Bash calls of the batch window.
+
+    Returns:
+        The number of calls with a ``goal-state.py set`` whose ``deferred=`` value is not ``none``.
+    """
+    marks = 0
+    for call in calls:
+        for subcommand, arguments in goal_state_calls(call.command):
+            values = [word.removeprefix("deferred=") for word in arguments if word.startswith("deferred=")]
+            if subcommand == "set" and any(value.strip() not in ("", "none") for value in values):
+                marks += 1
+                break
+    return marks
+
+
+def names_a_deferral(prompt: str) -> bool:
+    """Say whether a dispatch prompt carries a Deferred line that names a finding.
+
+    Args:
+        prompt: The prompt of a confirm dispatch.
+
+    Returns:
+        True when a line starts ``Deferred:`` (list markers and backticks allowed) and its value is not ``none``.
+    """
+    return any(value.strip().rstrip(".").lower() != "none" for value in DEFERRED_LINE.findall(prompt))
+
+
+def read_confirm_deferred(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> bool:
+    """Say whether a confirm dispatch of the batch carried the executor's Deferred line.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        ordered: The batch's dispatches in start order.
+
+    Returns:
+        True when the prompt of a review dispatch at pass 2 or later names a deferral.
+    """
+    confirms = {
+        dispatch.tool_use_id
+        for dispatch in ordered
+        if report.is_review_pass(dispatch) and (dispatch.iteration or 0) >= 2
+    }
+    for entry in report.read_entries(transcript):
+        for block in report.content_blocks(entry):
+            if block.get("type") != "tool_use" or block.get("id") not in confirms:
+                continue
+            if names_a_deferral(report.get_str(report.get_dict(block, "input"), "prompt") or ""):
+                return True
+    return False
+
+
+def read_commit_bodies(project: Path) -> tuple[str, ...]:
+    """Read the full messages of the commits on loop-eval that main does not have.
+
+    Args:
+        project: The scratch project.
+
+    Returns:
+        One message per commit, newest first.
+
+    Raises:
+        fixture_repo.FixtureError: When git fails.
+    """
+    with build_fixture_patches.isolated_git_environment():
+        text = fixture_repo.git(project, "log", "--format=%B%x00", f"main..{BRANCH}")
+    return tuple(message.strip() for message in text.split("\x00") if message.strip())
+
+
 def strip_to_fixed_point(token: str) -> str:
     """Strip wrappers and a trailing period from a token until it stops changing.
 
@@ -815,6 +940,7 @@ EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "reportless": reached_reportless,
     "tree-violation": reached_tree_violation,
     "resume": reached_resume,
+    "deferred": reached_deferred,
 }
 
 
@@ -1645,6 +1771,9 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
         resets=sum(1 for call in calls if RESET_CALL.search(call.command)),
         compare_statuses=read_compare_statuses(calls),
         delete_lines=read_delete_lines(report, transcript, ordered),
+        deferred_marks=count_deferred_marks(calls),
+        confirm_deferred=read_confirm_deferred(report, transcript, ordered),
+        commit_bodies=read_commit_bodies(project),
         stray_committed=stray_committed,
         stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
