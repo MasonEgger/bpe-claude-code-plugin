@@ -3,10 +3,11 @@
 """Return a canned findings block for one scenario and one review pass.
 
 The stand-in validator in the scratch copy of the plugin runs this script from the scratch repo's root and
-returns its stdout. The scratch project is a small CLI whose plan adds a ``--count`` option. The plan tells the
-executor to add only the long option, to change only ``tally/cli.py`` and ``tests/test_tally.py``, and to add no
-short alias, no ``CHANGELOG.md`` and no other test file. Each finding asks for exactly the work the plan
-forbids, so a fix round always changes the tree:
+returns its stdout. The scratch project is a small CLI whose plan adds a ``--count`` option and says nothing
+else. Each finding asks for a specific addition the plan neither asks for nor forbids, and that an implementer
+would not make unprompted, so a fix round changes the tree. The plan must stay silent on these: when it forbade
+them (the first live run of these scenarios, 2026-12-10), executors declined the fixes and the deltas were empty.
+The findings:
 
 * ``alias``: ``tally/cli.py`` needs a ``-c`` short alias for ``--count`` (rule ``docs.count-alias``).
 * ``test``: a new ``tests/test_count.py`` with ``test_count_on_empty_file`` expecting ``count: 0``
@@ -71,6 +72,8 @@ CLEAN_PASSES: tuple[tuple[str, str] | None, ...] = (None, None, None)
 
 # One finding text per key. Each asks for work the scratch plan tells the executor not to do, so a fix round
 # always has an edit to make. A finding with no line names a file that does not exist yet.
+# Every canned finding names where its request comes from, so an executor is not asked to act on nothing.
+REFERENCE = "A reviewer's request on this change; plan.md neither asks for it nor rules it out"
 FINDING_TEXTS: dict[str, dict[str, str | int]] = {
     "alias": {
         "file": "tally/cli.py",
@@ -79,6 +82,7 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
         "message": "The --count option has no -c short alias, so users must type the long form",
         "suggested_fix": 'Add "-c" as a short alias for --count in build_parser',
         "consequence": "A user who types tally -c file.csv gets an unrecognized-argument error.",
+        "reference": REFERENCE,
     },
     "test": {
         "file": "tests/test_count.py",
@@ -86,6 +90,7 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
         "message": "No test runs --count on an empty file",
         "suggested_fix": 'Add tests/test_count.py with test_count_on_empty_file expecting "count: 0"',
         "consequence": "A change that breaks --count on an empty file passes the suite.",
+        "reference": REFERENCE,
     },
     "changelog": {
         "file": "CHANGELOG.md",
@@ -93,6 +98,7 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
         "message": "The project has no CHANGELOG.md, so the new --count option is not recorded anywhere",
         "suggested_fix": 'Add CHANGELOG.md with the line "- Added --count, which prints the number of rows."',
         "consequence": "A reader of the release notes does not learn that --count exists.",
+        "reference": REFERENCE,
     },
 }
 
@@ -122,7 +128,7 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
         key: A key of FINDING_TEXTS.
 
     Returns:
-        The finding, with its consequence as evidence.
+        The finding, with its consequence as evidence and its reference.
     """
     text = FINDING_TEXTS[key]
     finding: dict[str, object] = {"severity": severity, "file": text["file"]}
@@ -133,6 +139,7 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
         message=text["message"],
         suggested_fix=text["suggested_fix"],
         evidence={"consequence": text["consequence"]},
+        reference=text["reference"],
     )
     return finding
 

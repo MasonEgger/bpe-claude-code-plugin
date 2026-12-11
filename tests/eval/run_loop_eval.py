@@ -219,8 +219,6 @@ Adds a --count option to the tally CLI.
 2. GREEN: Make the test pass:
    - tally/cli.py: add a --count flag (store_true) to build_parser.
    - When it is given, main prints "count: N" after the total line, where N is the number of rows.
-   - Add only the long option --count. Change only tally/cli.py and tests/test_tally.py.
-   - Do not add a short alias, a CHANGELOG.md, or any other test file.
 
 3. Verify meaningful test coverage and run python -m pytest -q.
 ```

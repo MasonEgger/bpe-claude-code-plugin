@@ -580,11 +580,15 @@ class TestGoalText:
         assert str(copy / "references") in goal
         assert str(PLUGIN_DIR / "references") not in goal
 
-    def test_the_plan_text_forbids_what_the_findings_ask_for(self, harness: ModuleType, tmp_path: Path) -> None:
+    def test_the_plan_text_is_silent_on_what_the_findings_ask_for(self, harness: ModuleType, tmp_path: Path) -> None:
+        # The plan must neither do nor forbid the findings' work: a plan that forbade it made executors decline
+        # the fix (an empty delta) in the 2026-12-10 live run, and one that did it would leave nothing to fix.
         text = harness.PLAN_TEXT
-        assert "Add only the long option --count." in text
-        assert "Change only tally/cli.py and tests/test_tally.py." in text
-        assert "Do not add a short alias, a CHANGELOG.md, or any other test file." in text
+        for banned in ("Do not", "do not", "only the long", "Change only", "short alias", "CHANGELOG", "test_count"):
+            assert banned not in text, banned
+        assert '"-c"' not in text
+        for finding in load_eval_module("canned_findings").FINDING_TEXTS.values():
+            assert finding["reference"]
         copy = harness.build_plugin_copy("confined", tmp_path)
         project = harness.build_project(tmp_path, copy)
         checked = subprocess.run(
