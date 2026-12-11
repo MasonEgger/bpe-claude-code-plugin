@@ -1,7 +1,7 @@
 ---
 name: validator
 description: |
-  Generic read-only QA agent dispatched by /bpe:goal between executor mode=implement and mode=finalize. Reads the uncommitted diff, consults MCP servers and skills passed in by the orchestrator (from plan.md per-section declarations), runs any linters declared in the section's Tools block, and returns a structured findings block validated against the canonical schema in references/validator-protocol.md.
+  Generic read-only QA agent dispatched by /bpe:goal between executor mode=implement and mode=finalize. Reads the uncommitted diff, consults MCP servers and skills passed in by the orchestrator (from plan.md per-section declarations), runs the linters in the dispatch's Linters: field (filled from the section's Tools block), and returns a structured findings block validated against the canonical schema in references/validator-protocol.md.
 
   NEVER edits files. NEVER commits. NEVER dispatches other agents. May run the code under the probe rules in validator-protocol.md. Output is the findings block ONLY; the orchestrator decides what happens next.
 model: opus
@@ -34,8 +34,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
   - `Fix delta:` two tree ids written `<base>..<head>`; `git diff <base> <head>` shows what the last fix changed. Absent when not recorded.
   - `Probes dir:` the earlier pass's probes directory, to rerun its probes.
   - `Class sites:` the sites the executor fixed, or `none`.
+  - `Deferred:` the findings the executor left open, each with its reason. Absent when it deferred none.
 - `MCPs:` zero or more MCP tool name patterns (e.g. `mcp__temporal-docs__search_temporal_knowledge_sources`). Empty means auto-discover (protocol "## Auto-discovery fallback").
 - `Skills:` zero or more skill identifiers (e.g. `temporal:temporal-developer`, `python:python`). Empty means auto-discover.
+- `Linters:` zero or more shell commands to run against the working tree, or `none`. When the field is absent, the section's Tools block in plan.md supplies them (protocol "### Procedure", step 4).
 - `Focus areas:` optional list of rule families to prioritize.
 - `Section:` the plan.md section name the step belongs to (for `notes` context).
 

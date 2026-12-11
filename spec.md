@@ -21,12 +21,12 @@ The author uses it daily for work that is about half code and half non-code, and
 - deps: frozen
 - paths: bpe/**, tests/**, .ai-sessions/**, .github/**, CLAUDE.md, README.md, justfile, plan.md, todo.md
 - Everything under `bpe/` ships to users; everything outside it is development material and does not ship.
-- Scripts and hooks under `bpe/` are Python 3.11 or later, standard library only, each with a PEP 723 header; nothing under `bpe/` imports `pyyaml`, which is a development dependency.
+- Scripts and hooks under `bpe/` are Python 3.11 or later, standard library only, each with a PEP 723 header; the development dependencies are only the tools the gate runs (ruff, mypy, pytest, pytest-cov).
 - Script filenames are hyphenated and skills reference them by path, so a script is never renamed to make it importable.
 - A fixed-shape artifact (todo.md, goal.md, accomplishment.md, an issue body) is rendered by `render-artifact.py` and checked by `check-artifacts.py`, never written freehand.
 - A rule that more than one skill or agent depends on lives in exactly one reference file under `bpe/references/`, and skills and agents point at it instead of restating it.
 - An agent file holds the role, the hard invariants, which mode does what, and the report formats it emits; procedure lives in its protocol reference. Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 bytes so growth is noticed, and wording is never shortened to fit it.
-- Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`); a pinned model ID reaches a seat only through a user's `bpe.local.md` profile.
+- Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`), and nothing in the plugin pins a model ID or reads a per-user model setting; a skill or agent with no `model:` line runs on the model of the session that invokes or dispatches it.
 - The goal loop never edits `spec.md`: the executor and the validators are fenced out of it, and a spec change goes through a skill that shows a diff first, or is made by the owner.
 - No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`. A docs-only change does not bump the version.
 - `just check` is the gate (ruff check, ruff format --check, mypy --strict, pytest on Python 3.11 to 3.14), and a change to Python behavior is written test-first.
@@ -77,7 +77,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - follow-ups-0.7.6: no stop clause in `goal.md`, the recovery gaps closed in the playbook and `goal-state.py`, a commit for a clean sweep's info findings, `goal-state.py base`, the loop harness, the agent file audit, and the #69 claim fixes (.ai-sessions/follow-ups-0.7.6/)
 
 **Upcoming:**
-- 0.7.7 cleanup: drop the `opus` pin from the five spec-shaping and review skills (#64), and close the items the 0.7.6 goal run left (#71)
+- 0.7.7 cleanup: drop the `opus` pin from the five spec-shaping and review skills and remove model profiles (#64), close the items the 0.7.6 goal run left (#71), and make the evals refuse a Fable model
 
 The owner has paused other work until 0.7.7 ships.
 
@@ -493,6 +493,13 @@ The decisions behind each release, and the full text of the work package that dr
   Today none of the four has run live; the note template lists them as unreachable, and no live run has reached a CHECKPOINT or step and section modes either.
 - Planned (0.7.7 cleanup): each piece of bookkeeping the playbook asks of the orchestrator (`append validator_ids`, recording the sweep's probes directory, the branch and state checks at the start of a turn, the delta check after a pass-3 warn fix) is either checked by a script or dropped from the playbook.
   Today the live orchestrator in the 2026-12-09 loop eval ran `append validator_ids` on 0 of 13 validator dispatches, recorded the sweep's probes directory on 0 of 3 sweeps, skipped the turn-start checks on some turns, and skipped one delta check, with no change to any outcome.
+- Planned (0.7.7 cleanup): the executor runs the verification command in the foreground with the Bash tool's ten-minute timeout, and when a command is moved to the background it ends its turn and lets the harness wake it; the same holds for a validator's probes.
+  The orchestrator waits on a notice that an agent has background work of its own, ignores a completion notice for a report it has already read, and stops an agent that sends a handled report again with nothing outstanding to it, dispatching cold if the batch needs another mode; a reply to a Self-check return or a length-cap resend is never such a repeat.
+  Today the rule says "foreground" without naming the timeout that makes a six-minute gate possible, so executors wait with timers, and in the 2026-12-10 goal run one resent its Fix-Report four times.
+- Planned (0.7.7 cleanup): the delta check runs only where its answer decides the path, after a fix for a `warn` verdict; a fix for a `block` verdict goes to the confirm with no check, and so does a `warn` round at pass 1 or 2 whose Fix-Report names a rule in `Reproduced:`, the line where the executor reports a finding whose asked-for test failed before the round's first edit; at pass 3 the line adds no pass.
+  Today the playbook asks for the check after every fix in one place and not after a block in another, and no report carries the reproduced-bug signal the "never confined" rule depends on.
+- Planned (0.7.7 cleanup): a fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` when the executor's reason holds and never regrading a `block`; and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block, so the commit body and the Follow-Ups record it.
+  Today an executor that declines a `warn` reports an empty delta, the delta check answers "confined", and the batch finalizes with the finding unfixed and no confirm, as the first live loop eval of 2026-12-10 showed.
 - Planned (0.7.7 cleanup): the playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
   Today it says only that the user ends a stop and that the orchestrator repeats its block on a re-prompt.
 
@@ -737,8 +744,16 @@ The decisions behind each release, and the full text of the work package that dr
 - Shipped skill models: `opus` for `apply-review`, `brainstorm`, `plan`, `retrofit`, and `review`; `sonnet` for `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `session-summary`, and `wtf-wid`.
 - Shipped agent models: `opus` for `validator` and `final-validator`; `sonnet` for `step-executor` and `cheap-research`.
 - `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
-- Planned (0.7.7 cleanup): `apply-review`, `brainstorm`, `plan`, `retrofit`, and `review` carry no `model:` line and run on the session's model, and `model-profiles.md` and the hook's message say that a profile's skill entry is a hint and not a switch.
-  Today those five pin `opus`, which switches the session to Opus for the turn whatever the profile names, and the hook then compares against the already-switched model.
+- Planned (0.7.7 cleanup): `apply-review`, `brainstorm`, `plan`, `retrofit`, and `review` carry no `model:` line and run on the session's model.
+  Today those five pin `opus`, which switches the session to Opus for the turn whatever the session or a profile names.
+- Planned (0.7.7 cleanup): model profiles are removed: the `profile-check` hook, the `bpe.local.md` schema and its lookup, and the profile half of `/bpe:init` are gone, `/bpe:init` takes no argument and runs what is today its repo half, and a model comes only from a skill's or agent's frontmatter or from the session.
+  Today nothing applies a profile: the hook prints a note after the model is already chosen, and no dispatch passes a profile's model (the 2026-12-09 loop eval ran `final-validator` on Opus under a profile that named Fable for it).
+- Planned (0.7.7 cleanup): `bpe/references/model-tiers.md` replaces `model-profiles.md` and holds only the dated Recommended Tier Map as a table, as advice for choosing a session model with `/model`.
+  Today the map also carries a YAML block that only `/bpe:init`'s profile half reads.
+- Planned (0.7.7 cleanup): `final-validator` carries no `model:` line, so the final sweep runs on the model of the session that runs the goal loop (the owner runs it on Fable), and a loop eval's sweep runs on the eval's `--model`, never on Fable.
+  Today it pins `opus`, and with profiles removed nothing can move it.
+- Planned (0.7.7 cleanup): `/bpe:init` records the Verification command in an existing spec.md through the scratch, check, diff, and confirm path.
+  Today it writes that line into spec.md directly on a yes.
 - The ten skills pinned to `sonnet` keep their pin, so a mechanical turn does not run on the session's stronger model.
 
 ### Validator Eval
@@ -763,6 +778,8 @@ The decisions behind each release, and the full text of the work package that dr
 - `tests/eval/build_fixture_patches.py --output-dir <dir>` rebuilds six of the committed patches (first-review's `change.patch`, `fix-class.patch`, `fix-bug.patch`, and `fix-readme.patch`, and fix-regression's `first-review.patch` and `change.patch`) in a scratch repo, with git isolated from the user's configuration, and `tests/test_build_fixture_patches.py` keeps them byte-identical to the committed ones; it does not build `fix-regression/fix-negatives.patch`.
 - Planned (0.7.7 cleanup): one seeded fixture's eval prompt declares a linter, and its answer key holds a finding only that linter reports, so the eval measures the validator's use of a section's tools.
   Today every eval prompt declares `Skills: none`, `MCPs: none`, and `Linters: none`.
+- Planned (0.7.7 cleanup): `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable.
+  Today both take any `--model` value.
 
 ## Non-goals
 

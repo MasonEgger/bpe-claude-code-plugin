@@ -16,7 +16,7 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format (imperative title, What Is Wanted, What We Already Know, Acceptance Criteria required) and post it only after confirmation |
-| `/bpe:init` | Interview for a model profile (`bpe.local.md`, from the newest tier map in `references/model-profiles.md`) and fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
+| `/bpe:init` | Fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:session-summary` | Generate session recap and capture lessons learned |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
@@ -36,7 +36,7 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 |---|---|---|
 | `bpe:step-executor` | sonnet | Worker for `/bpe:goal` autonomous runs. Executes one batch of plan steps per invocation (a batch of one is a step) in `implement`, `fix`, or `finalize` mode. The same agent stays warm across a batch's modes through SendMessage. |
 | `bpe:validator` | opus | QA reviewer dispatched cold between `implement` and `finalize`. Never edits the repo, but may run the code in a probes directory and a scratch copy. Checks the uncommitted diff against declared skills, MCPs, and linters, and against the spec's fences (Invariants, Non-goals, Deferred); returns a structured findings block. |
-| `bpe:final-validator` | opus | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff, as an attack pass that runs the code. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
+| `bpe:final-validator` | the goal session's model | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff, as an attack pass that runs the code. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
 | `bpe:cheap-research` | sonnet | Fast, cheap external research: tool discovery, docs lookup, quick fact-checks. Dispatched by `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` when they need external info. |
 
 ## The BPE Loop
@@ -151,7 +151,8 @@ The fix loop is one review, a confirm when a fix was not confined, and one more 
 `iter` is the pass number on a batch, starting at 1.
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
 A fix after a warn-only verdict that touches only the files the findings name (a class finding's `sites` included) or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
-Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
+A fix that changed nothing, that defers a finding, or that reports a reproduced bug is never confined.
+Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, the class sites, and any finding the executor deferred, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
 A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
 A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
 In step mode every fix before the last round gets a confirm, since there is no final sweep.
@@ -190,50 +191,17 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 
 - `review-server.py`: serves the `/bpe:review` page.
 - `validate-findings.py`: schema and length-cap check for a validator's findings block.
-- `goal-state.py`: the working-tree tuple and the loop's state file, plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
-- `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize.
+- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize; it reads headless transcripts too, where reports arrive as Agent tool results and task notifications.
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
 - `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
 
-## Per-user model profiles
+## Model Tiers
 
-Skills and agents ship with fixed `model:` tiers in their frontmatter.
-A `.claude/bpe.local.md` settings file overrides those defaults per skill and per agent, grouped into named profiles you switch per machine, per project, or per shell.
-The canonical schema and lookup precedence live in [references/model-profiles.md](references/model-profiles.md).
-
-Quick start: run `/bpe:init`.
-It interviews you one role group at a time, offers the newest Recommended Tier Map as the default answers (with the frontmatter defaults and an alias-only setup as alternatives), asks whether the file is user-global (`~/.claude/bpe.local.md`) or per-project (`.claude/bpe.local.md`, which shadows the user-global file key by key), and shows a diff before it replaces an existing file.
-Re-run it after a model generation ships to see where your profile differs from the map.
-
-The file is plain frontmatter, so you can also write or edit it by hand:
-
-```markdown
----
-active_profile: personal
-profiles:
-  personal:
-    skills:
-      brainstorm: claude-fable-5-2
-    agents:
-      final-validator: claude-fable-5-2
-  work:
-    skills:
-      brainstorm: opus
----
-```
-
-Values are family aliases (`opus`, `sonnet`, `haiku`) or a pinned model ID.
-Anything you leave out falls back to the frontmatter default, so list only what differs.
-
-The dated, maintained recommendation for which model belongs in which role lives in [references/model-profiles.md](references/model-profiles.md) under "Recommended Tier Map"; its YAML block is what `/bpe:init` reads.
-
-The `BPE_PROFILE` environment variable switches profiles per shell: `BPE_PROFILE=work claude` selects the `work` profile for that session regardless of what the files say.
-
-When you invoke a `/bpe:` skill, the `profile-check` hook ([hooks/profile-check.md](hooks/profile-check.md)) compares the profile-resolved model against the current session model and warns on mismatch, suggesting `/model <X>` before proceeding.
-It never blocks; the skill runs either way.
-
-The real settings file is user-local state and must not be committed.
-Keep `.claude/*.local.md` in your `.gitignore` (this repo's covers it).
+A model comes from a skill's or agent's frontmatter, or from the session for the five skills with no `model:` line (apply-review, brainstorm, plan, retrofit, review).
+The other ten skills pin `sonnet`, and the four agents pin `opus` or `sonnet`.
+Choose the session model with `/model` before invoking one of the five.
+The dated advice on which model to pick lives in [references/model-tiers.md](references/model-tiers.md).
 
 ## Installation
 

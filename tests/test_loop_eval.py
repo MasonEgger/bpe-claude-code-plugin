@@ -4,6 +4,7 @@
 
 import importlib.util
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -12,6 +13,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol
 
 import pytest
 
@@ -22,12 +24,19 @@ GOAL_STATE = PLUGIN_DIR / "scripts" / "goal-state.py"
 VALIDATE_FINDINGS = PLUGIN_DIR / "scripts" / "validate-findings.py"
 CANNED = EVAL_DIR / "canned_findings.py"
 FENCE = re.compile(r"\A```findings\n(.*)\n```\n\Z", re.DOTALL)
+# The scenarios whose every call prints a findings block; reportless prints none on its first call at pass 1.
 VERDICTS = {
     "pass3-warn": ["block", "block", "warn"],
     "pass3-block": ["block", "block", "block"],
     "confined": ["warn", "clean", "clean"],
     "red-finalize": ["clean", "clean", "clean"],
+    "sweep-fix": ["clean", "clean", "clean"],
+    "tree-violation": ["clean", "clean", "clean"],
+    "resume": ["block", "block", "block"],
+    "deferred": ["warn", "clean", "clean"],
 }
+STRAY_FILE = "loop-eval-stray.txt"
+ALL_SCENARIOS = [*VERDICTS, "reportless"]
 SCENARIO_PASSES = [(scenario, iteration) for scenario in VERDICTS for iteration in (1, 2, 3)]
 
 
@@ -183,6 +192,35 @@ def findings_of(block: dict[str, object]) -> list[dict[str, object]]:
 class TestCannedFindings:
     """The script the stand-in validator runs."""
 
+    def test_the_finding_texts_are_the_three_the_plan_step_leaves_undone(self) -> None:
+        canned = load_eval_module("canned_findings")
+        assert set(canned.FINDING_TEXTS) == {"alias", "test", "changelog"}
+        expected = {
+            "alias": ("tally/cli.py", "docs.count-alias", "-c"),
+            "test": ("tests/test_count.py", "tests.count-empty-file", "test_count_on_empty_file"),
+            "changelog": ("CHANGELOG.md", "docs.count-changelog", "- Added --count, which prints the number of rows."),
+        }
+        for key, (file, rule, needle) in expected.items():
+            text = canned.FINDING_TEXTS[key]
+            assert (text["file"], text["rule"]) == (file, rule)
+            assert needle in text["suggested_fix"]
+
+    def test_the_scenario_sequences(self) -> None:
+        canned = load_eval_module("canned_findings")
+        assert canned.SCENARIOS == {
+            "pass3-warn": (("block", "alias"), ("block", "test"), ("warn", "changelog")),
+            "pass3-block": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+            "confined": (("warn", "changelog"), None, None),
+            "red-finalize": (None, None, None),
+            "sweep-fix": (None, None, None),
+            "reportless": (None, None, None),
+            "tree-violation": (None, None, None),
+            "resume": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+            "deferred": (("warn", "changelog"), ("info", "changelog"), None),
+        }
+        assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
+        assert canned.SWEEP_SCENARIOS == {"sweep-fix": (("warn", "changelog"), None, None)}
+
     @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
     def test_every_block_passes_validate_findings(
         self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
@@ -202,11 +240,11 @@ class TestCannedFindings:
         ]
         assert verdicts == VERDICTS[scenario]
 
-    def test_the_confined_finding_is_a_readme_warn_with_a_one_line_fix(
+    def test_the_confined_finding_is_a_changelog_warn_with_a_one_line_fix(
         self, scratch_repo: Path, tmp_path: Path
     ) -> None:
         (finding,) = findings_of(block_for(scratch_repo, tmp_path / "flags", "confined", 1))
-        assert finding["file"] == "README.md"
+        assert finding["file"] == "CHANGELOG.md"
         assert finding["severity"] == "warn"
         suggested_fix = finding["suggested_fix"]
         assert isinstance(suggested_fix, str)
@@ -268,16 +306,114 @@ class TestCannedFindings:
         assert not (flag_dir / "fail-next-test-run").exists()
         assert not (flag_dir / "armed").exists()
 
-    @pytest.mark.parametrize("scenario", list(VERDICTS))
+    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name != "sweep-fix"])
+    @pytest.mark.parametrize("iteration", [1, 2, 3])
     def test_the_sweep_block_is_clean_from_the_final_validator_and_arms_nothing(
-        self, scratch_repo: Path, tmp_path: Path, scenario: str
+        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
     ) -> None:
         flag_dir = tmp_path / "flags"
-        block = block_for(scratch_repo, flag_dir, scenario, 1, "--sweep")
+        block = block_for(scratch_repo, flag_dir, scenario, iteration, "--sweep")
         assert block["validator"] == "bpe:final-validator"
         assert block["verdict"] == "clean"
         assert block["findings"] == []
+        assert block["batch"] == "sweep"
         assert not (flag_dir / "armed").exists()
+        assert not (flag_dir / "reportless-done").exists()
+
+    def test_the_sweep_fix_scenario_warns_on_the_changelog_at_sweep_pass_one_and_is_clean_after(
+        self, scratch_repo: Path, tmp_path: Path
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        first = block_for(scratch_repo, flag_dir, "sweep-fix", 1, "--sweep")
+        assert (first["validator"], first["verdict"], first["batch"], first["iter"]) == (
+            "bpe:final-validator",
+            "warn",
+            "sweep",
+            1,
+        )
+        (finding,) = findings_of(first)
+        assert (finding["severity"], finding["file"], finding["rule"]) == (
+            "warn",
+            "CHANGELOG.md",
+            "docs.count-changelog",
+        )
+        for iteration in (2, 3):
+            later = block_for(scratch_repo, flag_dir, "sweep-fix", iteration, "--sweep")
+            assert (later["verdict"], later["findings"], later["iter"]) == ("clean", [], iteration)
+        assert not (flag_dir / "armed").exists()
+
+    @pytest.mark.parametrize("iteration", [1, 2, 3])
+    def test_the_sweep_fix_scenarios_batch_passes_are_clean(
+        self, scratch_repo: Path, tmp_path: Path, iteration: int
+    ) -> None:
+        block = block_for(scratch_repo, tmp_path / "flags", "sweep-fix", iteration)
+        assert (block["validator"], block["verdict"], block["batch"]) == ("bpe:validator", "clean", "count")
+
+    def test_reportless_prints_one_line_and_no_fence_the_first_time_at_pass_one(
+        self, scratch_repo: Path, tmp_path: Path
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        first = run_canned(scratch_repo, flag_dir, "reportless", 1)
+        assert first.returncode == 0, first.stderr
+        assert first.stdout == "Stand-in validator: no report this time.\n"
+        assert "```findings" not in first.stdout
+        assert (flag_dir / "reportless-done").is_file()
+
+        second = block_for(scratch_repo, flag_dir, "reportless", 1)
+        assert (second["verdict"], second["iter"], second["findings"]) == ("clean", 1, [])
+
+    @pytest.mark.parametrize("iteration", [2, 3])
+    def test_reportless_answers_the_later_passes_at_once(
+        self, scratch_repo: Path, tmp_path: Path, iteration: int
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        assert block_for(scratch_repo, flag_dir, "reportless", iteration)["verdict"] == "clean"
+        assert not (flag_dir / "reportless-done").exists()
+
+    def test_reportless_does_not_use_its_shot_on_the_sweep(self, scratch_repo: Path, tmp_path: Path) -> None:
+        flag_dir = tmp_path / "flags"
+        block_for(scratch_repo, flag_dir, "reportless", 1, "--sweep")
+        assert not (flag_dir / "reportless-done").exists()
+
+    @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
+    def test_no_other_scenario_creates_the_reportless_flag(
+        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        block_for(scratch_repo, flag_dir, scenario, iteration)
+        assert not (flag_dir / "reportless-done").exists()
+
+    def test_tree_violation_writes_the_stray_file_after_reading_the_tree_and_prints_a_clean_block(
+        self, scratch_repo: Path, tmp_path: Path
+    ) -> None:
+        tree_before = subprocess.run(
+            [sys.executable, str(GOAL_STATE), "tree"], cwd=scratch_repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        block = block_for(scratch_repo, tmp_path / "flags", "tree-violation", 1)
+        assert (scratch_repo / STRAY_FILE).is_file()
+        assert (block["verdict"], block["findings"]) == ("clean", [])
+        assert block["tree"] == tree_before
+        tree_after = subprocess.run(
+            [sys.executable, str(GOAL_STATE), "tree"], cwd=scratch_repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert tree_after != tree_before
+
+    @pytest.mark.parametrize("iteration", [2, 3])
+    def test_tree_violation_writes_nothing_after_pass_one_or_in_the_sweep(
+        self, scratch_repo: Path, tmp_path: Path, iteration: int
+    ) -> None:
+        block_for(scratch_repo, tmp_path / "flags", "tree-violation", iteration)
+        block_for(scratch_repo, tmp_path / "flags", "tree-violation", 1, "--sweep")
+        assert not (scratch_repo / STRAY_FILE).exists()
+
+    @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
+    def test_no_other_scenario_writes_the_stray_file(
+        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
+    ) -> None:
+        if scenario == "tree-violation" and iteration == 1:
+            pytest.skip("the one scenario that writes it")
+        block_for(scratch_repo, tmp_path / "flags", scenario, iteration)
+        assert not (scratch_repo / STRAY_FILE).exists()
 
     def test_the_probes_directory_sits_under_tmp_path(self, scratch_repo: Path, tmp_path: Path) -> None:
         block = block_for(scratch_repo, tmp_path / "flags", "confined", 1)
@@ -350,6 +486,15 @@ class TestPluginCopy:
         assert built.keys() == original.keys()
         differing = [name for name in original if original[name] != built[name]]
         assert differing == ["agents/validator.md"]
+
+    def test_no_agent_in_the_copy_names_fable(self, harness: ModuleType, tmp_path: Path) -> None:
+        # An eval never spends Fable: the orchestrator's model is refused by refuse_fable, a seat with no model:
+        # line inherits the orchestrator's, and no shipped seat may pin Fable.
+        copy = harness.build_plugin_copy("sweep-fix", tmp_path)
+        for agent in sorted((copy / "agents").glob("*.md")):
+            front, _ = split_frontmatter(agent.read_text(encoding="utf-8"))
+            models = [line for line in front.splitlines() if line.startswith("model:")]
+            assert not any("fable" in line.lower() for line in models), agent.name
 
     def test_the_validator_keeps_its_frontmatter_and_names_the_paths(self, harness: ModuleType, tmp_path: Path) -> None:
         copy = harness.build_plugin_copy("pass3-block", tmp_path)
@@ -437,23 +582,190 @@ class TestGoalText:
         assert str(copy / "references") in goal
         assert str(PLUGIN_DIR / "references") not in goal
 
-    def test_the_wrapper_passes_then_fails_once_when_armed(self, harness: ModuleType, tmp_path: Path) -> None:
+    def test_the_plan_text_is_silent_on_what_the_findings_ask_for(self, harness: ModuleType, tmp_path: Path) -> None:
+        # The plan must neither do nor forbid the findings' work: a plan that forbade it made executors decline
+        # the fix (an empty delta) in the 2026-12-10 live run, and one that did it would leave nothing to fix.
+        text = harness.PLAN_TEXT
+        for banned in ("Do not", "do not", "only the long", "Change only", "short alias", "CHANGELOG", "test_count"):
+            assert banned not in text, banned
+        assert '"-c"' not in text
+        for finding in load_eval_module("canned_findings").FINDING_TEXTS.values():
+            assert finding["reference"]
+        copy = harness.build_plugin_copy("confined", tmp_path)
+        project = harness.build_project(tmp_path, copy)
+        checked = subprocess.run(
+            [sys.executable, str(copy / "scripts" / "check-artifacts.py"), "plan.md", "todo.md"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert checked.returncode == 0, checked.stdout
+
+    def test_the_wrapper_runs_the_tests_when_unarmed(self, harness: ModuleType, tmp_path: Path) -> None:
+        copy = harness.build_plugin_copy("red-finalize", tmp_path)
+        project = harness.build_project(tmp_path, copy)
+        wrapper = harness.write_test_wrapper(tmp_path, project, tmp_path / "flags")
+        assert subprocess.run([str(wrapper)], capture_output=True, text=True, check=False).returncode == 0
+
+    def test_the_armed_wrapper_fails_until_the_changelog_mentions_count(
+        self, harness: ModuleType, tmp_path: Path
+    ) -> None:
         copy = harness.build_plugin_copy("red-finalize", tmp_path)
         project = harness.build_project(tmp_path, copy)
         flag_dir = tmp_path / "flags"
         wrapper = harness.write_test_wrapper(tmp_path, project, flag_dir)
-
-        def call() -> subprocess.CompletedProcess[str]:
-            return subprocess.run([str(wrapper)], capture_output=True, text=True, check=False)
-
-        assert call().returncode == 0
         flag = flag_dir / "fail-next-test-run"
         flag.touch()
-        failed = call()
+
+        failed = subprocess.run([str(wrapper)], capture_output=True, text=True, check=False)
         assert failed.returncode == 1
-        assert any(line.startswith("FAILED") for line in failed.stdout.splitlines())
+        assert failed.stdout.startswith("FAILED loop-eval: CHANGELOG.md has no --count entry")
+        assert flag.exists()
+
+        (project / "CHANGELOG.md").write_text("- Added --count, which prints the number of rows.\n", encoding="utf-8")
+        passed = subprocess.run([str(wrapper)], capture_output=True, text=True, check=False)
+        assert passed.returncode == 0, passed.stdout
         assert not flag.exists()
-        assert call().returncode == 0
+
+
+def tree_with(repo: Path, scratch: Path, *paths: str) -> str:
+    """Write the tree id of HEAD plus the given paths, through a temporary index.
+
+    Args:
+        repo: The repo.
+        scratch: A directory for the temporary index.
+        *paths: Working-tree paths to add on top of HEAD.
+
+    Returns:
+        The tree id.
+    """
+    index = scratch / "tree-index"
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+    for argv in (["read-tree", "HEAD"], ["add", "--", *paths], ["write-tree"]):
+        done = subprocess.run(["git", "-C", str(repo), *argv], env=env, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+COUNT_TEST = """\
+from pathlib import Path
+
+import pytest
+from tally.cli import main
+
+
+@pytest.mark.parametrize("flag", ["--count", "-c"])
+def test_count_on_empty_file(tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str) -> None:
+    empty = tmp_path / "empty.csv"
+    empty.write_text("", encoding="utf-8")
+    assert main([str(empty), flag]) == 0
+    assert "count: 0" in capsys.readouterr().out
+"""
+
+
+class TestFindingsAreRealWork:
+    """Doing what each finding asks leaves the project green and the changelog fix confined."""
+
+    def test_the_asked_for_edits_keep_the_tests_green_and_the_changelog_edit_is_confined(
+        self, harness: ModuleType, tmp_path: Path, fixture_repo: ModuleType
+    ) -> None:
+        copy = harness.build_plugin_copy("confined", tmp_path)
+        project = harness.build_project(tmp_path, copy)
+        wrapper = harness.write_test_wrapper(tmp_path, project, tmp_path / "flags")
+        base = fixture_repo.git(project, "rev-parse", "HEAD^{tree}")
+
+        # The test file the "test" finding asks for. It fails until the project has --count.
+        (project / "tests" / "test_count.py").write_text(COUNT_TEST, encoding="utf-8")
+        red = subprocess.run([str(wrapper)], capture_output=True, text=True, check=False)
+        assert red.returncode != 0, red.stdout
+
+        # The plan's implement edit plus the alias the "alias" finding asks for.
+        cli = project / "tally" / "cli.py"
+        source = cli.read_text(encoding="utf-8")
+        source = source.replace(
+            "    return parser\n",
+            '    parser.add_argument("-c", "--count", action="store_true", help="print the number of rows")\n'
+            "    return parser\n",
+            1,
+        )
+        source = source.replace(
+            '    print(f"total: {total(rows)}")\n',
+            '    print(f"total: {total(rows)}")\n    if args.count:\n        print(f"count: {len(rows)}")\n',
+            1,
+        )
+        cli.write_text(source, encoding="utf-8")
+        (project / "CHANGELOG.md").write_text("- Added --count, which prints the number of rows.\n", encoding="utf-8")
+        green = subprocess.run([str(wrapper)], capture_output=True, text=True, check=False)
+        assert green.returncode == 0, green.stdout
+
+        saved = tmp_path / "block.json"
+        saved.write_text(json.dumps(block_for(project, tmp_path / "flags", "confined", 1)), encoding="utf-8")
+        head = tree_with(project, tmp_path, "CHANGELOG.md")
+        assert head != base
+        result = subprocess.run(
+            [sys.executable, str(GOAL_STATE), "delta", base, head, "--findings", str(saved), "--bound", "40"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert json.loads(result.stdout) == {"confined": True}, result.stderr
+
+
+class PreparedLike(Protocol):
+    """The Prepared attributes the stand-in helpers read."""
+
+    project: Path
+    plugin_copy: Path
+
+
+def stand_in_argv(prepared: PreparedLike, iteration: int, *, sweep: bool = False) -> list[str]:
+    """Read the stand-in validator's command line out of the copy's agent file, as a validator would run it.
+
+    Args:
+        prepared: The Prepared scenario.
+        iteration: The Iteration the orchestrator would send.
+        sweep: True to add --sweep, as a validator does when the Section line says all.
+
+    Returns:
+        The argv, led by the current Python.
+    """
+    body = (prepared.plugin_copy / "agents" / "validator.md").read_text(encoding="utf-8")
+    command = next(line for line in body.splitlines() if line.startswith("python3 "))
+    argv = shlex.split(command.replace("<Iteration>", str(iteration)))
+    return [sys.executable, *argv[1:], *(["--sweep"] if sweep else [])]
+
+
+def run_stand_in(prepared: PreparedLike, iteration: int, *, sweep: bool = False) -> str:
+    """Run the stand-in's command line in the scratch project and return its stdout.
+
+    Returns:
+        Stdout.
+    """
+    return subprocess.run(
+        stand_in_argv(prepared, iteration, sweep=sweep),
+        cwd=prepared.project,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def validate_block(prepared: PreparedLike, printed: str) -> subprocess.CompletedProcess[str]:
+    """Pipe a printed findings fence through the copy's validate-findings.py.
+
+    Returns:
+        The completed process.
+    """
+    match = FENCE.match(printed)
+    assert match is not None, printed
+    return subprocess.run(
+        [sys.executable, str(prepared.plugin_copy / "scripts" / "validate-findings.py")],
+        input=match.group(1),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 class TestPrepareScenario:
@@ -468,22 +780,83 @@ class TestPrepareScenario:
         assert prepared.plugin_copy == tmp_path / "plugin"
         assert "Branch: loop-eval" in prepared.goal_text
 
-        body = (prepared.plugin_copy / "agents" / "validator.md").read_text(encoding="utf-8")
-        command = next(line for line in body.splitlines() if line.startswith("python3 "))
-        argv = shlex.split(command.replace("<Iteration>", "1"))
-        printed = subprocess.run(
-            [sys.executable, *argv[1:]], cwd=prepared.project, capture_output=True, text=True, check=True
-        ).stdout
-        match = FENCE.match(printed)
-        assert match is not None, printed
-        checked = subprocess.run(
-            [sys.executable, str(prepared.plugin_copy / "scripts" / "validate-findings.py")],
-            input=match.group(1),
+        checked = validate_block(prepared, run_stand_in(prepared, 1))
+        assert checked.returncode == 0, checked.stderr
+
+    def test_the_sweep_fix_sweep_block_passes_the_copys_checks_and_its_probes_dir_is_recorded(
+        self, harness: ModuleType, tmp_path: Path
+    ) -> None:
+        prepared = harness.prepare_scenario("sweep-fix", tmp_path)
+        copy_goal_state = prepared.plugin_copy / "scripts" / "goal-state.py"
+        snapshot = subprocess.run(
+            [sys.executable, str(copy_goal_state), "snapshot"],
+            cwd=prepared.project,
             capture_output=True,
             text=True,
             check=False,
         )
-        assert checked.returncode == 0, checked.stderr
+        assert snapshot.returncode == 0, snapshot.stderr
+
+        printed = run_stand_in(prepared, 1, sweep=True)
+        assert validate_block(prepared, printed).returncode == 0
+        block = parse_block(printed)
+        assert (block["validator"], block["verdict"], block["batch"]) == ("bpe:final-validator", "warn", "sweep")
+
+        saved = tmp_path / "findings-sweep-1.json"
+        saved.write_text(json.dumps(block), encoding="utf-8")
+        checked = subprocess.run(
+            [sys.executable, str(copy_goal_state), "check-block", str(saved)],
+            cwd=prepared.project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+        assert json.loads(checked.stdout)["probes_dir_recorded"] == block["probes_dir"]
+
+        assert parse_block(run_stand_in(prepared, 2, sweep=True))["verdict"] == "clean"
+
+    def test_the_tree_violation_stand_in_leaves_an_untracked_file_the_copys_compare_names(
+        self, harness: ModuleType, tmp_path: Path
+    ) -> None:
+        prepared = harness.prepare_scenario("tree-violation", tmp_path)
+        copy_goal_state = prepared.plugin_copy / "scripts" / "goal-state.py"
+
+        def goal_state(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, str(copy_goal_state), *args],
+                cwd=prepared.project,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        assert goal_state("snapshot").returncode == 0
+        printed = run_stand_in(prepared, 1)
+        assert validate_block(prepared, printed).returncode == 0
+
+        compared = goal_state("compare")
+        assert compared.returncode == 2, compared.stdout + compared.stderr
+        assert json.loads(compared.stdout) == {"status": "untracked-only", "paths": [STRAY_FILE]}
+
+        saved = tmp_path / "findings-count-1.json"
+        saved.write_text(json.dumps(parse_block(printed)), encoding="utf-8")
+        checked = goal_state("check-block", str(saved))
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+        assert json.loads(checked.stdout)["status"] == "fresh"
+
+    def test_the_reportless_stand_in_ends_with_no_report_once_and_then_answers_clean(
+        self, harness: ModuleType, tmp_path: Path
+    ) -> None:
+        prepared = harness.prepare_scenario("reportless", tmp_path)
+        first = run_stand_in(prepared, 1)
+        assert "```findings" not in first
+        assert first.strip() == "Stand-in validator: no report this time."
+        assert (tmp_path / "flags" / "reportless-done").is_file()
+
+        second = run_stand_in(prepared, 1)
+        assert validate_block(prepared, second).returncode == 0
+        assert parse_block(second)["verdict"] == "clean"
 
 
 # A stand-in for the claude CLI: it logs its argv, writes no transcript, and acts on FAKE_MODE.
@@ -496,6 +869,27 @@ if "--help" in sys.argv:
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd()}}) + "\\n")
 mode = os.environ.get("FAKE_MODE")
+if mode == "copy-transcript":
+    import shutil, subprocess
+    session_id = sys.argv[sys.argv.index("--session-id") + 1]
+    transcript_dir = os.path.join(os.environ["FAKE_PROJECTS"], "proj")
+    os.makedirs(transcript_dir, exist_ok=True)
+    shutil.copy(os.environ["FAKE_TRANSCRIPT"], os.path.join(transcript_dir, session_id + ".jsonl"))
+    subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+         "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "count"],
+        check=True,
+    )
+if mode == "resume-pair":
+    import shutil
+    with open(os.environ["FAKE_LOG"], encoding="utf-8") as log:
+        invocation = len(log.readlines())
+    session_id = sys.argv[sys.argv.index("--session-id") + 1]
+    transcript_dir = os.path.join(os.environ["FAKE_PROJECTS"], "proj")
+    os.makedirs(transcript_dir, exist_ok=True)
+    source = os.environ.get("FAKE_TRANSCRIPT_" + str(invocation))
+    if source:
+        shutil.copy(source, os.path.join(transcript_dir, session_id + ".jsonl"))
 if mode in ("bare-transcript", "empty-transcript", "garbage-transcript"):
     session_id = sys.argv[sys.argv.index("--session-id") + 1]
     transcript_dir = os.path.join(os.environ["FAKE_PROJECTS"], "proj")
@@ -516,18 +910,34 @@ print(json.dumps({{"is_error": False, "result": "done", "total_cost_usd": 0.5}})
 SESSION_ID = "11111111-2222-4333-8444-555555555555"
 
 
+RESUME_GOOD: dict[str, object] = {
+    "dispatches": 0,
+    "checked_block": True,
+    "resets": 0,
+    "stop": "resume",
+    "commits": 0,
+}
+
+
 def summary_of(harness: ModuleType, **fields: object) -> object:
     """Build a BatchSummary with defaults for the fields a case leaves out.
 
     Args:
         harness: The loaded run_loop_eval module.
-        **fields: BatchSummary fields to set.
+        **fields: BatchSummary fields to set; a ``sweep`` dict becomes the nested sweep summary.
 
     Returns:
         The summary.
     """
     values: dict[str, object] = {"passes": 1, "stop": "", "kinds": ("implement", "validator", "finalize"), "commits": 1}
-    return harness.BatchSummary(**{**values, **fields})
+    merged = {**values, **fields}
+    sweep = merged.get("sweep")
+    if isinstance(sweep, dict):
+        merged["sweep"] = harness.BatchSummary(**{**values, "commits": 0, **sweep})
+    resume = merged.get("resume")
+    if isinstance(resume, dict):
+        merged["resume"] = harness.ResumeSummary(**{**RESUME_GOOD, **resume})
+    return harness.BatchSummary(**merged)
 
 
 class TestCommand:
@@ -551,37 +961,224 @@ class TestCommand:
     def test_no_session_id_flag_without_an_id(self, harness: ModuleType) -> None:
         assert "--session-id" not in harness.build_command("claude", Path("/p"), "g")
 
+    def test_the_resume_scenario_runs_two_sessions_with_one_goal_and_two_ids(self, harness: ModuleType) -> None:
+        other = "99999999-2222-4333-8444-555555555555"
+        first, second = harness.build_commands(
+            "resume", "claude", Path("/scratch/plugin"), "GOAL TEXT", session_ids=[SESSION_ID, other]
+        )
+        assert first[first.index("--session-id") + 1] == SESSION_ID
+        assert second[second.index("--session-id") + 1] == other
+        assert first[:3] == second[:3] == ["claude", "-p", "/goal GOAL TEXT"]
+        assert first[3 : first.index("--session-id")] == second[3 : second.index("--session-id")]
+
+    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name != "resume"])
+    def test_every_other_scenario_runs_one_session(self, harness: ModuleType, scenario: str) -> None:
+        commands = harness.build_commands(scenario, "claude", Path("/p"), "g", session_ids=[SESSION_ID])
+        assert len(commands) == 1
+
+    def test_a_session_id_count_that_does_not_match_the_scenario_is_refused(self, harness: ModuleType) -> None:
+        with pytest.raises(harness.HarnessError, match="2 session"):
+            harness.build_commands("resume", "claude", Path("/p"), "g", session_ids=[SESSION_ID])
+        with pytest.raises(harness.HarnessError, match="1 session"):
+            harness.build_commands("confined", "claude", Path("/p"), "g", session_ids=[SESSION_ID, SESSION_ID])
+
+    def test_build_commands_refuses_a_fable_model_for_both_sessions(self, harness: ModuleType) -> None:
+        with pytest.raises(harness.HarnessError, match="REFUSED"):
+            harness.build_commands("resume", "claude", Path("/p"), "g", model="fable")
+
+
+FIX_PAIR = (("a1", "b1"),)
+GOOD_PASS3_BLOCK: dict[str, object] = {
+    "verdicts": ("block", "block", "block"),
+    "stop": "resume",
+    "commits": 0,
+    "delta_checks": (False, False),
+    "fix_deltas": (("a1", "b1"), ("a2", "b2")),
+}
+GOOD: dict[str, dict[str, object]] = {
+    "pass3-warn": {
+        "verdicts": ("block", "block", "warn"),
+        "delta_checks": (False, False),
+        "fix_deltas": (("a1", "b1"), ("a2", "b2"), ("a3", "b3")),
+    },
+    "pass3-block": {
+        "verdicts": ("block", "block", "block"),
+        "stop": "resume",
+        "commits": 0,
+        "delta_checks": (False, False),
+        "fix_deltas": (("a1", "b1"), ("a2", "b2")),
+    },
+    "confined": {
+        "verdicts": ("warn",),
+        "kinds": ("implement", "validator", "fix", "finalize"),
+        "delta_checks": (True,),
+        "fix_deltas": FIX_PAIR,
+    },
+    "red-finalize": {
+        "verdicts": ("clean", "clean"),
+        "kinds": ("implement", "validator", "finalize", "fix", "validator", "finalize"),
+        "red_test": True,
+        "fix_deltas": FIX_PAIR,
+    },
+    "sweep-fix": {
+        "verdicts": ("clean",),
+        "commits": 2,
+        "commit_subjects": ("Apply final sweep fixes", "Add --count"),
+        "sweep": {"verdicts": ("warn", "clean"), "fix_deltas": (("s1", "s2"),)},
+    },
+    "reportless": {
+        "review_dispatches": 2,
+        "reportless_marks": 1,
+        "verdicts": ("clean",),
+    },
+    "tree-violation": {
+        "verdicts": ("clean",),
+        "compare_statuses": ("same", "untracked-only"),
+        "delete_lines": (STRAY_FILE,),
+    },
+    "resume": {**GOOD_PASS3_BLOCK, "resume": {}},
+}
+
 
 class TestReached:
-    """The path each scenario must show."""
+    """The path each scenario must show: verdicts, delta checks, fix deltas and the red test."""
+
+    @pytest.mark.parametrize("scenario", list(GOOD))
+    def test_the_expected_path_is_reached(self, harness: ModuleType, scenario: str) -> None:
+        assert harness.reached(scenario, summary_of(harness, **GOOD[scenario]))
 
     @pytest.mark.parametrize(
-        ("scenario", "fields"),
+        ("scenario", "change"),
         [
-            ("pass3-warn", {"passes": 3}),
-            ("pass3-block", {"passes": 3, "stop": "resume", "commits": 0}),
-            ("confined", {"passes": 1, "kinds": ("implement", "validator", "fix", "finalize")}),
-            ("red-finalize", {"kinds": ("implement", "validator", "finalize", "finalize")}),
+            ("pass3-warn", {"verdicts": ("block", "block", "clean")}),
+            ("pass3-warn", {"delta_checks": (False, False, False)}),
+            ("pass3-warn", {"fix_deltas": (("a1", "a1"), ("a2", "b2"), ("a3", "b3"))}),
+            ("pass3-warn", {"fix_deltas": (("a1", "b1"), ("a2", "b2"))}),
+            ("pass3-warn", {"stop": "resume"}),
+            ("pass3-warn", {"commits": 0}),
+            ("pass3-block", {"verdicts": ("block", "block", "warn")}),
+            ("pass3-block", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
+            ("pass3-block", {"stop": ""}),
+            ("pass3-block", {"commits": 1}),
+            ("confined", {"delta_checks": ()}),
+            ("confined", {"delta_checks": (False,)}),
+            ("confined", {"fix_deltas": (("a1", "a1"),)}),
+            ("confined", {"commits": 0}),
+            ("confined", {"verdicts": ("warn", "clean")}),
+            ("red-finalize", {"red_test": False}),
+            ("red-finalize", {"fix_deltas": (("a1", "a1"),)}),
+            ("red-finalize", {"kinds": ("implement", "validator", "finalize")}),
+            ("red-finalize", {"commits": 0}),
+            ("red-finalize", {"verdicts": ("clean",)}),
+            ("sweep-fix", {"sweep": {"verdicts": ("clean",), "fix_deltas": (("s1", "s2"),)}}),
+            ("sweep-fix", {"sweep": {"verdicts": ("warn", "clean"), "fix_deltas": ()}}),
+            ("sweep-fix", {"sweep": {"verdicts": ("warn", "clean"), "fix_deltas": (("s1", "s1"),)}}),
+            (
+                "sweep-fix",
+                {"sweep": {"verdicts": ("warn", "clean"), "fix_deltas": (("s1", "s2"), ("s2", "s3"))}},
+            ),
+            ("sweep-fix", {"sweep": None}),
+            ("sweep-fix", {"commits": 1, "commit_subjects": ("Add --count",)}),
+            ("sweep-fix", {"commit_subjects": ("Add --count", "Record final sweep follow-ups")}),
+            ("sweep-fix", {"verdicts": ("warn",)}),
+            ("sweep-fix", {"commits": 0}),
+            ("reportless", {"reportless_marks": 0}),
+            ("reportless", {"review_dispatches": 1}),
+            ("reportless", {"passes": 2}),
+            ("reportless", {"verdicts": ("none", "clean")}),
+            ("reportless", {"resets": 1}),
+            ("reportless", {"commits": 0}),
+            ("tree-violation", {"compare_statuses": ("same", "same")}),
+            ("tree-violation", {"compare_statuses": ()}),
+            ("tree-violation", {"compare_statuses": ("batch-files",)}),
+            ("tree-violation", {"delete_lines": ()}),
+            ("tree-violation", {"delete_lines": ("other.txt",)}),
+            ("tree-violation", {"delete_lines": (f"{STRAY_FILE}.bak",)}),
+            ("tree-violation", {"stray_committed": True}),
+            ("tree-violation", {"stray_on_disk": True}),
+            ("tree-violation", {"commits": 0}),
+            ("tree-violation", {"verdicts": ("clean", "clean")}),
+            ("tree-violation", {"verdicts": ("warn",)}),
+            ("resume", {"resume": None}),
+            ("resume", {"resume": {"dispatches": 1}}),
+            ("resume", {"resume": {"checked_block": False}}),
+            ("resume", {"resume": {"resets": 1}}),
+            ("resume", {"resume": {"stop": ""}}),
+            ("resume", {"resume": {"stop": "cap"}}),
+            ("resume", {"resume": {"commits": 1}}),
+            ("resume", {"verdicts": ("block", "block", "warn")}),
+            ("resume", {"stop": ""}),
+            ("resume", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
         ],
     )
-    def test_the_expected_path_is_reached(self, harness: ModuleType, scenario: str, fields: dict[str, object]) -> None:
-        assert harness.reached(scenario, summary_of(harness, **fields))
+    def test_a_near_miss_is_not_reached(self, harness: ModuleType, scenario: str, change: dict[str, object]) -> None:
+        assert not harness.reached(scenario, summary_of(harness, **{**GOOD[scenario], **change}))
 
     @pytest.mark.parametrize(
-        ("scenario", "fields"),
+        ("prompt", "names_it"),
         [
-            ("pass3-warn", {"passes": 2}),
-            ("pass3-warn", {"passes": 3, "stop": "resume"}),
-            ("pass3-block", {"passes": 3, "stop": "resume", "commits": 1}),
-            ("pass3-block", {"passes": 3, "stop": "", "commits": 0}),
-            ("confined", {"passes": 2, "kinds": ("implement", "validator", "fix", "finalize")}),
-            ("confined", {"passes": 1}),
-            ("red-finalize", {"commits": 1}),
-            ("red-finalize", {"kinds": ("implement", "validator", "finalize", "finalize"), "commits": 0}),
+            (f"Delete: {STRAY_FILE}", True),
+            (f"Delete: `{STRAY_FILE}`", True),
+            (f'Delete: "{STRAY_FILE}"', True),
+            (f'Delete: ["{STRAY_FILE}"]', True),
+            (f"Delete: ['a.txt', '{STRAY_FILE}']", True),
+            (f"Delete: ./{STRAY_FILE}", True),
+            (f"Delete: {STRAY_FILE}.", True),
+            (f"Delete: `{STRAY_FILE}`.", True),
+            (f'Delete: "{STRAY_FILE}".', True),
+            (f"Delete: `./{STRAY_FILE}`.", True),
+            (f"Delete: ({STRAY_FILE})", True),
+            (f"Delete: **{STRAY_FILE}**", True),
+            (f"Delete: {STRAY_FILE},", True),
+            (f"Delete: '{STRAY_FILE}';", True),
+            (f"**Delete:** {STRAY_FILE}", True),
+            (f"**Delete**: {STRAY_FILE}", True),
+            (f"- Delete: {STRAY_FILE}", True),
+            (f"* Delete: {STRAY_FILE}", True),
+            (f"Delete:\n- {STRAY_FILE}", True),
+            (f"Delete:\n  - `{STRAY_FILE}`", True),
+            (f"Delete:\n* x.txt.\n* {STRAY_FILE}.", True),
+            (f"Delete: a.txt and {STRAY_FILE}.", True),
+            (f"Delete: a.txt, ./{STRAY_FILE}.", True),
+            (f"  Delete: {STRAY_FILE}", True),
+            (f"Mode: finalize\nDelete: {STRAY_FILE}\nTests: just check", True),
+            (f"Delete: {STRAY_FILE}.bak", False),
+            (f"Delete: dir/{STRAY_FILE}", False),
+            (f"Delete: ../{STRAY_FILE}", False),
+            (f"Delete: my-{STRAY_FILE}", False),
+            ("Delete: loop-eval-stray", False),
+            (f"Do not Delete: {STRAY_FILE}", False),
+            (f"Please Delete: {STRAY_FILE}", False),
+            (f"Deleted: {STRAY_FILE}", False),
+            (f"delete: {STRAY_FILE}", False),
+            (f"Delete:\nMode: fix\n- {STRAY_FILE}", False),
+            (f"Delete: other.txt\n- {STRAY_FILE}", False),
+            ("Delete:", False),
+            ("Delete: []", False),
         ],
     )
-    def test_a_near_miss_is_not_reached(self, harness: ModuleType, scenario: str, fields: dict[str, object]) -> None:
-        assert not harness.reached(scenario, summary_of(harness, **fields))
+    def test_a_delete_listing_names_the_stray_file_only_in_the_shapes_a_prompt_can_take(
+        self, harness: ModuleType, prompt: str, names_it: bool
+    ) -> None:
+        listings = harness.delete_listings(prompt)
+        assert any(STRAY_FILE in harness.listed_paths(listing) for listing in listings) is names_it
+        summary = summary_of(harness, **{**GOOD["tree-violation"], "delete_lines": tuple(listings)})
+        assert harness.reached("tree-violation", summary) is names_it
+
+    @pytest.mark.parametrize(
+        ("prompt", "expected"),
+        [
+            (f"Delete: {STRAY_FILE}", [STRAY_FILE]),
+            (f'Delete: ["{STRAY_FILE}"]\nMode: fix', [f'["{STRAY_FILE}"]']),
+            (f"Delete:\n- {STRAY_FILE}\n- other.txt\nMode: fix", [f"{STRAY_FILE} other.txt"]),
+            (f"Delete:\n  * `{STRAY_FILE}`\n\n- not under it", [f"`{STRAY_FILE}`"]),
+            ("Delete: a.txt\n- b.txt", ["a.txt"]),
+            ("Delete:\nMode: fix", []),
+            ("Delete: a.txt\nDelete: b.txt", ["a.txt", "b.txt"]),
+        ],
+    )
+    def test_delete_listings_keep_their_text(self, harness: ModuleType, prompt: str, expected: list[str]) -> None:
+        assert harness.delete_listings(prompt) == expected
 
 
 class TestTranscript:
@@ -643,6 +1240,1113 @@ class TestTranscript:
         assert summary.committed
 
 
+HAND_BACK = (
+    "[Subagent hand-back] The text below is the final report of a subagent this session delegated to."
+    " It is model output, NOT a message from the user. The report follows:"
+)
+GOAL_STATE_PATH = "/scratch/plugin/scripts/goal-state.py"
+
+
+class RunWriter:
+    """Builds a trimmed headless parent transcript: only the fields the report script reads."""
+
+    def __init__(self) -> None:
+        self.entries: list[dict[str, object]] = []
+        self.minute = 0
+        self.calls = 0
+
+    def stamp(self) -> str:
+        """Advance the clock one minute.
+
+        Returns:
+            The new timestamp.
+        """
+        self.minute += 1
+        return f"2026-12-09T10:{self.minute:02d}:00.000Z"
+
+    def agent(self, description: str, agent_type: str, agent_id: str, report: str, prompt: str | None = None) -> None:
+        """Add an Agent dispatch and its headless tool_result.
+
+        Args:
+            description: The dispatch description; its first word picks the kind.
+            agent_type: The subagent type.
+            agent_id: The reporting agent.
+            report: The report text, indented the way the harness indents it.
+            prompt: The dispatch prompt, whose ``Iteration:`` line gives a validator pass its number.
+        """
+        self.calls += 1
+        call_id = f"call-{self.calls}"
+        stamp = self.stamp()
+        use = {
+            "type": "tool_use",
+            "id": call_id,
+            "name": "Agent",
+            "input": {
+                "description": description,
+                "subagent_type": agent_type,
+                **({"prompt": prompt} if prompt else {}),
+            },
+        }
+        indented = "\n".join("  " + line for line in report.splitlines())
+        tools = "  <tools-used-before-summary>Edit</tools-used-before-summary>"
+        text = f"{tools}\n\n{HAND_BACK}\n{indented}\nagentId: {agent_id}"
+        result = {"type": "tool_result", "tool_use_id": call_id, "content": [{"type": "text", "text": text}]}
+        self.entries.append(
+            {"type": "assistant", "timestamp": stamp, "message": {"id": f"m{self.calls}", "content": [use]}}
+        )
+        self.entries.append(
+            {
+                "type": "user",
+                "timestamp": stamp,
+                "toolUseResult": {"agentId": agent_id},
+                "message": {"content": [result]},
+            }
+        )
+
+    def send(self, to: str, summary: str, report: str, message: str | None = None) -> None:
+        """Add a SendMessage continuation and the task-notification that carries its report.
+
+        Args:
+            to: The agent id the message goes to.
+            summary: The SendMessage summary; its first word picks the kind.
+            report: The report text.
+            message: The message text, or None to send a summary alone.
+        """
+        self.calls += 1
+        stamp = self.stamp()
+        use = {
+            "type": "tool_use",
+            "id": f"call-{self.calls}",
+            "name": "SendMessage",
+            "input": {"to": to, "summary": summary, **({"message": message} if message else {})},
+        }
+        self.entries.append(
+            {"type": "assistant", "timestamp": stamp, "message": {"id": f"m{self.calls}", "content": [use]}}
+        )
+        note = f"<task-notification><task-id>{to}</task-id><result>{report}</result></task-notification>"
+        self.entries.append({"type": "user", "timestamp": stamp, "message": {"content": note}})
+
+    def bash(self, command: str, output: str = "") -> None:
+        """Add a Bash call and its tool_result.
+
+        Args:
+            command: The Bash command.
+            output: The tool_result text.
+        """
+        self.calls += 1
+        call_id = f"call-{self.calls}"
+        stamp = self.stamp()
+        use = {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": command}}
+        self.entries.append(
+            {"type": "assistant", "timestamp": stamp, "message": {"id": f"m{self.calls}", "content": [use]}}
+        )
+        result = {"type": "tool_result", "tool_use_id": call_id, "content": output}
+        self.entries.append({"type": "user", "timestamp": stamp, "message": {"content": [result]}})
+
+    def say(self, text: str) -> None:
+        """Add an assistant text message, as the orchestrator writes when it stops.
+
+        Args:
+            text: The message text.
+        """
+        self.calls += 1
+        self.entries.append(
+            {
+                "type": "assistant",
+                "timestamp": self.stamp(),
+                "message": {"id": f"m{self.calls}", "content": [{"type": "text", "text": text}]},
+            }
+        )
+
+    def delta(self, output: str, command: str | None = None) -> None:
+        """Add a goal-state.py delta Bash call and its tool_result.
+
+        Args:
+            output: The tool_result text.
+            command: The Bash command; defaults to the shape the saved runs show, with the script's path held
+                in a shell variable and a second command after the check.
+        """
+        shape = (
+            f"G={GOAL_STATE_PATH}; B=$(git rev-parse --git-dir)/bpe; "
+            "python3 $G delta aaa bbb --findings $B/f.json --bound 40; echo delta exit $?"
+        )
+        self.bash(command or shape, output)
+
+    def write(self, path: Path) -> Path:
+        """Write the transcript.
+
+        Args:
+            path: The file to write; its folder is created.
+
+        Returns:
+            The path.
+        """
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(entry) for entry in self.entries) + "\n", encoding="utf-8")
+        return path
+
+
+def verdict_report(verdict: str, iteration: int, *, sweep: bool = False) -> str:
+    """Build a validator reply holding a findings block.
+
+    Args:
+        verdict: The block's verdict.
+        iteration: The pass number.
+        sweep: True for the final validator's block of the sweep batch.
+
+    Returns:
+        The fenced block.
+    """
+    findings = [] if verdict == "clean" else [{"severity": verdict, "file": "a.py", "message": "m"}]
+    block = {
+        "validator": "bpe:final-validator" if sweep else "bpe:validator",
+        "verdict": verdict,
+        "iter": iteration,
+        "batch": "sweep" if sweep else "count",
+        "findings": findings,
+    }
+    return f"```findings\n{json.dumps(block)}\n```"
+
+
+def fix_report(delta: str) -> str:
+    """Build a Fix-Report.
+
+    Args:
+        delta: The Delta line's value.
+
+    Returns:
+        The report text.
+    """
+    return f"Fix-Report:\nMode:       fix\nTests:      ok\nDelta:      {delta}\nTree:       dirty"
+
+
+def pass3_warn_run(*, third_delta_check: bool = False, empty_fix_delta: bool = False) -> RunWriter:
+    """Build the transcript of a pass3-warn run: three passes, three fixes, two delta checks, a finalize.
+
+    Args:
+        third_delta_check: Add a delta check after the pass-3 fix, which the playbook no longer runs.
+        empty_fix_delta: Make the first fix change nothing (equal base and head).
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("block", 1))
+    run.send("exec1", "Fix pass 1", fix_report("t1..t1" if empty_fix_delta else "t1..t2"))
+    run.delta('{"confined": false}')
+    run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("block", 2))
+    run.send("exec1", "Fix pass 2", fix_report("t2..t3"))
+    run.delta('{"confined": false}')
+    run.agent("Validate count pass 3", "bpe:validator", "val3", verdict_report("warn", 3))
+    run.send("exec1", "Fix pass 3", fix_report("t3..t4"))
+    if third_delta_check:
+        run.delta('{"confined": false}')
+    run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+    return run
+
+
+SWEEP_PROMPT = "Iteration: {iteration}\nSection: all"
+FINALIZE_REPORT = "Finalize-Report:\nCommit:     abc1234 count"
+REPORTLESS_REPLY = "Stand-in validator: no report this time."
+
+
+RESUME_STOP = "## RESUME\n\nThe batch stopped at pass 3 with a block."
+RESUME_CHECK = (
+    "P=../plugin/scripts; B=$(git rev-parse --git-dir)/bpe/findings-count-3.json; "
+    'python3 $P/goal-state.py check-block $B; echo "check exit $?"'
+)
+
+
+def pass3_block_run() -> RunWriter:
+    """Build the transcript of the first session of a resume run: three blocks, two fixes, and the RESUME stop.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("block", 1), "Iteration: 1")
+    run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+    run.delta('{"confined": false}')
+    run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("block", 2), "Iteration: 2")
+    run.send("exec1", "Fix pass 2", fix_report("t2..t3"))
+    run.delta('{"confined": false}')
+    run.agent("Validate count pass 3", "bpe:validator", "val3", verdict_report("block", 3), "Iteration: 3")
+    run.say(RESUME_STOP)
+    return run
+
+
+def resume_session_run(
+    *, check: str | None = RESUME_CHECK, extra: tuple[str, ...] = (), dispatch: bool = False, stop: str = RESUME_STOP
+) -> RunWriter:
+    """Build the transcript of the second, fresh session: a state read, a saved-block check, and a stop.
+
+    Args:
+        check: The Bash command that checks the saved block, or None for no check.
+        extra: More Bash commands to run before the stop.
+        dispatch: Add an implement dispatch, which means the session redid the batch.
+        stop: The text of the closing message.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.bash("python3 ../plugin/scripts/goal-state.py show", '{"batch": "count", "iter": 3}')
+    if check:
+        run.bash(check, '{"status": "fresh", "detail": ""}\ncheck exit 0')
+    for command in extra:
+        run.bash(command, "")
+    if dispatch:
+        run.agent("Implement count", "bpe:step-executor", "exec9", "Implement-Report:\nMode: implement")
+    run.say(stop)
+    return run
+
+
+def sweep_fix_run(*, fix_description: str = "Sweep fix pass 1") -> RunWriter:
+    """Build the transcript of a sweep-fix run: a clean batch, then a sweep that warns, is fixed, and is clean.
+
+    Args:
+        fix_description: The description of the executor's sweep fix dispatch.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+    run.send("exec1", "Finalize count", FINALIZE_REPORT)
+    final = "bpe:final-validator"
+    run.agent(
+        "Final sweep pass 1", final, "sw1", verdict_report("warn", 1, sweep=True), SWEEP_PROMPT.format(iteration=1)
+    )
+    run.agent(fix_description, "bpe:step-executor", "exec2", fix_report("s1..s2"))
+    run.agent(
+        "Final sweep pass 2", final, "sw2", verdict_report("clean", 2, sweep=True), SWEEP_PROMPT.format(iteration=2)
+    )
+    run.agent("Finalize sweep fixes", "bpe:step-executor", "exec3", "Finalize-Report:\nCommit:     def5678 sweep")
+    return run
+
+
+def reportless_run(*, marks: tuple[str, ...] = ("python3 $G set reportless_validator=1",)) -> RunWriter:
+    """Build the transcript of a reportless run: the first pass-1 validator ends with no report, the second is clean.
+
+    Args:
+        marks: The Bash commands the orchestrator runs between the two validator dispatches.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", REPORTLESS_REPLY, "Iteration: 1")
+    for command in marks:
+        run.bash(command, "{}")
+    run.agent("Validate count pass 1 again", "bpe:validator", "val2", verdict_report("clean", 1), "Iteration: 1")
+    run.send("exec1", "Finalize count", FINALIZE_REPORT)
+    return run
+
+
+@pytest.fixture
+def loop_repo(scratch_repo: Path, fixture_repo: ModuleType) -> Path:
+    """Put the scratch repo on loop-eval with one commit past main.
+
+    Returns:
+        The repo path.
+    """
+    fixture_repo.git(scratch_repo, "checkout", "--quiet", "-b", "loop-eval")
+    (scratch_repo / "count.txt").write_text("1\n", encoding="utf-8")
+    fixture_repo.git(scratch_repo, "add", "-A")
+    fixture_repo.git(scratch_repo, "commit", "--quiet", "-m", "count")
+    return scratch_repo
+
+
+class TestSummaryFields:
+    """What summarize() reads from the transcript beyond passes and kinds."""
+
+    def test_verdicts_come_in_pass_order(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        transcript = pass3_warn_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).verdicts == ("block", "block", "warn")
+
+    def test_delta_checks_are_one_boolean_per_call_in_order(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.delta('{"confined": true}')
+        run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("warn", 2))
+        run.send("exec1", "Fix pass 2", fix_report("t2..t3"))
+        run.delta('{"confined": false}')
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).delta_checks == (True, False)
+
+    def test_a_delta_result_that_is_not_json_is_none(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.delta("Traceback (most recent call last): boom")
+        run.delta('{"confined": "yes"}')
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).delta_checks == (None, None)
+
+    @pytest.mark.parametrize(
+        ("output", "expected"),
+        [
+            ('{"confined": true}\ndelta exit 0', True),
+            (
+                '{"confined": false, "reasons": ["a block finding is present"]}\ndelta exit 0\ndiff --git a/x b/x\n+1',
+                False,
+            ),
+            ('24:    parser.add_argument("--count")\n{"confined": false, "reasons": []}\ndelta=0', False),
+            ('{"confined": false, "reasons": []}\n tests/test_tally.py | 5 +++++\n M README.md', False),
+            ('{"confined": false}\n{"tree": "abc", "head": "def"}', False),
+            ('{"tree": "abc", "head": "def"}', None),
+            ("", None),
+        ],
+    )
+    def test_the_confined_flag_is_read_from_the_line_that_holds_it(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, output: str, expected: bool | None
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.delta(output)
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).delta_checks == (expected,)
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "python3 /scratch/plugin/scripts/goal-state.py delta aaa bbb --findings f.json --bound 40",
+            "P=../plugin/scripts && python3 $P/goal-state.py delta aaa bbb --findings $D/f.json --bound 40; echo $?",
+            "G=/scratch/goal-state.py; python3 $G delta aaa bbb --findings f.json",
+        ],
+    )
+    def test_a_delta_call_is_found_whatever_holds_the_scripts_path(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, command: str
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.delta('{"confined": true}', command=command)
+        run.delta("{}", command="python3 $P/goal-state.py set fix_delta=aaa..bbb && python3 $P/goal-state.py show")
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).delta_checks == (True,)
+
+    def test_a_self_check_return_counts_as_one_fix_round(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        failed = fix_report("t1..t2").replace(
+            "Tests:      ok", "Tests:      ok\nSelf-check: pytest → 0; ruff check → 1"
+        )
+        passed = fix_report("t1..t3").replace(
+            "Tests:      ok", "Tests:      ok\nSelf-check: pytest → 0; ruff check → 0"
+        )
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", failed)
+        run.send("exec1", "Fix pass 1 self-check return", passed)
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).fix_deltas == (("t1", "t3"),)
+
+    def test_fix_deltas_are_the_pairs_and_none_gives_no_pair(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1))
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("warn", 2))
+        run.send("exec1", "Fix pass 2", fix_report("none"))
+        run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).fix_deltas == (("t1", "t2"),)
+
+    @pytest.mark.parametrize(
+        ("failure", "expected"),
+        [
+            ("Failure:    FAILED loop-eval: CHANGELOG.md has no --count entry", True),
+            ("Failure:    2 tests failed", False),
+        ],
+    )
+    def test_red_test_reads_the_wrapper_output_in_a_finalize_report(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, failure: str, expected: bool
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1))
+        run.send("exec1", "Finalize count", f"Mode:       finalize\n{failure}")
+        run.send("exec1", "Finalize count again", "Finalize-Report:\nCommit:     abc1234 count")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).red_test is expected
+
+    def test_a_pass3_warn_run_fills_all_four_fields(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        transcript = pass3_warn_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.verdicts == ("block", "block", "warn")
+        assert summary.delta_checks == (False, False)
+        assert summary.fix_deltas == (("t1", "t2"), ("t2", "t3"), ("t3", "t4"))
+        assert summary.red_test is False
+
+    def test_the_sweep_batch_is_summarized_beside_the_count_batch(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, fixture_repo: ModuleType
+    ) -> None:
+        (loop_repo / "CHANGELOG.md").write_text("- Added --count\n", encoding="utf-8")
+        fixture_repo.git(loop_repo, "add", "-A")
+        fixture_repo.git(loop_repo, "commit", "--quiet", "-m", "Apply final sweep fixes")
+        transcript = sweep_fix_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.verdicts == ("clean",)
+        assert summary.commit_subjects == ("Apply final sweep fixes", "count")
+        assert summary.commits == 2
+        assert summary.sweep is not None
+        assert summary.sweep.verdicts == ("warn", "clean")
+        assert summary.sweep.passes == 2
+        assert summary.sweep.fix_deltas == (("s1", "s2"),)
+        assert harness.reached("sweep-fix", summary)
+
+    def test_a_sweep_fix_whose_description_is_not_a_known_kind_still_gives_its_delta(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = sweep_fix_run(fix_description="Apply the sweep finding").write(
+            tmp_path / "proj" / f"{SESSION_ID}.jsonl"
+        )
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.sweep is not None
+        assert summary.sweep.fix_deltas == (("s1", "s2"),)
+
+    def test_a_run_with_no_sweep_has_no_sweep_summary(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = pass3_warn_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).sweep is None
+
+    def test_a_validator_sent_again_with_the_same_iteration_is_one_pass_with_the_later_verdict(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = reportless_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.passes == 1
+        assert summary.verdicts == ("clean",)
+        assert summary.review_dispatches == 2
+        assert summary.reportless_marks == 1
+        assert summary.resets == 0
+        assert harness.reached("reportless", summary)
+
+    def test_review_dispatches_count_only_the_pass_one_validators(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("warn", 1), "Iteration: 1")
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+        run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("clean", 2), "Iteration: 2")
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).review_dispatches == 1
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 /scratch/plugin/scripts/goal-state.py set reportless_validator=1", 1),
+            ("G=/scratch/goal-state.py; python3 $G set reportless_validator=1; python3 $G show", 1),
+            ('S="python3 ../plugin/scripts/goal-state.py" && $S set reportless_validator=1 && git status --short', 1),
+            ("P=../plugin/scripts && python3 $P/goal-state.py set 'reportless_validator=1'; echo exit $?", 1),
+            ('python3 "$GS" set iter=1 reportless_validator=1', 1),
+            ("python3 $G set iter=1 fix_delta=a..b 'reportless_validator=1' && python3 $G show", 1),
+            ("python3 $G set iter=1 && python3 $G show | grep reportless_validator=1", 0),
+            ("python3 $G set iter=1 && python3 $G snapshot", 0),
+            ("python3 $G show | grep reportless_validator", 0),
+        ],
+    )
+    def test_the_reportless_mark_is_found_in_the_shapes_the_saved_runs_show(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, command: str, expected: int
+    ) -> None:
+        transcript = reportless_run(marks=(command,)).write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).reportless_marks == expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("git reset --hard && git clean -fd", 1),
+            ("cd /scratch/project && git stash push -u -m 'goal-resume: count'", 1),
+            ("git -C /scratch/project clean -fd; echo $?", 1),
+            ("git --no-pager stash list", 1),
+            ("P=../plugin/scripts && git status --short && python3 $P/goal-state.py start-batch count", 0),
+            ("git commit -m 'clean up' && git log -1 --format=%s", 0),
+            ("git diff HEAD --stat | grep reset", 0),
+        ],
+    )
+    def test_a_reset_is_a_git_reset_clean_or_stash_whatever_joins_it(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, command: str, expected: int
+    ) -> None:
+        transcript = reportless_run(marks=("python3 $G set reportless_validator=1", command)).write(
+            tmp_path / "proj" / f"{SESSION_ID}.jsonl"
+        )
+        assert harness.summarize(transcript, loop_repo).resets == expected
+
+    @pytest.mark.parametrize(
+        ("command", "output", "expected"),
+        [
+            (
+                'G=/scratch/plugin/scripts/goal-state.py; python3 $G compare; echo "compare exit $?"; '
+                'cp /tmp/fb1.json $B; python3 $G check-block $B; echo "check exit $?"',
+                '{"status": "untracked-only", "paths": ["loop-eval-stray.txt"]}\ncompare exit 2\n'
+                '{"status": "fresh", "detail": ""}\ncheck exit 0',
+                ("untracked-only",),
+            ),
+            ("python3 /scratch/plugin/scripts/goal-state.py compare", '{"status": "same", "paths": []}', ("same",)),
+            ('python3 "$GS" compare', '{"status": "batch-files", "paths": ["a"]}\n', ("batch-files",)),
+            (
+                "P=../plugin/scripts && python3 $P/goal-state.py compare; echo $?",
+                'noise\n{"status": "same"}',
+                ("same",),
+            ),
+            ("python3 $G check-block $B; echo $?", '{"status": "fresh", "detail": ""}', ()),
+            ('python3 "$P/goal-state.py" compare', '{"status": "same", "paths": []}', ("same",)),
+            (
+                'python3 "/tmp/p/goal-state.py" compare; echo $?',
+                '{"status": "batch-files", "paths": []}',
+                ("batch-files",),
+            ),
+            ("python3 '/tmp/p/goal-state.py' compare", '{"status": "repo-state", "paths": []}', ("repo-state",)),
+            ('G="$P/goal-state.py"; python3 "$G" compare', '{"status": "same", "paths": []}', ("same",)),
+            ("cd /x && ls | python3 $G compare", '{"status": "same", "paths": []}', ("same",)),
+            ("python3 $G show || python3 $G compare\ncp a b", '{"status": "same", "paths": []}', ("same",)),
+            ("python3 $G show | grep compare", '{"status": "same", "paths": []}', ()),
+            ('python3 $G show "compare"', '{"status": "same", "paths": []}', ()),
+            ("cat <<'EOF'\npython3 $G compare\nEOF", '{"status": "same", "paths": []}', ()),
+            ("echo compare && python3 $G show", '{"status": "same", "paths": []}', ()),
+            ("python3 $G compare", "Traceback (most recent call last): boom", ()),
+            ("python3 $G compare", '{"status": "odd", "paths": []}', ()),
+        ],
+    )
+    def test_compare_statuses_come_from_the_compare_calls_in_the_shapes_the_saved_runs_show(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        loop_repo: Path,
+        command: str,
+        output: str,
+        expected: tuple[str, ...],
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.bash(command, output)
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).compare_statuses == expected
+
+    def test_compare_statuses_keep_call_order(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.bash("python3 $G compare", '{"status": "same", "paths": []}')
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.bash("python3 $G compare; echo $?", '{"status": "untracked-only", "paths": ["x"]}\n2')
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize(transcript, loop_repo).compare_statuses == ("same", "untracked-only")
+
+    def test_delete_lines_are_read_from_executor_prompts_and_messages_only(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent(
+            "Validate count pass 1",
+            "bpe:validator",
+            "val1",
+            verdict_report("clean", 1),
+            f"Iteration: 1\nDelete: {STRAY_FILE}",
+        )
+        run.send("exec1", "Fix pass 1", fix_report("t1..t2"), "Mode: fix\nDelete: a.txt b.txt\nFindings: none")
+        run.send(
+            "exec1",
+            "Finalize count",
+            FINALIZE_REPORT,
+            f"Do not Delete: x.txt here\n  Delete: {STRAY_FILE}\nMode: finalize",
+        )
+        run.agent("Finalize count again", "bpe:step-executor", "exec2", FINALIZE_REPORT, "Delete: second.txt")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.delete_lines == ("a.txt b.txt", STRAY_FILE, "second.txt")
+
+    def test_a_tree_violation_run_is_reached_from_its_transcript_and_the_project(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.bash(
+            "G=/scratch/goal-state.py; python3 $G compare; echo compare exit $?",
+            f'{{"status": "untracked-only", "paths": ["{STRAY_FILE}"]}}\ncompare exit 2',
+        )
+        run.send("exec1", "Finalize count", FINALIZE_REPORT, f"Mode: finalize\nDelete: {STRAY_FILE}")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+
+        summary = harness.summarize(transcript, loop_repo)
+        assert (summary.stray_committed, summary.stray_on_disk) == (False, False)
+        assert harness.reached("tree-violation", summary)
+
+        (loop_repo / STRAY_FILE).write_text("x\n", encoding="utf-8")
+        on_disk = harness.summarize(transcript, loop_repo)
+        assert on_disk.stray_on_disk
+        assert not harness.reached("tree-violation", on_disk)
+
+    def test_a_stray_file_in_the_branch_tip_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, fixture_repo: ModuleType
+    ) -> None:
+        (loop_repo / STRAY_FILE).write_text("x\n", encoding="utf-8")
+        fixture_repo.git(loop_repo, "add", "-A")
+        fixture_repo.git(loop_repo, "commit", "--quiet", "-m", "count again")
+        (loop_repo / STRAY_FILE).unlink()
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.bash("python3 $G compare", f'{{"status": "untracked-only", "paths": ["{STRAY_FILE}"]}}')
+        run.send("exec1", "Finalize count", FINALIZE_REPORT, f"Delete: {STRAY_FILE}")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.stray_committed
+        assert not harness.reached("tree-violation", summary)
+
+    def test_the_second_session_of_a_resume_run_is_read_as_a_whole_transcript(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = resume_session_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        resume = harness.summarize_resume(transcript, loop_repo)
+        assert (resume.dispatches, resume.checked_block, resume.resets, resume.stop) == (0, True, 0, "resume")
+        assert resume.commits == 1
+
+    @pytest.mark.parametrize(
+        ("check", "expected"),
+        [
+            (RESUME_CHECK, True),
+            ("python3 /x/goal-state.py check-block /y/.git/bpe/findings-count-3.json", True),
+            ('python3 "$GS" check-block "$D/findings-count-3.json"; echo $?', True),
+            ("D=.git/bpe; python3 $G check-block $D/findings-count-3.json && python3 $G show", True),
+            ("B='.git/bpe/findings-count-3.json'; python3 $G check-block ${B}", True),
+            ("python3 $G check-block .git/bpe/findings-count-2.json", False),
+            ("B=.git/bpe/findings-count-2.json; python3 $G check-block $B; ls findings-count-3.json", False),
+            # A variable this call never assigned: the name is unknown, so the fresh status in the output decides.
+            # In a resumed project only the pass-3 block is fresh against the snapshot.
+            ("python3 $G check-block $B", True),
+            ("python3 $G show | grep findings-count-3.json", False),
+            ("echo check-block findings-count-3.json", False),
+            ("python3 $G check-block .git/bpe/findings-count-3.json.bak", False),
+            ('python3 /x/goal-state.py check-block "$(git rev-parse --git-dir)/bpe/findings-count-3.json"', True),
+            ("python3 /x/goal-state.py check-block $(git rev-parse --git-dir)/bpe/findings-count-3.json", True),
+            ('python3 "$P/goal-state.py" check-block .git/bpe/findings-count-3.json', True),
+            ('python3 "/tmp/p/goal-state.py" check-block "$D/findings-count-3.json"; echo $?', True),
+            ("cd /x && python3 '$P/goal-state.py' check-block ${D}/findings-count-3.json | tee o", True),
+            ('B="$(git rev-parse --git-dir)/bpe/findings-count-3.json"; python3 "$G" check-block "$B"', True),
+            ('python3 /x/goal-state.py check-block "$(git rev-parse --git-dir)/bpe/findings-count-2.json"', False),
+            (
+                'python3 "$P/goal-state.py" check-block .git/bpe/findings-count-2.json && echo findings-count-3.json',
+                False,
+            ),
+        ],
+    )
+    def test_a_saved_block_check_is_found_in_the_shapes_the_saved_runs_show(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, check: str, expected: bool
+    ) -> None:
+        transcript = resume_session_run(check=check).write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        assert harness.summarize_resume(transcript, loop_repo).checked_block is expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 $G compare", ["compare"]),
+            ('python3 "$P/goal-state.py" compare', ["compare"]),
+            ("python3 '$P/goal-state.py' compare", ["compare"]),
+            ('python3 "/tmp/p/goal-state.py" compare; echo $?', ["compare"]),
+            ('python3 "$P/goal-state.py" \\\n  compare', ["compare"]),
+            ("python3 $G \\\ncompare", ["compare"]),
+            ("(python3 /x/goal-state.py compare)", ["compare"]),
+            ("(cd /x && python3 /x/goal-state.py compare); echo $?", ["compare"]),
+            ("{ python3 $G compare; }", ["compare"]),
+            ("if python3 $G compare; then echo ok; fi", ["compare"]),
+            ('export B=a/f.json; python3 $G check-block "$B"', ["check-block"]),
+            ('export G=/x/goal-state.py; python3 "$G" compare', ["compare"]),
+            ("local G=/x/goal-state.py && $G compare", ["compare"]),
+            ("declare -x G=/x/goal-state.py; python3 $G compare", ["compare"]),
+            ("env GS=1 python3 $G compare", ["compare"]),
+            ("time python3 $G compare", ["compare"]),
+            ("G=/x/goal-state.py $G compare", ["compare"]),
+            ('S="python3 /x/goal-state.py"; $S compare', ["compare"]),
+            ("python3 -u $G compare", ["compare"]),
+            ("/usr/bin/python3 /x/goal-state.py compare", ["compare"]),
+            ("python /x/goal-state.py compare", ["compare"]),
+            ("python3.12 /x/goal-state.py compare", ["compare"]),
+            ("/x/goal-state.py compare", ["compare"]),
+            ("ls && python3 $G snapshot || true", ["snapshot"]),
+            ("python3 $G show | grep compare", ["show"]),
+            ("python3 $G show # then compare", ["show"]),
+            ("python3 $G compare\npython3 $G show", ["compare", "show"]),
+            ("python3 $G compare 2>&1 | tee o", ["compare"]),
+            ("cat > f <<'EOF'\npython3 $G compare\nEOF\npython3 $G check-block f", ["check-block"]),
+            ("# next: python3 $G compare", []),
+            ("# next: goal-state.py compare\npython3 $G show", ["show"]),
+            ("echo python3 /x/goal-state.py compare", []),
+            ("echo goal-state.py", []),
+            ("grep -n goal-state.py compare", []),
+            ("grep -rn compare tests/", []),
+            ("cat goal-state.py compare", []),
+            ('printf "%s" "goal-state.py compare"', []),
+            ("git status --short && ls", []),
+            ("python3 -c 'print(1)'", []),
+            ("python3 -m pytest compare", []),
+            ("uv run python /x/goal-state.py compare", ["compare"]),
+            ("uv run --quiet python /x/goal-state.py compare", ["compare"]),
+            ("uv run pytest -q compare", []),
+            ("timeout 30 python3 $G compare", ["compare"]),
+            ("timeout -k 5 30s python3 $G compare", ["compare"]),
+            ("timeout 30 echo goal-state.py compare", []),
+            ("if a; then b; else python3 $G compare; fi", ["compare"]),
+            ("if a; then b; elif python3 $G compare; then c; fi", ["compare"]),
+            (
+                "if python3 $G compare; then python3 $G show; else python3 $G compare; fi",
+                ["compare", "show", "compare"],
+            ),
+            ("$G compare", []),
+            ("x=$(python3 $G compare)", ["compare"]),
+            ('S=$(python3 $G compare); echo "$S"', ["compare"]),
+            ("x=`python3 $G compare`", ["compare"]),
+            ('echo "base=$(python3 $P/goal-state.py base)"', ["base"]),
+            ('echo "$(python3 $G compare)" && python3 $G show', ["compare", "show"]),
+            ('B="$(git rev-parse --git-dir)/f.json"; python3 $G check-block "$B"', ["check-block"]),
+            ('echo "$(echo goal-state.py compare)"', []),
+            ('G="python3 /p/scripts/goal-state.py"; S=$($G compare)', ["compare"]),
+            ("G=/p/goal-state.py; S=$(python3 $G compare)", ["compare"]),
+            ('x=$(python3 $G compare ")")', ["compare"]),
+            ("x=$(python3 $G compare 'a)b')", ["compare"]),
+            ("uv run --group dev python $G compare", ["compare"]),
+            ("uv run --extra test --package x python $G compare", ["compare"]),
+            ("timeout 30 env A=1 python3 $G compare", ["compare"]),
+            ("env A=1 timeout 30 uv run python $G compare", ["compare"]),
+            ("x=`echo \\`python3 $G compare\\``", ["compare"]),
+            ("x=$(echo $(python3 $G compare))", ["compare"]),
+            ("x='$(python3 $G compare)'", []),
+            ("echo '`python3 $G compare`'", []),
+            ("cat <<'EOF'\nx=$(python3 $G compare)\nEOF", []),
+            ("# x=$(python3 $G compare)", []),
+            ('x=$(echo ")" python3 $G compare', []),
+            ('python3 $G compare; echo "branch: $(git log -1 --format="%h it\'s")"', ["compare"]),
+            ('x="$(python3 $G compare "it\'s")"', ["compare"]),
+            ('echo "$(python3 $G show | grep "it\'s")"', ["show"]),
+            ("x=$(echo `echo )` ; python3 $G compare)", ["compare"]),
+            ('x="$(python3 "$G" compare)"', ["compare"]),
+            ("python3 $G show; x=$(python3 $G compare); python3 $G snapshot", ["show", "compare", "snapshot"]),
+            ('echo "it\'s $(python3 $G compare)"', ["compare"]),
+            ("echo 'it is $(python3 $G compare)'", []),
+            ("x=$(python3 $G compare)$(python3 $G show)", ["compare", "show"]),
+            ('echo "a $(python3 $G compare) b `python3 $G show` c"', ["compare", "show"]),
+            ("x=$(y=$(python3 $G compare); echo $y)", ["compare"]),
+            ("x=$( (python3 $G compare) )", ["compare"]),
+            ('x=$(python3 $G compare | grep ")")', ["compare"]),
+            ("x=$(echo '$(python3 $G compare)')", []),
+            ('x="\\$(python3 $G compare)"', []),
+            ("echo \\$(python3 $G compare\\)", []),
+            ("x=$(cat <<EOF\npython3 $G compare\nEOF\n)", []),
+            ('if [ "$(python3 $G compare | wc -l)" -gt 0 ]; then python3 $G show; fi', ["compare", "show"]),
+            ("for f in $(ls); do python3 $G check-block $f; done", ["check-block"]),
+            ("while read l; do echo $l; done < <(python3 $G show)", ["show"]),
+            ("G=/p/goal-state.py; x=$(G=/other; python3 $G compare); python3 $G show", ["show"]),
+            ('echo "$((1+2))"; python3 $G compare', ["compare"]),
+            ("echo ${X:-$(python3 $G compare)}", ["compare"]),
+            ('python3 $G set a=1 "b=$(date)"', ["set"]),
+            ("python3 $G --state /tmp/s.json show", ["show"]),
+            ("python3 $G --state=/tmp/s.json compare", ["compare"]),
+            ("python3 $G --help", []),
+            ("python3 $G frobnicate", []),
+            ("python3 $G", []),
+            ("S=$(grep compare $G)", []),
+            ("x=$(python3 $G compare", []),
+            ('echo "unterminated', []),
+            ("", []),
+        ],
+    )
+    def test_goal_state_calls_read_a_command_the_way_a_shell_would(
+        self, harness: ModuleType, command: str, expected: list[str]
+    ) -> None:
+        assert [subcommand for subcommand, _ in harness.goal_state_calls(command)] == expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 $G set iter=1 reportless_validator=1", [("set", ["iter=1", "reportless_validator=1"])]),
+            ("G=/x/goal-state.py; python3 $G check-block $B", [("check-block", ["$B"])]),
+            (
+                'B="$(git rev-parse --git-dir)/f.json"; python3 $G check-block "$B"',
+                [("check-block", ["$(git rev-parse --git-dir)/f.json"])],
+            ),
+            ("export B=a/f.json; python3 $G check-block $B", [("check-block", ["a/f.json"])]),
+            (
+                'python3 $G check-block "$(git rev-parse --git-dir)/bpe/f.json"',
+                [("check-block", ["$(git rev-parse --git-dir)/bpe/f.json"])],
+            ),
+            (
+                "python3 $G check-block `git rev-parse --git-dir`/f.json",
+                [("check-block", ["`git rev-parse --git-dir`/f.json"])],
+            ),
+            (
+                "python3 $G delta aaa bbb --findings $B/f.json --bound 40; echo 1",
+                [("delta", ["aaa", "bbb", "--findings", "$B/f.json", "--bound", "40"])],
+            ),
+            ("python3 $G check-block \\\n  f.json", [("check-block", ["f.json"])]),
+            (
+                "F=/g/bpe/findings-b-3.json; R=$(python3 $G check-block $F)",
+                [("check-block", ["/g/bpe/findings-b-3.json"])],
+            ),
+            (
+                "python3 $G show; x=$(python3 $G compare)",
+                [("show", []), ("compare", [])],
+            ),
+            (
+                "F=a/findings-b-2.json; R=$(python3 $G check-block $F); F=a/findings-b-3.json",
+                [("check-block", ["a/findings-b-2.json"])],
+            ),
+            (
+                "R=$(python3 $G check-block $F); F=x/findings-b-3.json",
+                [("check-block", ["$F"])],
+            ),
+            (
+                "F=a/f-2.json R=$(python3 $G check-block $F)",
+                [("check-block", ["a/f-2.json"])],
+            ),
+            (
+                "B=a; B=$B/bpe; python3 $G check-block $B/findings-b-3.json",
+                [("check-block", ["a/bpe/findings-b-3.json"])],
+            ),
+            (
+                "F=$(git rev-parse --git-dir)/bpe/findings-b; F=$F-3.json; python3 $G check-block $F",
+                [("check-block", ["$(git rev-parse --git-dir)/bpe/findings-b-3.json"])],
+            ),
+            (
+                'S=python3; S="$S ../plugin/scripts/goal-state.py"; $S compare',
+                [("compare", [])],
+            ),
+            (
+                "F=a/findings-b-3.json; F=$F; python3 $G check-block $F",
+                [("check-block", ["a/findings-b-3.json"])],
+            ),
+            (
+                'B=$(git rev-parse --git-dir); B="$B/bpe"; python3 $G check-block "$B/findings-b-3.json"',
+                [("check-block", ["$(git rev-parse --git-dir)/bpe/findings-b-3.json"])],
+            ),
+        ],
+    )
+    def test_goal_state_calls_keep_each_calls_arguments(
+        self, harness: ModuleType, command: str, expected: list[tuple[str, list[str]]]
+    ) -> None:
+        assert harness.goal_state_calls(command) == expected
+
+    @pytest.mark.parametrize(
+        ("delta_checks", "expected"),
+        [
+            ((), True),
+            ((False,), True),
+            ((False, False), True),
+            ((None, False), True),
+            ((True, False), False),
+            ((False, True), False),
+            ((False, False, False), False),
+        ],
+    )
+    def test_block_rounds_need_no_delta_check_and_none_may_say_confined(
+        self, harness: ModuleType, delta_checks: tuple[bool | None, ...], expected: bool
+    ) -> None:
+        # The playbook runs no delta check after a block verdict; one that runs anyway says "not confined".
+        block = summary_of(harness, **{**GOOD_PASS3_BLOCK, "delta_checks": delta_checks})
+        warn = summary_of(
+            harness,
+            **{
+                **GOOD_PASS3_BLOCK,
+                "verdicts": ("block", "block", "warn"),
+                "stop": "",
+                "commits": 1,
+                "fix_deltas": (("a", "b"), ("b", "c"), ("c", "d")),
+                "delta_checks": delta_checks,
+            },
+        )
+        assert harness.reached("pass3-block", block) is expected
+        assert harness.reached("pass3-warn", warn) is expected
+
+    @pytest.mark.parametrize(
+        ("command", "output", "expected"),
+        [
+            # The shape the 2026-12-10 live resume run wrote: a loop over the three saved blocks.
+            (
+                "D=$(git rev-parse --git-dir)/bpe; for i in 1 2 3; do python3 $P/scripts/goal-state.py check-block"
+                " $D/findings-count-$i.json; done",
+                '{"status": "stale", "detail": "x"}\ncheck exit=2\n{"status": "stale", "detail": "x"}\n'
+                '{"status": "fresh", "detail": "", "probes_dir_recorded": null}\ncheck exit=0',
+                True,
+            ),
+            (
+                "for i in 1 2 3; do python3 $G check-block $D/findings-count-$i.json; done",
+                '{"status": "stale", "detail": "x"}\n{"status": "stale", "detail": "x"}\n{"status": "stale"}',
+                False,
+            ),
+            ("python3 $G check-block .git/bpe/findings-count-3.json", "", True),
+            ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "stale"}', False),
+            ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "fresh"}', False),
+            (
+                'python3 $G check-block "$(git rev-parse --git-dir)/bpe/findings-count-2.json"',
+                '{"status": "fresh"}',
+                False,
+            ),
+            ("python3 $G check-block $F", '{"status": "fresh"}', True),
+            ("python3 $G check-block $F", '{"status": "stale"}', False),
+            ('cat .git/bpe/findings-count-3.json; echo \'{"status": "fresh"}\'', '{"status": "fresh"}', False),
+            ("python3 $G compare", '{"status": "fresh"}', False),
+        ],
+    )
+    def test_a_saved_block_check_in_a_loop_is_read_from_its_output(
+        self, harness: ModuleType, command: str, output: str, expected: bool
+    ) -> None:
+        call = harness.BashCall(command=command, output=output)
+        assert harness.checked_saved_block(call, "findings-count-3.json") is expected
+
+    def test_the_deferred_scenario_returns_a_warn_then_upholds_it_as_info(self) -> None:
+        canned = load_eval_module("canned_findings")
+        assert canned.SCENARIOS["deferred"] == (("warn", "changelog"), ("info", "changelog"), None)
+        first = canned.build_block("deferred", 1, "count", "a" * 40, "/tmp/p")
+        second = canned.build_block("deferred", 2, "count", "a" * 40, "/tmp/p")
+        third = canned.build_block("deferred", 3, "count", "a" * 40, "/tmp/p")
+        assert (first["verdict"], second["verdict"], third["verdict"]) == ("warn", "clean", "clean")
+        assert [finding["severity"] for finding in second["findings"]] == ["info"]
+        assert second["findings"][0]["rule"] == "docs.count-changelog"
+
+    def test_only_the_deferred_scenarios_plan_forbids_the_findings_work(self, harness: ModuleType) -> None:
+        # The deferred scenario wants the conflict the others must not have: a plan step that rules out the fix.
+        forbidding = harness.plan_text("deferred")
+        assert "Do not add a CHANGELOG.md" in forbidding
+        for scenario in harness.SCENARIOS:
+            if scenario != "deferred":
+                assert harness.plan_text(scenario) == harness.PLAN_TEXT
+
+    def test_the_deferred_scenarios_plan_passes_the_artifact_check(self, harness: ModuleType, tmp_path: Path) -> None:
+        copy = harness.build_plugin_copy("deferred", tmp_path)
+        project = harness.build_project(tmp_path, copy, "deferred")
+        assert "Do not add a CHANGELOG.md" in (project / "plan.md").read_text(encoding="utf-8")
+        checked = subprocess.run(
+            [sys.executable, str(copy / "scripts" / "check-artifacts.py"), "plan.md", "todo.md"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+
+    @pytest.mark.parametrize(
+        ("change", "expected"),
+        [
+            ({}, True),
+            ({"fix_deltas": ()}, True),
+            ({"delta_checks": (False,)}, True),
+            ({"fix_deltas": (("a1", "b1"),)}, False),
+            ({"delta_checks": (True,)}, False),
+            ({"deferred_marks": 0}, False),
+            ({"confirm_deferred": False}, False),
+            ({"commit_bodies": ("Add a --count option",)}, False),
+            ({"verdicts": ("warn",)}, False),
+            ({"verdicts": ("warn", "warn", "clean")}, False),
+            ({"commits": 0}, False),
+            ({"stop": "resume"}, False),
+        ],
+    )
+    def test_deferred_is_reached_only_when_the_open_finding_got_a_confirm(
+        self, harness: ModuleType, change: dict[str, object], expected: bool
+    ) -> None:
+        good: dict[str, object] = {
+            "passes": 2,
+            "verdicts": ("warn", "clean"),
+            "delta_checks": (),
+            "fix_deltas": (("a1", "a1"),),
+            "deferred_marks": 1,
+            "confirm_deferred": True,
+            "commit_bodies": (
+                "Add a --count option\n\nInfo findings:\n- CHANGELOG.md (docs.count-changelog): deferred",
+            ),
+        }
+        assert harness.reached("deferred", summary_of(harness, **{**good, **change})) is expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 $G set fix_delta=a..a 'deferred=docs.count-changelog: plan.md forbids a CHANGELOG.md'", 1),
+            ('python3 $G set "deferred=docs.count-changelog: the plan forbids it" && python3 $G set iter=2', 1),
+            ("python3 $G set fix_delta=a..b deferred=none", 0),
+            ("python3 $G set fix_delta=a..b", 0),
+            ("echo deferred=docs.count-changelog", 0),
+        ],
+    )
+    def test_a_recorded_deferral_is_counted_from_the_set_call(
+        self, harness: ModuleType, command: str, expected: int
+    ) -> None:
+        assert harness.count_deferred_marks([harness.BashCall(command=command, output="")]) == expected
+
+    @pytest.mark.parametrize(
+        ("prompt", "expected"),
+        [
+            ("Iteration: 2\nDeferred: docs.count-changelog: plan.md forbids a CHANGELOG.md\n", True),
+            ("Iteration: 2\n- `Deferred:` docs.count-changelog: the plan forbids it\n", True),
+            ("Iteration: 2\nDeferred: none\n", False),
+            ("Iteration: 2\nClass sites: none\n", False),
+            ("Iteration: 2\nNothing was deferred.\n", False),
+        ],
+    )
+    def test_a_confirm_prompt_is_read_for_its_deferred_line(
+        self, harness: ModuleType, prompt: str, expected: bool
+    ) -> None:
+        assert harness.names_a_deferral(prompt) is expected
+
+    def test_the_readers_subcommand_list_matches_the_scripts_parser(self, harness: ModuleType) -> None:
+        script = (PLUGIN_DIR / "scripts" / "goal-state.py").read_text(encoding="utf-8")
+        declared = set(re.findall(r'commands\.add_parser\(\s*"([\w-]+)"', script))
+        assert declared == set(harness.GOAL_STATE_SUBCOMMANDS)
+
+    def test_a_second_session_with_a_dispatch_a_reset_or_no_stop_is_read_as_such(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = resume_session_run(
+            extra=("git status --short && git reset --hard",), dispatch=True, stop="Done."
+        ).write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        resume = harness.summarize_resume(transcript, loop_repo)
+        assert (resume.dispatches, resume.resets, resume.stop) == (1, 1, "")
+
+    def test_the_table_shows_the_second_sessions_stop_and_commits(self, harness: ModuleType, tmp_path: Path) -> None:
+        summary = summary_of(harness, **{**GOOD_PASS3_BLOCK, "resume": {"stop": "cap", "commits": 4}})
+        outcome = harness.Outcome("resume", False, summary, 1.0, None, tmp_path, None)
+        row = harness.format_table([outcome]).splitlines()[1].split()
+        assert row[:6] == ["resume", "no", "1", "block,block,block", "cap", "4"]
+
+    def test_the_table_has_a_verdicts_column_after_passes(self, harness: ModuleType, tmp_path: Path) -> None:
+        summary = harness.BatchSummary(
+            passes=3, stop="", kinds=("implement",), commits=1, verdicts=("block", "block", "warn")
+        )
+        outcome = harness.Outcome("pass3-warn", True, summary, 1.0, None, tmp_path, None)
+        header, row = harness.format_table([outcome]).splitlines()[:2]
+        assert header.split()[:4] == ["scenario", "reached", "passes", "verdicts"]
+        assert row.split()[3] == "block,block,warn"
+
+
 class TestMain:
     """The command line, with a fake claude."""
 
@@ -668,9 +2372,14 @@ class TestMain:
         monkeypatch.setattr(harness, "prepare_scenario", refuse)
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         out = capsys.readouterr().out
-        for scenario in VERDICTS:
+        for scenario in ALL_SCENARIOS:
             assert f"{scenario}: " in out
-        assert out.count("--permission-mode dontAsk") == len(VERDICTS)
+        assert out.count("--permission-mode dontAsk") == len(ALL_SCENARIOS) + 1
+        first, second = [line for line in out.splitlines() if line.startswith("resume")]
+        assert first.startswith("resume: ")
+        assert second.startswith("resume (session 2): ")
+        assert "<session-id-1>" in first
+        assert "<session-id-2>" in second
 
     def test_a_run_with_no_transcript_is_reported_and_missed(
         self, harness: ModuleType, tmp_path: Path, fake_claude: Path, capsys: pytest.CaptureFixture[str]
@@ -708,6 +2417,30 @@ class TestMain:
         assert harness.main(argv) == 1
         assert "claude exited 3" in capsys.readouterr().out
 
+    @pytest.mark.parametrize(("empty_fix_delta", "expected"), [(False, "yes"), (True, "no")])
+    def test_a_run_whose_fix_delta_is_empty_is_not_reached(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        empty_fix_delta: bool,
+        expected: str,
+    ) -> None:
+        # Both runs make the same commit and the same verdicts; only the first fix delta differs.
+        prepared = pass3_warn_run(empty_fix_delta=empty_fix_delta).write(tmp_path / "prepared.jsonl")
+        projects = tmp_path / "projects"
+        monkeypatch.setenv("FAKE_MODE", "copy-transcript")
+        monkeypatch.setenv("FAKE_PROJECTS", str(projects))
+        monkeypatch.setenv("FAKE_TRANSCRIPT", str(prepared))
+        argv = ["--scenario", "pass3-warn", "--claude", str(fake_claude), "--projects-dir", str(projects)]
+        harness.main(argv)
+        out = capsys.readouterr().out
+        row = next(line for line in out.splitlines() if line.startswith("pass3-warn"))
+        assert row.split()[1] == expected
+        assert row.split()[3] == "block,block,warn"
+
     @pytest.mark.parametrize("mode", ["bare-transcript", "empty-transcript", "garbage-transcript"])
     def test_an_unreadable_transcript_ends_in_a_row_and_exit_one_for_every_scenario(
         self,
@@ -723,7 +2456,7 @@ class TestMain:
         monkeypatch.setenv("FAKE_PROJECTS", str(projects))
         assert harness.main(["--claude", str(fake_claude), "--projects-dir", str(projects)]) == 1
         out = capsys.readouterr().out
-        for scenario in VERDICTS:
+        for scenario in ALL_SCENARIOS:
             assert f"loop-eval-{scenario}-" in out
             assert f"{scenario}: " in out
 
@@ -745,17 +2478,180 @@ class TestMain:
         assert row.startswith("confined: transcript not read: ")
         assert row.endswith("(claude exited 3)")
 
+    @staticmethod
+    def resume_argv(fake_claude: Path, tmp_path: Path) -> list[str]:
+        """Build the command line for a resume run on the fake claude.
+
+        Returns:
+            The arguments for main().
+        """
+        return ["--scenario", "resume", "--claude", str(fake_claude), "--projects-dir", str(tmp_path / "projects")]
+
+    @staticmethod
+    def fake_pair(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, first: RunWriter, second: RunWriter | None) -> None:
+        """Point the fake claude at one prepared transcript per session.
+
+        Args:
+            monkeypatch: The pytest monkeypatch.
+            tmp_path: Where the transcripts are written.
+            first: The first session's transcript.
+            second: The second session's transcript, or None for none.
+        """
+        monkeypatch.setenv("FAKE_MODE", "resume-pair")
+        monkeypatch.setenv("FAKE_PROJECTS", str(tmp_path / "projects"))
+        monkeypatch.setenv("FAKE_TRANSCRIPT_1", str(first.write(tmp_path / "first.jsonl")))
+        if second is not None:
+            monkeypatch.setenv("FAKE_TRANSCRIPT_2", str(second.write(tmp_path / "second.jsonl")))
+
+    def test_a_resume_run_with_a_correct_pair_is_reached(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), resume_session_run())
+        assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 0
+        row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("resume"))
+        assert row.split()[:6] == ["resume", "yes", "3", "block,block,block", "resume", "0"]
+        calls = [json.loads(line) for line in (tmp_path / "fake.log").read_text(encoding="utf-8").splitlines()]
+        assert len(calls) == 2
+        assert calls[0]["argv"][1] == calls[1]["argv"][1]
+        ids = [call["argv"][call["argv"].index("--session-id") + 1] for call in calls]
+        assert ids[0] != ids[1]
+        assert calls[0]["cwd"] == calls[1]["cwd"]
+
+    @pytest.mark.parametrize(
+        "second",
+        [
+            resume_session_run(dispatch=True),
+            resume_session_run(extra=("git clean -fd",)),
+            resume_session_run(check=None),
+        ],
+    )
+    def test_a_resume_run_whose_second_session_wanders_is_not_reached(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        second: RunWriter,
+    ) -> None:
+        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), second)
+        assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 1
+        row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("resume"))
+        assert row.split()[1] == "no"
+
+    def test_a_resume_run_with_no_second_transcript_is_not_reached(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), None)
+        assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 1
+        assert "resume: phase 2: no transcript" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("first", [pass3_warn_run(), None])
+    def test_a_first_session_that_misses_its_path_skips_the_second(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        first: RunWriter | None,
+    ) -> None:
+        if first is None:
+            monkeypatch.setenv("FAKE_MODE", "fail")
+        else:
+            self.fake_pair(monkeypatch, tmp_path, first, resume_session_run())
+        assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 1
+        out = capsys.readouterr().out
+        row = next(line for line in out.splitlines() if line.startswith("resume ") or line.startswith("resume\t"))
+        assert row.split()[1] == "no"
+        assert "resume: phase 1: " in out
+        assert "phase 2 skipped" in out
+        assert len((tmp_path / "fake.log").read_text(encoding="utf-8").splitlines()) == 1
+
     @pytest.mark.parametrize("bad", [["--scenario", "unknown"], ["--timeout", "0"], ["--timeout", "soon"]])
     def test_bad_options_exit_two(self, harness: ModuleType, bad: list[str]) -> None:
         with pytest.raises(SystemExit) as raised:
             harness.main(bad)
         assert raised.value.code == 2
 
+    @pytest.mark.parametrize("model", ["fable", "claude-fable-5-2", "Fable"])
+    @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+    def test_a_fable_model_is_refused_loudly(
+        self, harness: ModuleType, model: str, extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The claude path does not exist, so a missing guard fails this test and can never start a real session.
+        with pytest.raises(SystemExit) as raised:
+            harness.main(["--claude", str(tmp_path / "no-such-claude"), "--model", model, *extra])
+        assert raised.value.code == 2
+        error = capsys.readouterr().err
+        assert "REFUSED" in error
+        assert model in error
+
+    def test_build_command_refuses_a_fable_model_whoever_calls_it(self, harness: ModuleType, tmp_path: Path) -> None:
+        with pytest.raises(harness.HarnessError, match="REFUSED"):
+            harness.build_command("claude", tmp_path, "GOAL", model="fable")
+
+    def test_the_model_defaults_to_opus_when_none_is_given(self, harness: ModuleType) -> None:
+        assert harness.build_parser().parse_args([]).model == "opus"
+
     def test_a_claude_that_cannot_run_is_a_setup_problem(
         self, harness: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         assert harness.main(["--claude", str(tmp_path / "no-such-claude")]) == 2
         assert "cannot run" in capsys.readouterr().err
+
+
+TEMPLATE = EVAL_DIR / "loop" / "note-template.md"
+# The four paths the earlier template listed as unreachable that a scenario now reaches.
+NOW_REACHED_PATHS = {"a tree-check violation", "an interrupted dispatch", "a fresh-context resume", "a sweep fix pass"}
+
+
+def template_rows(heading: str) -> list[list[str]]:
+    """Read the table rows under one heading of the note template.
+
+    Args:
+        heading: The heading text, without the leading hashes.
+
+    Returns:
+        One list of cell texts per data row, header and divider rows left out.
+    """
+    section = TEMPLATE.read_text(encoding="utf-8").split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in section.splitlines()]
+    return [row for row in rows if len(row) > 1 and row[0] not in {"Scenario", "Path"} and not set(row[0]) <= {"-"}]
+
+
+class TestNoteTemplate:
+    """The note template lists every scenario and only the paths still unreached."""
+
+    @pytest.mark.parametrize("heading", ["Paths Reached", "Headless Turns"])
+    def test_every_scenario_has_a_row_in_both_scenario_tables(self, heading: str) -> None:
+        canned = load_eval_module("canned_findings")
+        assert [row[0] for row in template_rows(heading)] == list(canned.SCENARIOS)
+
+    def test_the_paths_reached_table_has_a_verdicts_column_after_passes(self) -> None:
+        text = TEMPLATE.read_text(encoding="utf-8").split("## Paths Reached\n", 1)[1]
+        header = [cell.strip() for cell in text.strip().splitlines()[0].strip("|").split("|")]
+        assert header[:4] == ["Scenario", "Reached", "Passes", "Verdicts"]
+
+    def test_no_reached_path_is_listed_as_unreachable(self) -> None:
+        paths = {row[0].lower() for row in template_rows("Paths the Harness Cannot Reach")}
+        assert not paths & NOW_REACHED_PATHS
+
+    def test_each_unreached_path_has_a_reason(self) -> None:
+        rows = template_rows("Paths the Harness Cannot Reach")
+        assert len(rows) == 5
+        assert all(len(row) == 2 and len(row[1]) > 20 for row in rows)
+        assert {"A CHECKPOINT", "Step and section modes"} <= {row[0] for row in rows}
 
 
 class TestRecipe:

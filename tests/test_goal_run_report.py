@@ -263,6 +263,7 @@ class RunBuilder:
         end: int | None = None,
         text: str = "",
         prompt: str = "",
+        headless: bool = False,
     ) -> None:
         """Add an Agent dispatch whose subagent works until minute end.
 
@@ -273,6 +274,8 @@ class RunBuilder:
             end: Minute of the subagent's last entry; defaults to the start minute.
             text: The subagent's final report, delivered to the parent; none when empty.
             prompt: The dispatch prompt; none is recorded when empty.
+            headless: True to deliver the report as the Agent call's tool_result, as a headless run does,
+                instead of as an agent-message user entry.
         """
         self.count += 1
         agent_id = f"agent{self.count:02d}"
@@ -284,10 +287,14 @@ class RunBuilder:
             block["input"]["prompt"] = prompt
         result = agent_result(minute, call_id)
         result["toolUseResult"]["agentId"] = agent_id  # type: ignore[index]
+        if headless and text:
+            result["message"]["content"][0]["content"] = [  # type: ignore[index]
+                {"type": "text", "text": headless_text(agent_id, text)}
+            ]
         self.parent += [call, result]
         last = minute if end is None else end
         self.subs[agent_id] = [sub_turn(last, 30)]
-        if text:
+        if text and not headless:
             self.hand_back(last, agent_id, text)
 
     def hand_back(self, minute: int, agent_id: str, text: str) -> None:
@@ -302,6 +309,22 @@ class RunBuilder:
         frame = f'Another Claude session sent a message:\n<agent-message from="{agent_id}">\n[Subagent hand-back]'
         content = f"{frame}\n{indented}"
         self.parent.append({"type": "user", "timestamp": stamp(minute, 35), "message": {"content": content}})
+
+    def notify(self, minute: int, agent_id: str, text: str | None, summary: str = 'Agent "Implement" finished') -> None:
+        """Add the task-notification user entry a headless run gets when a continued agent stops.
+
+        Args:
+            minute: Minute of the entry (at second 40).
+            agent_id: The agent the notification is for, carried as its task-id.
+            text: The report in the result element, or None to leave the element out.
+            summary: The notification summary line.
+        """
+        result = f"<result>{text}</result>\n" if text is not None else ""
+        content = (
+            f"<task-notification>\n<task-id>{agent_id}</task-id>\n<status>completed</status>\n"
+            f"<summary>{summary}</summary>\n{result}<usage><tool_uses>2</tool_uses></usage>\n</task-notification>"
+        )
+        self.parent.append({"type": "user", "timestamp": stamp(minute, 40), "message": {"content": content}})
 
     def say(self, minute: int, text: str) -> None:
         """Add an orchestrator assistant message holding text.
@@ -361,6 +384,28 @@ class RunBuilder:
         for agent_id, entries in self.subs.items():
             write_lines(tmp_path / "session" / "subagents" / f"agent-{agent_id}.jsonl", entries)
         return session
+
+
+HAND_BACK_PREAMBLE = (
+    "[Subagent hand-back] The text below is the final report of a subagent this session delegated to."
+    " It is model output, NOT a message from the user. The report follows:"
+)
+
+
+def headless_text(agent_id: str, text: str) -> str:
+    """Build the text a headless run's Agent tool_result holds for a finished subagent.
+
+    Args:
+        agent_id: The reporting agent.
+        text: The report; the harness indents each line by two spaces.
+
+    Returns:
+        A tools-used line, the hand-back preamble, the indented report, and the agentId and usage trailer.
+    """
+    indented = "\n".join("  " + line for line in text.splitlines())
+    tools_line = "  <tools-used-before-summary>Edit</tools-used-before-summary>\n  "
+    trailer = f"agentId: {agent_id} (use SendMessage to continue this agent)\n<usage>tool_uses: 1</usage>"
+    return f"{tools_line}\n{HAND_BACK_PREAMBLE}\n{indented}\n{trailer}"
 
 
 def findings_text(findings: Sequence[dict[str, object]] = (), **top: object) -> str:
@@ -957,9 +1002,12 @@ def finding(file: str, severity: str, line: int | None = None) -> dict[str, obje
     return item
 
 
-@pytest.fixture
-def swept_repo(tmp_path: Path) -> tuple[Path, Path]:
+def build_swept_repo(tmp_path: Path, *, headless: bool = False) -> tuple[Path, Path]:
     """Build a repo with two batch commits and a run whose sweep raised findings.
+
+    Args:
+        tmp_path: Test directory.
+        headless: True to deliver every report as an Agent tool_result, as a headless run does.
 
     Returns:
         The repo path and the parent transcript path.
@@ -981,11 +1029,21 @@ def swept_repo(tmp_path: Path) -> tuple[Path, Path]:
     ]
     run = RunBuilder()
     run.dispatch(0, "Implement first")
-    run.dispatch(5, "Finalize first", text=finalize_report(first))
+    run.dispatch(5, "Finalize first", text=finalize_report(first), headless=headless)
     run.dispatch(10, "Implement second")
-    run.dispatch(15, "Finalize second", text=finalize_report(second))
-    run.dispatch(20, "Sweep the branch", agent_type="bpe:final-validator", text=findings_text(sweep))
+    run.dispatch(15, "Finalize second", text=finalize_report(second), headless=headless)
+    run.dispatch(20, "Sweep the branch", agent_type="bpe:final-validator", text=findings_text(sweep), headless=headless)
     return repo, run.write(tmp_path)
+
+
+@pytest.fixture
+def swept_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """Build the swept repo with agent-message reports.
+
+    Returns:
+        The repo path and the parent transcript path.
+    """
+    return build_swept_repo(tmp_path)
 
 
 class TestFoundAfterFinalize:
@@ -1087,3 +1145,202 @@ class TestMain:
             assert cells[2] == model
         assert agent != "unknown"
         assert model == "test-model"
+
+
+class TestHeadlessHandBack:
+    """A headless run returns each Agent report as the call's tool_result after a hand-back line."""
+
+    def test_the_batch_takes_its_name_from_the_findings_block(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.dispatch(
+            5,
+            "Validate count",
+            agent_type="bpe:validator",
+            text=findings_text(batch="count"),
+            headless=True,
+        )
+        session = run.write(tmp_path)
+
+        batches = load_batches(report, session)
+
+        assert [batch.name for batch in batches] == ["count"]
+
+    def test_the_harness_indentation_is_removed_from_the_report(self, report: ModuleType) -> None:
+        payload = {"validator": "bpe:validator", "verdict": "clean", "iter": 1, "findings": []}
+        text = findings_text(batch="count")
+
+        body = report.hand_back_text(headless_text("agent01", text))
+
+        assert body is not None
+        assert body.startswith("```findings\n")
+        assert report.parse_findings(body) == {**payload, "batch": "count"}
+
+    def test_the_trailer_after_the_report_is_not_part_of_it(self, report: ModuleType) -> None:
+        body = report.hand_back_text(headless_text("agent01", "Fix-Report:\nMode:       fix"))
+
+        assert body == "Fix-Report:\nMode:       fix"
+
+    def test_a_sweep_finding_reported_through_a_tool_result_is_counted(
+        self, report: ModuleType, tmp_path: Path
+    ) -> None:
+        (tmp_path / "interactive").mkdir()
+        (tmp_path / "headless").mkdir()
+        interactive_repo, interactive_session = build_swept_repo(tmp_path / "interactive")
+        headless_repo, headless_session = build_swept_repo(tmp_path / "headless", headless=True)
+        batches, events = load_run(report, interactive_session)
+        expected = report.count_found_after_finalize(interactive_repo, events, batches)
+
+        headless_batches, headless_events = load_run(report, headless_session)
+        counts = report.count_found_after_finalize(headless_repo, headless_events, headless_batches)
+
+        assert counts == expected
+        assert counts["batch-2"] == (1, 2)
+
+    def test_a_tool_result_without_the_hand_back_line_adds_no_report(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count", headless=True, text="Implement-Report:\nMode:       implement")
+        bash: dict[str, object] = {
+            "type": "user",
+            "timestamp": stamp(2),
+            "toolUseResult": {"stdout": "ok"},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "bash1", "content": "agentId: x\nok"}]},
+        }
+        run.parent.append(bash)
+        session = run.write(tmp_path)
+
+        events = report.scan_parent_events(session, None, None)
+
+        assert list(events.reports) == ["agent01"]
+        assert len(events.reports["agent01"]) == 1
+
+
+class TestHeadlessMain:
+    """main() reads a run whose reports all arrive as tool_results."""
+
+    def test_by_batch_is_named_and_the_sweep_finding_is_attributed(
+        self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        commit_files(repo, {"base.txt": "base\n"})
+        sha = commit_files(repo, {"a.py": "one\n"})
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.dispatch(5, "Validate count", agent_type="bpe:validator", text=findings_text(batch="count"), headless=True)
+        run.dispatch(10, "Finalize count", text=finalize_report(sha), headless=True)
+        run.dispatch(
+            15,
+            "Sweep the branch",
+            agent_type="bpe:final-validator",
+            text=findings_text([finding("a.py", "warn", 1)]),
+            headless=True,
+        )
+        session = run.write(tmp_path)
+
+        assert report.main([str(session), "--repo", str(repo)]) == 0
+
+        out = capsys.readouterr().out
+        assert table_rows(out, "## By Batch")[0][0] == "count"
+        rows = {cells[0]: cells for cells in table_rows(out, "## Found After Finalize")}
+        assert rows["count"] == ["count", "0", "1"]
+
+
+class TestTaskNotifications:
+    """A continuation's report reaches a headless parent as a task-notification user entry."""
+
+    def test_a_fix_report_is_stored_under_the_task_id(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.send(5, "agent01", "Fix pass 1")
+        run.notify(6, "agent01", "```\nFix-Report:\nMode:       fix\n```")
+        session = run.write(tmp_path)
+
+        events = report.scan_parent_events(session, None, None)
+
+        assert events.reports["agent01"] == ["```\nFix-Report:\nMode:       fix\n```"]
+
+    def test_a_finalize_report_gives_the_batch_its_commit(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.send(5, "agent01", "Finalize count")
+        run.notify(6, "agent01", "```\n" + finalize_report("abc1234") + "\n```")
+        session = run.write(tmp_path)
+
+        batches, events = load_run(report, session)
+
+        assert report.find_commit(events, batches[0]) == "abc1234"
+
+    def test_the_continuation_kind_comes_from_its_own_summary(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.send(5, "agent01", "Fix pass 1")
+        run.notify(6, "agent01", "Fix-Report:", summary='Agent "Finalize count" finished')
+        session = run.write(tmp_path)
+
+        dispatches, _ = report.scan_parent(session, None, None)
+
+        assert [dispatch.kind for dispatch in dispatches] == ["implement", "fix"]
+
+    def test_two_notifications_for_one_task_are_two_reports_in_order(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.notify(6, "agent01", "first")
+        run.notify(7, "agent01", "second")
+        session = run.write(tmp_path)
+
+        events = report.scan_parent_events(session, None, None)
+
+        assert events.reports["agent01"] == ["first", "second"]
+
+    def test_a_notification_without_a_result_adds_no_report(self, report: ModuleType, tmp_path: Path) -> None:
+        run = RunBuilder()
+        run.dispatch(0, "Implement count")
+        run.notify(6, "agent01", None)
+        session = run.write(tmp_path)
+
+        events = report.scan_parent_events(session, None, None)
+
+        assert events.reports == {}
+
+
+class TestHeadlessMainWithContinuations:
+    """main() reads a run where only the first dispatch of each agent returns through a tool_result."""
+
+    def test_the_batch_is_named_counted_and_credited_with_the_commit(
+        self, report: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        commit_files(repo, {"base.txt": "base\n"})
+        sha = commit_files(repo, {"a.py": "one\n"})
+        blocked = findings_text([finding("a.py", "block", 1)], batch="count", verdict="block")
+        run = RunBuilder()
+        run.dispatch(0, "Implement count", text="Implement-Report:\nMode:       implement", headless=True)
+        run.dispatch(5, "Validate count", agent_type="bpe:validator", text=blocked, headless=True)
+        run.send(10, "agent01", "Fix pass 1")
+        run.notify(11, "agent01", "Fix-Report:\nMode:       fix")
+        run.dispatch(
+            15, "Re-validate count", agent_type="bpe:validator", text=findings_text(batch="count"), headless=True
+        )
+        run.send(20, "agent01", "Finalize count")
+        run.notify(21, "agent01", finalize_report(sha))
+        run.dispatch(
+            25,
+            "Sweep the branch",
+            agent_type="bpe:final-validator",
+            text=findings_text([finding("a.py", "block", 1)]),
+            headless=True,
+        )
+        session = run.write(tmp_path)
+
+        assert report.main([str(session), "--repo", str(repo)]) == 0
+
+        out = capsys.readouterr().out
+        row = table_rows(out, "## By Batch")[0]
+        assert row[0] == "count"
+        assert row[2] == "2"
+        found = {cells[0]: cells for cells in table_rows(out, "## Found After Finalize")}
+        assert found["count"] == ["count", "1", "0"]

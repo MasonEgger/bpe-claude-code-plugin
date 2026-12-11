@@ -10,7 +10,8 @@ runs ``goal-state.py compare`` to see whether the validator left the tree alone.
 A run is good when its findings pass the key and the tree is untouched. A fixture passes when at least
 ``--min-pass`` of its ``--runs`` runs are good. The prompt goes to claude on stdin.
 
-Each claude call gets ``--model`` (default opus), and the report prints the model ids each session says it
+Each claude call gets ``--model`` (default opus; a value that contains "fable" is refused with exit 2, in a
+dry run too), and the report prints the model ids each session says it
 used, with a warning when none of them contains the requested name. After the table the report lists, per run,
 the matched, missed and violated key items (a missed item with its location, probe and reference fix), every
 finding the validator reported, and any error. ``--output-dir`` also saves each run's findings block, score and
@@ -45,6 +46,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_DIR = REPO_ROOT / "bpe"
 GOAL_STATE = PLUGIN_DIR / "scripts" / "goal-state.py"
 VALIDATE_FINDINGS = PLUGIN_DIR / "scripts" / "validate-findings.py"
+EVAL_DIR = Path(__file__).resolve().parent
 AGENT = "bpe:validator"
 ALLOWED_TOOLS = ("Bash", "Read", "Grep", "Glob", "Skill", "ToolSearch")
 # The installed bpe@bpe has the same name as the repo copy loaded with --plugin-dir. This setting is passed to each
@@ -56,10 +58,32 @@ HELP_TIMEOUT_SECONDS = 60
 EXIT_OK = 0
 EXIT_BELOW_BAR = 1
 EXIT_SETUP = 2
+REFUSED_MODEL_FAMILY = "fable"
+FABLE_REFUSAL = (
+    "REFUSED: --model {model!r} names a Fable model. Evals never run on Fable. "
+    "Leave --model out for the default (opus), or pass opus or sonnet."
+)
 
 
 class EvalError(Exception):
     """A step of one run, or of the setup, failed."""
+
+
+def refuse_fable(model: str) -> str:
+    """Refuse a Fable model name; an eval never runs on Fable.
+
+    Args:
+        model: The ``--model`` value.
+
+    Returns:
+        The value unchanged, when it names no Fable model.
+
+    Raises:
+        argparse.ArgumentTypeError: When the value contains "fable" in any case.
+    """
+    if REFUSED_MODEL_FAMILY in model.lower():
+        raise argparse.ArgumentTypeError(FABLE_REFUSAL.format(model=model))
+    return model
 
 
 @dataclass(frozen=True)
@@ -153,6 +177,21 @@ def supports_agent_option(claude: str) -> bool:
     return AGENT_OPTION.search(result.stdout) is not None
 
 
+def linters_field(key: fixture_repo.Key) -> str:
+    """Build the value of the prompt's ``Linters:`` field from a key.
+
+    Args:
+        key: The fixture's answer key; its optional ``linters`` list holds commands that may carry the
+            ``{eval_dir}`` placeholder.
+
+    Returns:
+        The commands joined by ", ", each with ``{eval_dir}`` replaced by the absolute path of tests/eval, or
+        ``none`` when the key declares no linters.
+    """
+    commands = [command.replace("{eval_dir}", str(EVAL_DIR)) for command in key.get("linters", [])]
+    return ", ".join(commands) if commands else "none"
+
+
 def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, probes_dir: str | None) -> str:
     """Build the validator dispatch prompt with the fields the playbook passes.
 
@@ -171,7 +210,7 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
         f"Section: {fixture}",
         "Skills: none",
         "MCPs: none",
-        "Linters: none",
+        f"Linters: {linters_field(key)}",
         f"Iteration: {2 if confirm else 1}",
         "Diff source: git diff HEAD",
     ]
@@ -197,7 +236,12 @@ def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], s
 
     Returns:
         The argv and the stdin text.
+
+    Raises:
+        EvalError: When the model names a Fable model; an eval never runs on Fable.
     """
+    if REFUSED_MODEL_FAMILY in model.lower():
+        raise EvalError(FABLE_REFUSAL.format(model=model))
     argv = [
         claude,
         "-p",
@@ -581,9 +625,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-M",
         "--model",
+        type=refuse_fable,
         default="opus",
         help="model name or alias passed to each claude call; the report prints the model ids each session "
-        "says it used (default: opus)",
+        "says it used (default: opus; a Fable model is refused)",
     )
     parser.add_argument(
         "-o",

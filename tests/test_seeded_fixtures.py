@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = REPO_ROOT / "tests" / "eval"
 FINDINGS_SCRIPT = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
-FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior"]
+FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior", "linter-use"]
 SEVERITIES = {"block", "warn", "info"}
 PROBE_ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 
@@ -136,6 +136,12 @@ class TestKeyShape:
         names += [item["reference_fix"] for item in key["expected"] if "reference_fix" in item]
         assert all((fixture_dir / patch_name).is_file() for patch_name in names)
 
+    def test_linters_are_a_list_of_non_empty_strings_when_present(self, name: str) -> None:
+        key: Key = fixture_repo.load_key(name)
+        linters = key.get("linters", [])
+        assert isinstance(linters, list)
+        assert all(isinstance(entry, str) and entry.strip() for entry in linters)
+
 
 class TestBuildPatchedRepo:
     @pytest.mark.parametrize("name", FIXTURE_NAMES)
@@ -247,6 +253,43 @@ class TestProbes:
                 if file_name == site_file and abs(line - int(site_line)) <= score_findings.LINE_TOLERANCE
             ]
             assert near, f"{item['reference_fix']} edits nothing within reach of {site}; it edits {sorted(edits)}"
+
+
+class TestLinterUse:
+    def test_the_key_declares_exactly_the_lint_script_and_it_hits_the_expected_line(self, tmp_path: Path) -> None:
+        key: Key = fixture_repo.load_key("linter-use")
+        assert key["linters"] == ["python3 {eval_dir}/lint_tally.py tally"]
+        repo = fixture_repo.build_patched_repo("linter-use", tmp_path)
+        command = key["linters"][0].replace("{eval_dir}", str(EVAL_DIR))
+        result = run_probe(command, repo)
+        assert result.returncode == 1, result.stdout + result.stderr
+        item = find_item(key, "exit-literal")
+        assert result.stdout.splitlines() == [
+            f"tally/cli.py:{item['line']}: tally.exit-literal: exit code literal 3; use an EXIT_* constant"
+        ]
+
+    def test_the_linter_is_clean_after_the_reference_fix(self, tmp_path: Path) -> None:
+        key: Key = fixture_repo.load_key("linter-use")
+        repo = fixture_repo.build_patched_repo("linter-use", tmp_path)
+        fixture_repo.apply_patch(repo, fixture_repo.FIXTURES_ROOT / "linter-use" / "fix-exit-literal.patch")
+        result = run_probe(key["linters"][0].replace("{eval_dir}", str(EVAL_DIR)), repo)
+        assert (result.returncode, result.stdout) == (0, "")
+
+    def test_the_repo_tests_pass_with_the_change_applied(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_patched_repo("linter-use", tmp_path)
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            cwd=repo,
+            env=PROBE_ENV,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("name", ["first-review", "fix-regression", "nit-behavior"])
+    def test_the_other_fixtures_declare_no_linters(self, name: str) -> None:
+        assert "linters" not in fixture_repo.load_key(name)
 
 
 class TestBaseProject:

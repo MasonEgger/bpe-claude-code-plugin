@@ -1,7 +1,6 @@
 ---
 name: brainstorm
 description: Iterative Q&A to develop a thorough project specification (spec.md), or to merge a change into an existing one as feature entries and Planned sentences
-model: opus
 disable-model-invocation: true
 ---
 

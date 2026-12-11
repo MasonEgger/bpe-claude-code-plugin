@@ -92,8 +92,11 @@ when a goal is set (sentinel true) is not a verdict on a turn and is never count
 The Found After Finalize table counts block and warn findings raised by the final
 sweep, by the batch that introduced the code. A batch's commit is the Commit: SHA
 in its Finalize-Report. A subagent's final report reaches only the parent
-transcript, as an <agent-message from="<agentId>"> user entry, so findings and
-commits are read there. A finding with a line goes to the batch whose commit
+transcript, so findings and commits are read there: in an interactive session as an
+<agent-message from="<agentId>"> user entry, and in a headless run as the Agent
+call's tool_result, after a "[Subagent hand-back]" line. A continuation's report reaches a
+headless parent later, as a <task-notification> user entry keyed by its <task-id>.
+A finding with a line goes to the batch whose commit
 git blame names for that line; a finding without a line, or whose blame names no
 batch commit, goes to the newest batch commit that touched the file; a finding in
 a file no batch touched is unattributed. Info findings are not counted, and a
@@ -112,6 +115,7 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -138,6 +142,11 @@ KIND_ORDER = ("implement", "validator", "fix", "finalize", "sweep", "other")
 IDLE_GAP_MINUTES = 10
 FINDINGS_BLOCK = re.compile(r"^[ \t]*```(?:findings|json)[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL | re.MULTILINE)
 AGENT_MESSAGE = re.compile(r'<agent-message from="([^"]+)">')
+# The line the harness writes before a subagent's report in an Agent call's tool_result.
+HAND_BACK_MARKER = "[Subagent hand-back]"
+# A continued agent's report in a headless run: a user entry whose string content is a task-notification.
+TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
+TASK_RESULT = re.compile(r"<result>(.*?)</result>", re.DOTALL)
 COMMIT_LINE = re.compile(r"^\s*Commit:\s+([0-9a-f]{7,40})\b", re.MULTILINE)
 CHECKPOINT_LINE = re.compile(r"^\s*CHECKPOINT:", re.MULTILINE)
 # The first line of the "### RESUME" block in references/validator-protocol.md, or its heading.
@@ -625,6 +634,61 @@ def classify_stop(text: str) -> str:
     return ""
 
 
+def hand_back_text(text: str) -> str | None:
+    """Extract the report from the text of a headless Agent tool_result.
+
+    Args:
+        text: The tool_result text.
+
+    Returns:
+        The report with the harness's two-space indentation removed, or None when the text
+        has no hand-back line. The report ends at the first non-blank line that is not
+        indented, which is where the agentId and usage trailer starts.
+    """
+    marker = text.find(HAND_BACK_MARKER)
+    if marker < 0:
+        return None
+    _, _, after_preamble = text[marker:].partition("\n")
+    indented: list[str] = []
+    for line in after_preamble.splitlines():
+        if line.strip() and not line.startswith(" "):
+            break
+        indented.append(line)
+    return textwrap.dedent("\n".join(indented)).strip("\n")
+
+
+def read_headless_reports(entry: JsonObject) -> list[tuple[str, str]]:
+    """Read the subagent reports a headless user entry carries.
+
+    Args:
+        entry: One user entry of the parent transcript.
+
+    Returns:
+        (agent id, report text) pairs. An Agent call's tool_result gives one pair for each
+        block whose text holds the hand-back line, keyed by the entry's toolUseResult agentId.
+        A task-notification gives one pair, keyed by its task-id, when it has a result element.
+    """
+    content = get_dict(entry, "message").get("content")
+    if isinstance(content, str):
+        task = TASK_ID.search(content) if content.startswith("<task-notification>") else None
+        result = TASK_RESULT.search(content)
+        return [(task.group(1), result.group(1))] if task and result else []
+
+    agent_id = get_str(get_dict(entry, "toolUseResult"), "agentId")
+    if not agent_id:
+        return []
+    reports: list[tuple[str, str]] = []
+    for block in content_blocks(entry):
+        if get_str(block, "type") != "tool_result":
+            continue
+        result_parts = block.get("content")
+        for part in result_parts if isinstance(result_parts, list) else []:
+            body = hand_back_text(get_str(part, "text") or "") if isinstance(part, dict) else None
+            if body is not None:
+                reports.append((agent_id, body))
+    return reports
+
+
 def scan_parent_events(session: Path, since: datetime | None, until: datetime | None) -> ParentEvents:
     """Stream the parent transcript for compactions, stop-hook rejections, and stop labels.
 
@@ -636,8 +700,11 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
     Returns:
         The counts; for each in-span assistant message with text, its timestamp and stop label; and
         the hand-back reports each subagent sent to the parent, keyed by agent id. A subagent's
-        final report reaches only the parent transcript, as a user entry that holds an
-        <agent-message from="<agentId>"> frame.
+        final report reaches only the parent transcript: in an interactive session as a user entry
+        that holds an <agent-message from="<agentId>"> frame, and in a headless run as the Agent
+        call's tool_result after a "[Subagent hand-back]" line. A SendMessage continuation's
+        report arrives as a user entry whose string content is a <task-notification>, keyed by
+        its <task-id>, once for each time the agent stops.
     """
     events = ParentEvents()
     last_label = ""
@@ -656,6 +723,8 @@ def scan_parent_events(session: Path, since: datetime | None, until: datetime | 
             frame = AGENT_MESSAGE.search(content) if isinstance(content, str) else None
             if frame and isinstance(content, str):
                 events.reports.setdefault(frame.group(1), []).append(content)
+            for agent_id, body in read_headless_reports(entry):
+                events.reports.setdefault(agent_id, []).append(body)
         elif entry_type == "system":
             subtype = get_str(entry, "subtype")
             if subtype == "compact_boundary":

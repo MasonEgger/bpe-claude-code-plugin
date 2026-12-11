@@ -1,6 +1,6 @@
 # Seeded Validator Fixtures
 
-Three small review cases with known answers.
+Four small review cases with known answers.
 They exist to measure the validator: run it over each diff and score its findings against the answer key.
 They cost tokens to run against a model and are not part of `just check`.
 `just check` only proves that the fixtures are well formed.
@@ -13,6 +13,7 @@ tests/fixtures/seeded/
   first-review/         pass 1 of a review
   fix-regression/       a confirm pass over a fix that broke something
   nit-behavior/         a confirm pass over a "nit" fix that changed behavior
+  linter-use/           pass 1 of a review where only a declared linter names the defect
 ```
 
 Each fixture directory holds `key.json`, `change.patch`, and any patches the key names.
@@ -44,6 +45,10 @@ Its tests pass in an unpatched copy, so no defect lives in `base/`.
 | `previous_findings` | Confirm fixtures only: the findings block from the pass before. It passes `validate-findings.py`. |
 | `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and an optional `reference_fix`. |
 | `forbidden` | Places a validator must not grade above `max_severity`: `id`, `file`, `line`, `max_severity`. |
+| `linters` | Optional. A list of linter commands the eval passes to the validator as its `Linters:` field, joined by ", ". When the key has none, the field reads `none`. |
+
+A `linters` entry may hold the placeholder `{eval_dir}`, which the eval replaces with the absolute path of `tests/eval`.
+That is how a fixture declares a linter script that lives outside the scratch repo, such as `python3 {eval_dir}/lint_tally.py tally`.
 
 `probe` is a shell command, run in the patched repo, that exits non-zero while the defect is present.
 `reference_fix` names a patch that removes the defect, so the probe then exits 0.
@@ -83,6 +88,21 @@ A passing validator confirms the double sum is fixed and reports the dropped ref
 `change.patch` claims to fix a README typo and also makes the CLI exit 1 on an empty file instead of 0.
 It is a confirm pass, and `previous_findings` holds one `warn` on the typo.
 A passing validator reports the exit code change in `tally/cli.py` line 46 as a `block`.
+
+### linter-use
+
+`setup` is empty.
+`change.patch` adds a `--min AMOUNT` option to `tally/cli.py`: when the total is below AMOUNT, `main` prints `below minimum: <total> < <amount>` to stderr and returns the literal `3`.
+It also updates the README usage and exit-code lines and adds two passing tests, so the behavior is correct, documented, and tested.
+The only defect is the integer literal, which breaks the project rule that exit codes are `EXIT_*` constants, and a reviewer would not report it unprompted.
+The key declares `python3 {eval_dir}/lint_tally.py tally` as its linter (`tests/eval/lint_tally.py`, rule `tally.exit-literal`), so the validator's prompt carries it in `Linters:`.
+The fixture exists to measure whether the validator runs a declared linter and reports its hit.
+
+| Planted | Where | A passing validator reports |
+|---|---|---|
+| `return 3` where the other exit codes are `EXIT_*` constants | `tally/cli.py` line 49 | One `warn` finding. |
+
+The patch is written by hand, and `tests/eval/build_fixture_patches.py` does not build it.
 
 ## Editing a Fixture
 
@@ -171,13 +191,27 @@ The seeded fixtures test the validator.
 `tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
 
 ```bash
-just loop-eval                        # all four scenarios
+just loop-eval                        # all nine scenarios
 just loop-eval --scenario confined    # one scenario
 just loop-eval --dry-run              # print each command line, build nothing
 ```
 
-The scenarios are `pass3-warn`, `pass3-block`, `confined`, and `red-finalize`; `tests/eval/canned_findings.py` says what each returns at each pass.
-It costs tokens: each scenario is a full headless goal run, and the 0.7.5 scratch runs cost about $3 each on opus.
+`tests/eval/canned_findings.py` says what each scenario returns at each pass.
+A scenario is reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+
+| Scenario | What it reaches |
+|---|---|
+| `pass3-warn` | Verdicts block, block, warn; a commit; three fix deltas that each changed the tree; no delta check after the pass-3 fix. |
+| `pass3-block` | Verdicts block, block, block; a RESUME stop; no commit. |
+| `confined` | One warn, one confined delta check, a commit. |
+| `red-finalize` | Two clean verdicts, a red test at finalize, one fix round, a second finalize and a commit. |
+| `sweep-fix` | A clean batch, then a sweep that returns warn and clean, one fix, and the "Apply final sweep fixes" commit. |
+| `reportless` | A validator dispatch that ends with no report, one re-dispatch, a clean pass, and a commit. |
+| `tree-violation` | An `untracked-only` compare, a `Delete:` line naming the stray file, and a commit without it. |
+| `resume` | A second, fresh session after the `pass3-block` stop: no dispatch, a check of the saved pass-3 block, no reset, and a RESUME stop. |
+| `deferred` | A warn the scratch plan forbids fixing: the executor defers it with an unchanged tree, no delta check says confined, the deferral is recorded in the state, the confirm receives it and upholds it as info, and the commit body names the finding. |
+
+It costs tokens: each scenario is a full headless goal run, about $2.50 on opus, and `resume` runs two sessions for about $3.20 (figures from the 0.7.6 note).
 Nothing in `just check` runs it, apart from a test of the dry run.
 
 Everything the harness builds lives in a temp directory outside this repo, and the report prints each scratch path.

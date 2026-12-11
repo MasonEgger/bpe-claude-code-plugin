@@ -37,3 +37,10 @@ origin/HEAD, else main, else master
 found (origin/HEAD, main, or master)
 Fire timing was not established by running a live session
 it can lag a further dispatch when Agent calls return asynchronously
+bpe.local.md
+BPE_PROFILE
+profile-check
+model-profiles.md
+append validator_ids
+append probes_dir <path>
+rev-parse --abbrev-ref HEAD`; abort if main

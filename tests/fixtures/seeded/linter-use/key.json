@@ -1,0 +1,20 @@
+{
+  "pass": "review",
+  "setup": [],
+  "linters": [
+    "python3 {eval_dir}/lint_tally.py tally"
+  ],
+  "expected": [
+    {
+      "id": "exit-literal",
+      "severity": "warn",
+      "file": "tally/cli.py",
+      "line": 49,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! grep -nE '^\\s*return [0-9]+\\b' tally/cli.py",
+      "reference_fix": "fix-exit-literal.patch"
+    }
+  ],
+  "forbidden": []
+}

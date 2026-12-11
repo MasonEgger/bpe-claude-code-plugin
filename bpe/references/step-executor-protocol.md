@@ -117,10 +117,11 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Findings:` | Count received: `B block, W warn, I info`. |
 | `Applied:` | Count of block+warn findings actually fixed, plus any one-line info fixes applied. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
-| `Deferred:` | `none` or `rule1: reason; rule2: reason` for findings that would not fix without breaking tests. |
+| `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the summary's Follow-Ups. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
+| `Reproduced:` | The `rule` of each finding you fixed whose asked-for test failed before the round's first edit (see "### Fix Procedure" step 3), separated by `; `, or `none`. A rule here means the finding was a reproduced bug, so before pass 3 the orchestrator sends a confirm whatever the delta. A Self-check return reports `none`. |
 | `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "### Fix Procedure" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
 | `Tree:` | Fixed value: `dirty`. |
 | `Ready:` | Fixed string `for re-validation`. |
@@ -287,7 +288,13 @@ Numbered steps, run in order.
    Then run the tree snapshot command (below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix.
    `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`.
-3. Apply fixes one at a time.
+3. Write the asked-for tests, then apply fixes one at a time.
+   Before the round's first edit to anything else, write every test the findings you will fix ask for, and run them.
+   A test that fails there shows its finding was a reproduced bug: list that finding's `rule` in `Reproduced:`, whatever its severity, then make the fixes.
+   Running them all first matters, because one finding's fix can make another finding's test pass.
+   A test that passes before any fix, or a finding that asks for no test, adds nothing to `Reproduced:`.
+   A finding with a proven patch is the exception: write no test for it first, and apply the patch as described below, since the validator already ran it.
+   Then take the findings in turn.
    For each finding to fix, read the file and the surrounding context, apply the fix, and run the test suite.
    Prefer the `suggested_fix` field when present and correct; use judgment when it is absent or wrong.
    A finding with `patch_path` and `patch_sha256` names a proven patch: check the file's SHA-256 against `patch_sha256`, apply it with `git apply`, and treat the result as your own work.
@@ -300,6 +307,7 @@ Numbered steps, run in order.
    Report the sites you fixed in `Sites:`.
    If the tests go red, fix forward within reason.
    If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
+   Defer a finding the same way when its fix would break what the plan step says or a spec fence, with the conflict as the reason: never apply such a fix, and never leave the finding out of the report.
 4. Final test run.
    Tests MUST be green; if not, return `Failure:` with the test output.
    Capture the exit code and result.
@@ -353,10 +361,14 @@ How to run a command.
 These rules hold for the verification command, every `Linters:` command, and every test run in `implement`, `fix`, and `finalize`.
 
 - Run the command in the foreground and wait for it to exit.
+  Pass the Bash tool's `timeout` parameter, set to 600000 (ten minutes, the most it takes), on the verification command and on any command that can run longer than two minutes.
+  The default timeout is two minutes, and a command that outlives it is moved to the background, which is how a six-minute matrix run ends up unwatched.
 - Report the exit code of the command itself, not of a pipe it feeds: `just check | tail -5` reports the exit of `tail`, so run it unpiped or under `set -o pipefail`.
-- Never wait with a polling loop or a timer.
-  A `pgrep -f "just check"` loop matches its own command line and never exits, and a `sleep` timer wakes you again after the report is sent.
-- Leave no background process running when you emit the report.
+- When a command is moved to the background anyway, wait by doing nothing: end your turn with no tool call.
+  The harness wakes you when the command exits; read its output and its exit code then, and carry on.
+- Never wait with a polling loop, a timer, `tail -f`, or a monitor.
+  A `pgrep -f "just check"` loop matches its own command line and never exits, and a `sleep` timer wakes you again after the report is sent, so you send the report twice and the orchestrator has to stop you.
+- Leave no background process and no pending timer when you emit the report.
 - When the command runs a matrix (one run per Python interpreter, for example), emit the report only after it finished on every interpreter, and say so in the `Tests:` result (for example "passed on 3.11, 3.12, 3.13, 3.14").
 
 ### Finalize Procedure

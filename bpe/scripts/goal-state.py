@@ -48,7 +48,10 @@ Writes are atomic (a temporary file, then a rename).
 path
     Print the state file path.
 show
-    Print the state as JSON ({} when there is no state file).
+    Print the state as JSON ({} when there is no state file), plus a top-level
+    "branch" field: the live output of git rev-parse --abbrev-ref HEAD, or null
+    when git cannot name it. The branch is never stored in the state file. Exits
+    3 when the branch is main or master.
 set
     Store each KEY=VALUE. A VALUE that parses as JSON (2, null, ["a"]) is stored
     as that JSON value, anything else as a string.
@@ -65,11 +68,15 @@ check-block
     they differ. A block with no "tree" is untied: it prints {"status": "untied",
     ...} and exits 2, like a stale block, because a block that names no tree
     cannot vouch for the one on disk.
+    On a fresh block it also appends the block's absolute probes_dir to the
+    state's probes_dir list (once), so the orchestrator never records it by hand;
+    the printed JSON gains "probes_dir_recorded" (the path, or null).
     The orchestrator's synthesized finalize-test-failure block is never sent
     through this command; it names no tree by design.
 delta
     BASE and HEAD are tree ids (the pair a fix pass reports as <base>..<head>).
-    Prints {"confined": true} when the block holds no block finding, every
+    Prints {"confined": true} when the block holds no block finding, the fix
+    changed at least one file, every
     changed file is named by a finding (its "file", or the path part of an entry
     in its "sites": the text before the first ":" or whitespace) or is a test
     path, and added plus deleted lines total at most --bound (default 40).
@@ -78,13 +85,16 @@ delta
     A binary file counts as over the bound. Exit code 0 either way.
 
 State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
-validator_ids, probes_dir, class_sites, tuple, fix_delta (the latest passing
+validator_ids (no longer written; start-batch still clears it from an old state
+file), probes_dir, class_sites, tuple, fix_delta (the latest passing
 Fix-Report's Delta, read by a cold confirm), reportless_validator (the iter on
-which a validator already ended with no report). Run-scoped (start-batch keeps
+which a validator already ended with no report), deferred (the latest passing
+Fix-Report's Deferred line, read by a confirm and by finalize). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, and any other key set by hand.
 
 Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
-2 (mismatch, stale, or untied, with the JSON classification on stdout).
+2 (mismatch, stale, or untied, with the JSON classification on stdout),
+3 (show only: HEAD is on main or master).
 """
 
 import argparse
@@ -105,6 +115,8 @@ Json: TypeAlias = dict[str, "Json"] | list["Json"] | str | int | float | bool | 
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_MISMATCH = 2
+EXIT_ON_DEFAULT = 3
+PROTECTED_BRANCHES = ("main", "master")
 TUPLE_KEY = "tuple"
 DEFAULT_BOUND = 40
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -116,12 +128,13 @@ BATCH_SCOPED = (
     "batch",
     "iter",
     "executor_id",
-    "validator_ids",
+    "validator_ids",  # no longer written; start-batch still clears it from an old state file
     "probes_dir",
     "class_sites",
     TUPLE_KEY,
     "fix_delta",
     "reportless_validator",
+    "deferred",
 )
 MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas",)
@@ -419,6 +432,45 @@ def read_block(path: Path) -> dict[str, Json]:
     return block
 
 
+def append_to_list(state: dict[str, Json], key: str, value: Json) -> None:
+    """Add value to the list at key in state, creating the list when the key is absent.
+
+    Args:
+        state: The loaded state, changed in place.
+        key: The state key holding the list.
+        value: The value to add.
+
+    Raises:
+        GoalStateError: When the key holds something other than a list.
+    """
+    existing = state.get(key, [])
+    if not isinstance(existing, list):
+        raise GoalStateError(f"{key} is not a list")
+    existing.append(value)
+    state[key] = existing
+
+
+def record_probes_dir(path: Path, block: Mapping[str, Json]) -> str | None:
+    """Append a fresh block's absolute probes_dir to the state file's probes_dir list, once.
+
+    Args:
+        path: The state file.
+        block: The fresh findings block.
+
+    Returns:
+        The path recorded, or None when the block names no absolute probes_dir.
+    """
+    probes_dir = block.get("probes_dir")
+    if not isinstance(probes_dir, str) or not Path(probes_dir).is_absolute():
+        return None
+    state = load_state(path)
+    listed = state.get("probes_dir")
+    if not (isinstance(listed, list) and probes_dir in listed):
+        append_to_list(state, "probes_dir", probes_dir)
+        save_state(path, state)
+    return probes_dir
+
+
 def check_block(block: Mapping[str, Json], recorded: Mapping[str, Json]) -> tuple[str, str]:
     """Compare a block's tree with the recorded tuple's tree.
 
@@ -507,6 +559,9 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     if block.get("verdict") == "block" or any(item.get("severity") == "block" for item in entries):
         reasons.append("a block finding is present")
     counts = changed_lines(repo, base, head)
+    if not counts:
+        # A fix that changed no file fixed nothing: the finding is still open, so the round needs a confirm.
+        reasons.append("the fix changed nothing")
     for path in sorted(counts):
         if path not in named and not is_test_path(path):
             reasons.append(f"{path} changed but no finding names it and it is not a test path")
@@ -582,8 +637,12 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         print(json.dumps(current))
         return EXIT_OK
     if command == "show":
-        print(json.dumps(load_state(path), indent=2, sort_keys=True))
-        return EXIT_OK
+        try:
+            branch: str | None = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+        except GoalStateError:
+            branch = None
+        print(json.dumps({**load_state(path), "branch": branch}, indent=2, sort_keys=True))
+        return EXIT_ON_DEFAULT if branch in PROTECTED_BRANCHES else EXIT_OK
     if command == "set":
         state = load_state(path)
         for pair in args.pairs:
@@ -595,11 +654,7 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         return EXIT_OK
     if command == "append":
         state = load_state(path)
-        existing = state.get(args.key, [])
-        if not isinstance(existing, list):
-            raise GoalStateError(f"{args.key} is not a list")
-        existing.append(parse_value(args.value))
-        state[args.key] = existing
+        append_to_list(state, args.key, parse_value(args.value))
         save_state(path, state)
         return EXIT_OK
     if command == "start-batch":
@@ -616,8 +671,12 @@ def run(args: argparse.Namespace, repo: Path) -> int:
     if not isinstance(recorded, dict):
         raise GoalStateError("no snapshot is recorded; run snapshot first")
     if command == "check-block":
-        status, detail = check_block(read_block(args.file), recorded)
-        print(json.dumps({"status": status, "detail": detail}))
+        block = read_block(args.file)
+        status, detail = check_block(block, recorded)
+        report: dict[str, Json] = {"status": status, "detail": detail}
+        if status == "fresh":
+            report["probes_dir_recorded"] = record_probes_dir(path, block)
+        print(json.dumps(report))
         return EXIT_MISMATCH if status in MISMATCH_STATUSES else EXIT_OK
     result = compare(repo, recorded)
     print(json.dumps(result))

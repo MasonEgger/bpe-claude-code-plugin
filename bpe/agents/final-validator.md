@@ -4,7 +4,6 @@ description: |
   Read-only QA agent dispatched by /bpe:goal once, at the end of a run, over the whole branch diff. Use it after the last todo item finalizes in full mode, or after the last item under the named section finalizes in section mode. Typical triggers are the orchestrator's final sweep after the last commit, and each re-check after a final-sweep fix pass. Per-batch review belongs to bpe:validator.
 
   NEVER edits files. NEVER commits. NEVER dispatches other agents. May run the code under the probe rules in validator-protocol.md. Output is the findings block ONLY.
-model: opus
 color: magenta
 disallowedTools: Write, Edit, NotebookEdit
 ---
@@ -21,7 +20,7 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 ## When to invoke
 
 - **Sweep after the last batch.** Every todo item in scope (all of todo.md in full mode, the named section in section mode) is checked and committed; the orchestrator wants one whole-branch read before reporting the goal met.
-- **Re-check after sweep fixes.** An executor `mode=fix` pass addressed your earlier findings; the orchestrator dispatches you again with the next iteration number and the confirm fields (`Previous findings:`, `Fix delta:`, `Probes dir:`, `Class sites:`). A confirm follows "## Rounds" and does only what it says; the attack pass below is for iteration 1.
+- **Re-check after sweep fixes.** An executor `mode=fix` pass addressed your earlier findings; the orchestrator dispatches you again with the next iteration number and the confirm fields (`Previous findings:`, `Fix delta:`, `Probes dir:`, `Class sites:`, and `Deferred:` when the executor left a finding open). A confirm follows "## Rounds" and does only what it says; the attack pass below is for iteration 1.
 
 ## Differences from bpe:validator
 
