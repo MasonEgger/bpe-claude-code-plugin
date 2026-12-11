@@ -151,7 +151,8 @@ The fix loop is one review, a confirm when a fix was not confined, and one more 
 `iter` is the pass number on a batch, starting at 1.
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
 A fix after a warn-only verdict that touches only the files the findings name (a class finding's `sites` included) or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
-Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, and the class sites, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
+A fix that changed nothing, that defers a finding, or that reports a reproduced bug is never confined.
+Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, the class sites, and any finding the executor deferred, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
 A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
 A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
 In step mode every fix before the last round gets a confirm, since there is no final sweep.

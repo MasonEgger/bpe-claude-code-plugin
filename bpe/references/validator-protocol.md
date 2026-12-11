@@ -115,7 +115,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 5. For a validator dispatch: read the current section's `**Tools:**` block in plan.md (or legacy `**Validator consults:**` line).
    If none or absent, skip validator and dispatch executor mode=finalize next turn.
    Otherwise pass the section name and its Skills, MCPs, and Linters verbatim to bpe:validator with Iteration=iter and Diff source=`git diff HEAD`.
-   On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (from the state's `fix_delta`, left out when it is `none` or absent, so a cold confirm in a fresh context carries it), `Probes dir:`, and `Class sites:`; see "Rounds".
+   On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (from the state's `fix_delta`, left out when it is `none` or absent, so a cold confirm in a fresh context carries it), `Probes dir:`, `Class sites:`, and `Deferred:` (the last Fix-Report's line, left out when it says `none`); see "Rounds".
    After a finalize-red fix (step 7b) the batch had reached finalize, so `Previous findings:` is the synthesized finalize-test-failure block.
    Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
    Exit 1 (structure) => Failure (malformed output), stop.
@@ -142,11 +142,13 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
-   When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line), run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
+   When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line) and `Deferred: none`, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
    A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report names a rule in `Reproduced:` is routed like a `block` round, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
-   A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding (its `Deferred:` line is not `none`) is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm.
-   Carry every deferred finding, with the executor's reason, into the finalize dispatch's `Info findings:` block when the batch finalizes, so the commit body and the summary's `## Follow-Ups` record it.
+   A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
+   A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; a one-line `info` correction the executor could not apply is not one.
+   When the batch finalizes, carry every finding the last fix round's Fix-Report still defers, with the executor's reason, into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
+   Only the last round's deferrals matter there: one from an earlier round was either fixed since or reported again.
    At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
    A pass-3 fix gets none either: its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep").
    Whatever the verdict, record the passing Fix-Report's pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
@@ -333,13 +335,15 @@ A fix that changed nothing is never confined either (`delta` says so), and neith
 ### Pass 2, Confirm
 
 Pass 2 runs whenever a fix delta was not confined.
-The dispatch is cold and carries four fields beyond the review's:
+The dispatch is cold and carries these fields beyond the review's:
 
 - `Previous findings:` the validated block from the pass before.
 - `Fix delta:` the state's `fix_delta` (the Fix-Report's `Delta:`) as `<base>..<head>`, left out when it says `none`.
   `git diff <base> <head>` shows exactly what the fix changed, untracked files included.
 - `Probes dir:` the `probes_dir` of the pass before, so its probes can rerun.
 - `Class sites:` the Fix-Report's `Sites:` value, or `none`.
+- `Deferred:` the Fix-Report's `Deferred:` line, left out when it says `none`.
+  It tells the validator which findings the executor left open and why.
 
 The validator reruns the probes, checks each class site against the guard (see "## Class Findings"), and reads the fix delta in full.
 It raises a finding only on the delta, on what is still open from the pass before, or on a reproduced, reachable bug it meets.
@@ -358,7 +362,7 @@ Verdicts at pass 2:
 ### Pass 3, the Last Confirm
 
 Pass 3 is scoped to what was open at pass 2 and to the second fix delta.
-Its dispatch carries the same four fields, with the pass 2 block as `Previous findings:`.
+Its dispatch carries the same fields, with the pass 2 block as `Previous findings:`.
 
 - `clean` or only `info`: finalize.
 - `warn`: one fix round.
@@ -514,7 +518,7 @@ The sweep runs under the batch key `sweep`: the orchestrator runs `goal-state.py
 The sweep follows "## Rounds" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm whatever its `Reproduced:` line says, and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).
 
 The first sweep `mode=fix` dispatch starts on a clean tree, because every batch is already committed.
-That is the one exception to the dirty-at-start fix contract; the dispatch still ends dirty.
+That is the one exception to the dirty-at-start fix contract; the dispatch still ends dirty, unless the executor deferred every finding, in which case the tree stays clean and the sweep's commit is the follow-ups commit carrying the deferred findings.
 
 ## Severity guidance
 
@@ -848,6 +852,9 @@ When `Previous findings:` is present:
 This is a confirm pass ("## Rounds").
 First rerun the probes in `Probes dir:` and confirm that each earlier `block` and `warn` is resolved, and report any that is not under the same `rule`.
 Confirm a class finding by the two checks in "## Class Findings", using `Class sites:`.
+When `Deferred:` is present, rule on each finding it names: read the executor's reason against the plan step and the spec's fences.
+When the reason holds (the fix would break what the plan step says, or a fence), report the finding once more as `info` under the same `rule`, with the conflict in `message`, so it is recorded and no further fix round is spent on it; the owner settles a plan that conflicts with a review.
+When the reason does not hold, report the finding again at its severity and say in `message` why the deferral is wrong.
 Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) in full and review what the fix added or changed with the same care as new work, because a fix can break a rule somewhere else.
 Raise findings only on the delta, on what is still open, or on a reproduced, reachable bug you meet; do not hunt the rest of the diff again.
 A `finalize-test-failure` finding in `Previous findings:` came from the orchestrator after a red finalize test run.

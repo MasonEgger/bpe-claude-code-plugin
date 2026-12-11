@@ -34,6 +34,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
   - `Fix delta:` two tree ids written `<base>..<head>`; `git diff <base> <head>` shows what the last fix changed. Absent when not recorded.
   - `Probes dir:` the earlier pass's probes directory, to rerun its probes.
   - `Class sites:` the sites the executor fixed, or `none`.
+  - `Deferred:` the findings the executor left open, each with its reason. Absent when it deferred none.
 - `MCPs:` zero or more MCP tool name patterns (e.g. `mcp__temporal-docs__search_temporal_knowledge_sources`). Empty means auto-discover (protocol "## Auto-discovery fallback").
 - `Skills:` zero or more skill identifiers (e.g. `temporal:temporal-developer`, `python:python`). Empty means auto-discover.
 - `Linters:` zero or more shell commands to run against the working tree, or `none`. When the field is absent, the section's Tools block in plan.md supplies them (protocol "### Procedure", step 4).
