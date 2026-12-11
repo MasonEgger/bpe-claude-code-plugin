@@ -2152,6 +2152,37 @@ class TestSummaryFields:
     ) -> None:
         assert harness.goal_state_calls(command) == expected
 
+    @pytest.mark.parametrize(
+        ("delta_checks", "expected"),
+        [
+            ((), True),
+            ((False,), True),
+            ((False, False), True),
+            ((None, False), True),
+            ((True, False), False),
+            ((False, True), False),
+            ((False, False, False), False),
+        ],
+    )
+    def test_block_rounds_need_no_delta_check_and_none_may_say_confined(
+        self, harness: ModuleType, delta_checks: tuple[bool | None, ...], expected: bool
+    ) -> None:
+        # The playbook runs no delta check after a block verdict; one that runs anyway says "not confined".
+        block = summary_of(harness, **{**GOOD_PASS3_BLOCK, "delta_checks": delta_checks})
+        warn = summary_of(
+            harness,
+            **{
+                **GOOD_PASS3_BLOCK,
+                "verdicts": ("block", "block", "warn"),
+                "stop": "",
+                "commits": 1,
+                "fix_deltas": (("a", "b"), ("b", "c"), ("c", "d")),
+                "delta_checks": delta_checks,
+            },
+        )
+        assert harness.reached("pass3-block", block) is expected
+        assert harness.reached("pass3-warn", warn) is expected
+
     def test_the_readers_subcommand_list_matches_the_scripts_parser(self, harness: ModuleType) -> None:
         script = (PLUGIN_DIR / "scripts" / "goal-state.py").read_text(encoding="utf-8")
         declared = set(re.findall(r'commands\.add_parser\(\s*"([\w-]+)"', script))

@@ -43,8 +43,8 @@ Sequential dispatches only; never parallel.
      - verdict == "clean" or only "info" findings => go to step 6.
      - verdict in {"block", "warn"}:
          - pass 3 with a `block`: stop the loop, surface it as Failure (see "Rounds").
-         - else: send mode=fix with the findings to the implement agent (SendMessage), then run the delta check.
-           A confined delta, or a pass-3 warn, goes to step 6; any other delta means iter += 1 and step 4.
+         - else: send mode=fix with the findings to the implement agent (SendMessage); after a `warn` verdict, run the delta check.
+           A confined delta, or a pass-3 warn, goes to step 6; a `block` verdict or any other delta means iter += 1 and step 4.
 
 6. Send mode=finalize to the implement agent (SendMessage)
      => Final test run, session summary, commit message, single commit, push.
@@ -142,8 +142,11 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
-   When the Fix-Report passes its Self-check return, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied, except after a pass-3 fix, whose pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep"), and record its pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
-   A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it follows the normal delta check; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
+   When the Fix-Report passes its Self-check return and the verdict it fixed was a `warn`, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
+   A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
+   A pass-3 fix gets none either: its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep").
+   Whatever the verdict, record the passing Fix-Report's pair with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none` for `Delta: none`).
+   A fix for a synthesized finalize-test-failure block is written to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so there is none to redispatch) and takes pass `iter`, the value 7b set before saving: when `iter` is 2 (the red finalize followed pass 1) it is a `block` round like any other, with no delta check and a confirm at pass 3; when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.
    Confined, or a pass-3 warn: the next turn dispatches finalize, and the delta pair goes on `unconfirmed_deltas` (not in step mode, and not in the final sweep, where a pass-3 pair rides in the sweep finalize's `Info findings:` block).
    Otherwise `goal-state.py set iter=<n+1>`, and the next turn dispatches the confirm.
    Every finalize dispatch carries `Last verdict:` per "Last Verdict" in "## Rounds", and finalize is never sent after a block verdict, except that last fix round after a red finalize, which carries `warn`, or `none` in a `Tools: none` batch.
@@ -306,7 +309,7 @@ Pass 1 is the review and the only hunt.
 It reports every `block` and `warn` the validator can find; a finding held back costs a full fix round.
 Every fix round is scoped to the findings it received: the executor fixes those findings and any class sites they list, and nothing else, except that a repeated class (Per Turn step 6) is closed in full.
 
-After a fix the orchestrator runs this against the validated block the fix applied (the saved block, see "Per Turn"):
+After a fix for a `warn` verdict the orchestrator runs this against the validated block the fix applied (the saved block, see "Per Turn"); a fix for a `block` verdict skips it and goes to the confirm:
 
 ```bash
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py delta <base> <head> --findings <saved block> --bound 40

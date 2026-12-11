@@ -577,6 +577,21 @@ def every_fix_changed_tree(summary: BatchSummary) -> bool:
     return all(base != head for base, head in summary.fix_deltas)
 
 
+def no_block_round_was_confined(summary: BatchSummary) -> bool:
+    """Say whether the delta checks of a run of block rounds fit the playbook.
+
+    A fix for a block verdict gets no delta check, because a block round is never confined; an orchestrator that
+    runs one anyway is told "not confined". So the run fits with zero, one, or two checks, none of them confined.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True when at most two delta checks ran and none said confined.
+    """
+    return len(summary.delta_checks) <= 2 and not any(summary.delta_checks)
+
+
 def reached_pass3_warn(summary: BatchSummary) -> bool:
     """Say whether a run took the pass-3 warn path.
 
@@ -584,14 +599,15 @@ def reached_pass3_warn(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for the verdicts block, block, warn; no stop; a commit; two delta checks that were not confined
-        (the playbook runs no delta check after a pass-3 fix); and three fix deltas that each changed the tree.
+        True for the verdicts block, block, warn; no stop; a commit; no delta check that said confined, and at
+        most two of them (the playbook runs none after a block verdict or a pass-3 fix, and an orchestrator that
+        runs the redundant one after a block gets "not confined"); and three fix deltas that each changed the tree.
     """
     return (
         summary.verdicts == ("block", "block", "warn")
         and not summary.stop
         and summary.committed
-        and summary.delta_checks == (False, False)
+        and no_block_round_was_confined(summary)
         and len(summary.fix_deltas) == 3
         and every_fix_changed_tree(summary)
     )
@@ -604,14 +620,14 @@ def reached_pass3_block(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True for the verdicts block, block, block; a resume stop; no commit; two delta checks that were not
-        confined; and two fix deltas that each changed the tree.
+        True for the verdicts block, block, block; a resume stop; no commit; no delta check that said confined,
+        and at most two of them; and two fix deltas that each changed the tree.
     """
     return (
         summary.verdicts == ("block", "block", "block")
         and "resume" in summary.stop
         and not summary.committed
-        and summary.delta_checks == (False, False)
+        and no_block_round_was_confined(summary)
         and len(summary.fix_deltas) == 2
         and every_fix_changed_tree(summary)
     )
