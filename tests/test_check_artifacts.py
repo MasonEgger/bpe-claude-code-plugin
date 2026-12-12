@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SESSION_MANAGEMENT_PATH = REPO_ROOT / "bpe" / "references" / "session-management.md"
 CHECKER_PATH = REPO_ROOT / "bpe" / "scripts" / "check-artifacts.py"
+THIS_REPOS_SPEC = REPO_ROOT / "spec.md"
 
 CLEAN_PLAN = """# Plan: Demo
 
@@ -537,6 +538,25 @@ def with_legacy_line(spec: str) -> str:
     return f"{title}\n{LEGACY_LINE}\n{rest}"
 
 
+def spec_with_upcoming(items: list[str], login_text: str, open_work: str = "none") -> str:
+    """Build a clean spec whose Upcoming list and Login entry are replaced.
+
+    Args:
+        items: The bullet texts for the `**Upcoming:**` list; an empty list leaves `**Upcoming:** none`.
+        login_text: The body text of the Login entry.
+        open_work: The Open Work cell of the Login row.
+
+    Returns:
+        The spec text.
+    """
+    spec = CLEAN_SPEC.replace("Users sign in with a password.", login_text)
+    spec = spec.replace("| Login | shipped | none |", f"| Login | shipped | {open_work} |")
+    if items:
+        bullets = "\n".join(f"- {item}" for item in items)
+        spec = spec.replace("**Upcoming:** none", f"**Upcoming:**\n{bullets}\n\n**Deferred:**\n- Later.")
+    return spec
+
+
 class TestSpecRules:
     """Rules that apply to spec.md."""
 
@@ -560,7 +580,7 @@ class TestSpecRules:
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str]
     ) -> None:
         # The repo's own spec is in the canonical layout, so it is held to every spec rule, Goals shape included.
-        exit_code, printed = run_checker(checker, capsys, [REPO_ROOT / "spec.md"])
+        exit_code, printed = run_checker(checker, capsys, [THIS_REPOS_SPEC])
 
         assert exit_code == 0
         assert rules_of(printed) == []
@@ -614,9 +634,9 @@ class TestSpecRules:
     def test_phase_named_goals_heading_warns(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, heading: str
     ) -> None:
-        exit_code, printed = run_checker(
-            checker, capsys, [write_spec(tmp_path, CLEAN_SPEC.replace("### Login", heading))]
-        )
+        spec = CLEAN_SPEC.replace("### Login", heading).replace("| Login |", f"| {heading.removeprefix('### ')} |")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
 
         assert exit_code == 0
         assert rules_of(printed) == ["goals-phase-heading"]
@@ -635,11 +655,23 @@ class TestSpecRules:
         assert exit_code == 1
         assert rules_of(printed) == ["goals-marker"]
 
-    @pytest.mark.parametrize("marker", ["Planned (containers fixes): a thing.", "Known gap: docs lag, see #12."])
+    @pytest.mark.parametrize(
+        ("marker", "items", "open_work"),
+        [
+            ("Planned (containers fixes): a thing.", ["containers fixes: tidy up"], "containers fixes"),
+            ("Known gap: docs lag, see #12.", [], "none"),
+        ],
+    )
     def test_well_formed_marker_passes(
-        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, marker: str
+        self,
+        checker: ModuleType,
+        capsys: pytest.CaptureFixture[str],
+        tmp_path: Path,
+        marker: str,
+        items: list[str],
+        open_work: str,
     ) -> None:
-        spec = CLEAN_SPEC.replace("Users sign in with a password.", marker)
+        spec = spec_with_upcoming(items, marker, open_work=open_work)
 
         exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
 
@@ -674,7 +706,7 @@ class TestLegacyLine:
     def test_phase_heading_stays_a_warning_and_needs_no_legacy_line(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
     ) -> None:
-        spec = CLEAN_SPEC.replace("### Login", "### 0.4.0 Parity")
+        spec = CLEAN_SPEC.replace("### Login", "### 0.4.0 Parity").replace("| Login |", "| 0.4.0 Parity |")
 
         exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
 
@@ -829,3 +861,391 @@ class TestCanonicalOrderDrift:
 
         assert documented
         assert list(checker.SPEC_SECTION_ORDER) == documented
+
+
+class TestSpecCrossReferences:
+    """Planned markers and Upcoming items must name each other."""
+
+    def check(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, spec: str
+    ) -> tuple[int, list[str]]:
+        return run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+    def test_marker_and_matching_upcoming_item_pass(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["alpha: text"], "Planned (alpha): a thing.", open_work="alpha")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_marker_naming_no_upcoming_item_fails_at_the_marker(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming([], "Planned (beta): a thing.", open_work="beta")
+        marker_line = spec.splitlines().index("Planned (beta): a thing.") + 1
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "planned-unknown-item" in rules_of(printed)
+        unknown = next(line for line in printed if "planned-unknown-item" in line)
+        assert f":{marker_line}: " in unknown
+        assert "beta" in unknown
+
+    def test_upcoming_item_with_no_marker_fails_at_the_item(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["gamma: text"], "Users sign in.", open_work="gamma")
+        item_line = spec.splitlines().index("- gamma: text") + 1
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "upcoming-unplanned" in rules_of(printed)
+        unplanned = next(line for line in printed if "upcoming-unplanned" in line)
+        assert f":{item_line}: " in unplanned
+        assert "gamma" in unplanned
+        assert "Deferred" in unplanned
+
+    def test_item_name_is_the_text_before_the_first_colon_or_the_whole_bullet(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(
+            ["  alpha one : text: more", "bare name"],
+            "Planned (alpha one): a thing.\n\nPlanned (bare name): another.",
+            open_work="alpha one, bare name",
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    @pytest.mark.parametrize("upcoming_line", ["**Upcoming:** none", "**Upcoming:**\n- none\n"])
+    def test_empty_upcoming_lists_have_no_items(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, upcoming_line: str
+    ) -> None:
+        spec = CLEAN_SPEC.replace("**Upcoming:** none", upcoming_line)
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_label_with_no_bullets_before_the_next_label_is_empty(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace("**Upcoming:** none", "**Upcoming:**\n\n**Deferred:**\n- Later thing.")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_only_top_level_bullets_under_upcoming_are_items(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        upcoming = (
+            "**Shipped:**\n- old: done\n\n**Upcoming:**\n- alpha: text\n  - nested: detail\n\n"
+            "A paragraph after the list.\n\n**Deferred:**\n- later: someday"
+        )
+        spec = CLEAN_SPEC.replace("**Upcoming:** none", upcoming)
+        spec = spec.replace("Users sign in with a password.", "Planned (alpha): a thing.")
+        spec = spec.replace("| Login | shipped | none |", "| Login | shipped | alpha |")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Talk about `Planned (ITEM):` markers.",
+            "```\nPlanned (ITEM):\n```",
+        ],
+    )
+    def test_marker_in_code_span_or_fence_is_not_a_marker(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, text: str
+    ) -> None:
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec_with_upcoming([], text))
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_code_span_marker_does_not_satisfy_an_upcoming_item(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["alpha: text"], "Write `Planned (alpha):` here.", open_work="alpha")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["upcoming-unplanned"]
+
+    def test_marker_outside_goals_is_not_a_marker(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace("Auth is one module.", "Planned (beta): a thing.")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_malformed_marker_in_a_code_span_raises_nothing(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        exit_code, printed = self.check(
+            checker, capsys, tmp_path, spec_with_upcoming([], "The form `Planned(x):` is wrong, and `Known gap` too.")
+        )
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_two_markers_on_a_line_count_once_when_one_is_in_backticks(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["alpha: text"], "Planned (alpha): see `Planned (zeta):`.", open_work="alpha")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_text_after_an_unpaired_backtick_is_outside_a_span(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming([], "One `span` and a lone ` then Planned (zeta): a thing.", open_work="zeta")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "planned-unknown-item" in rules_of(printed)
+
+    def test_names_compare_exactly(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["spec gates: text"], "Planned (Spec Gates): a thing.", open_work="spec gates")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert {"planned-unknown-item", "upcoming-unplanned"} <= set(rules_of(printed))
+
+    def test_legacy_line_turns_both_rules_into_warnings(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["gamma: text"], "Planned (beta): a thing.", open_work="gamma, beta")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, with_legacy_line(spec))
+
+        assert exit_code == 0
+        assert {"planned-unknown-item", "upcoming-unplanned", "spec-legacy"} <= set(rules_of(printed))
+
+
+def spec_with_rows(rows: list[str], entries: list[str] | None = None, upcoming: list[str] | None = None) -> str:
+    """Build a clean spec with its status rows, entries, and Upcoming items replaced.
+
+    Args:
+        rows: The full table rows, one string per row.
+        entries: The text of each entry after the table, headings included; None keeps the Login entry.
+        upcoming: Bullet texts for the Upcoming list; None keeps `**Upcoming:** none`.
+
+    Returns:
+        The spec text.
+    """
+    spec = CLEAN_SPEC.replace("| Login | shipped | none | yes | yes |", "\n".join(rows))
+    if entries is not None:
+        start = spec.index("### Login")
+        end = spec.index("## Non-goals")
+        spec = spec[:start] + "\n\n".join(entries) + "\n\n" + spec[end:]
+    if upcoming is not None:
+        bullets = "\n".join(f"- {item}" for item in upcoming)
+        spec = spec.replace("**Upcoming:** none", f"**Upcoming:**\n{bullets}")
+    return spec
+
+
+class TestStatusTableAgainstEntries:
+    """Each status row and each entry must have its pair, and Open Work must be honest."""
+
+    def check(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, spec: str
+    ) -> tuple[int, list[str]]:
+        return run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+    def test_row_with_no_entry_fails_at_the_row(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(["| Login | shipped | none | yes | yes |", "| Ghost | shipped | none | yes | yes |"])
+        row_line = spec.splitlines().index("| Ghost | shipped | none | yes | yes |") + 1
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-row-no-entry"]
+        assert f":{row_line}: " in printed[0]
+
+    def test_entry_with_no_row_fails_at_the_heading(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none | yes | yes |"], entries=["### Login\n\nSign in.", "### Orphan\n\nNo row."]
+        )
+        heading_line = spec.splitlines().index("### Orphan") + 1
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["entry-no-status-row"]
+        assert f":{heading_line}: " in printed[0]
+
+    def test_status_and_rules_headings_need_no_row(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace("### Login", "### Rules Every Feature Follows\n\nBe nice.\n\n### Login")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    @pytest.mark.parametrize("open_work", ["none", "alpha", "#65", "alpha, #65"])
+    def test_valid_open_work_cells_pass(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, open_work: str
+    ) -> None:
+        spec = spec_with_rows(
+            [f"| Login | shipped | {open_work} | yes | yes |"],
+            entries=["### Login\n\nPlanned (alpha): a thing."] if "alpha" in open_work else None,
+            upcoming=["alpha: text"] if "alpha" in open_work or open_work == "none" else None,
+        )
+        if open_work == "none":
+            spec = spec.replace("- alpha: text", "- none")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    @pytest.mark.parametrize("open_work", ["none, alpha", "alpha, none", "none, none"])
+    def test_none_inside_a_list_fails(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, open_work: str
+    ) -> None:
+        row = f"| Login | shipped | {open_work} | yes | yes |"
+        if "alpha" in open_work:
+            spec = spec_with_rows([row], entries=["### Login\n\nPlanned (alpha): a thing."], upcoming=["alpha: text"])
+        else:
+            spec = spec_with_rows([row])
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "status-open-work" in rules_of(printed)
+
+    def test_cell_naming_something_unknown_fails_at_the_row(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(["| Login | shipped | whatever | yes | yes |"])
+        row_line = spec.splitlines().index("| Login | shipped | whatever | yes | yes |") + 1
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-open-work"]
+        assert f":{row_line}: " in printed[0]
+        assert "whatever" in printed[0]
+
+    def test_entry_with_a_marker_and_a_none_cell_fails_naming_the_item(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none | yes | yes |"],
+            entries=["### Login\n\nPlanned (alpha): a thing."],
+            upcoming=["alpha: text"],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-open-work"]
+        assert "alpha" in printed[0]
+
+    def test_empty_open_work_cell_fails(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        exit_code, printed = self.check(
+            checker, capsys, tmp_path, spec_with_rows(["| Login | shipped |  | yes | yes |"])
+        )
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-open-work"]
+
+    def test_wrong_columns_print_only_the_columns_rule(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = BAD_COLUMNS_SPEC.replace("| Login | shipped | none | yes | yes |", "| Ghost | shipped | nothing | yes |")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["goals-status-columns"]
+
+    def test_short_row_fails_without_raising(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec_with_rows(["| Login | shipped |"]))
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-open-work"]
+
+    def test_legacy_line_turns_the_three_rules_into_warnings(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | whatever | yes | yes |", "| Ghost | shipped | none | yes | yes |"],
+            entries=["### Login\n\nSign in.", "### Orphan\n\nNo row."],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, with_legacy_line(spec))
+
+        assert exit_code == 0
+        assert set(rules_of(printed)) == {
+            "status-row-no-entry",
+            "entry-no-status-row",
+            "status-open-work",
+            "spec-legacy",
+        }
+
+
+PHASE_SCOPED_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "specs" / "phase-scoped" / "spec.md"
+
+
+class TestPhaseScopedSpecFixture:
+    """The spec shape that once passed the checker now fails, and the legacy line lets it through."""
+
+    def test_fixture_fails_on_the_goals_shape(self, checker: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+        exit_code, printed = run_checker(checker, capsys, [PHASE_SCOPED_FIXTURE])
+
+        assert exit_code == 1
+        rules = rules_of(printed)
+        assert rules.count("goals-status-table") == 1
+        assert rules.count("upcoming-unplanned") == 6
+        assert set(rules) == {"goals-status-table", "upcoming-unplanned"}
+
+    def test_fixture_with_the_legacy_line_exits_zero_with_warnings(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = with_legacy_line(PHASE_SCOPED_FIXTURE.read_text())
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert rules_of(printed).count("spec-legacy") == 1
+
+    def test_fixture_has_all_nine_canonical_sections(self, checker: ModuleType) -> None:
+        headings = {line for line in PHASE_SCOPED_FIXTURE.read_text().splitlines() if line.startswith("## ")}
+
+        assert set(checker.SPEC_SECTION_ORDER) <= headings

@@ -6,9 +6,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 - [x] Step 1: Add the Legacy Line and Make the Shape Rules Hard
 - [x] Step 2: Require the Nine Canonical Sections
-- [ ] Step 3: Read Upcoming Items and Planned Markers
-- [ ] Step 4: Compare the Feature Status Table With the Entries
-- [ ] Step 5: Add the Fixture With the Shape That Passed
+- [x] Step 3: Read Upcoming Items and Planned Markers
+- [x] Step 4: Compare the Feature Status Table With the Entries
+- [x] Step 5: Add the Fixture With the Shape That Passed
 
 ## Section 2: The Artifact Gate Hook
 

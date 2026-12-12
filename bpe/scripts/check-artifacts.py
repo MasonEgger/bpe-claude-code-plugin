@@ -60,6 +60,26 @@ The other three are shape checks and are hard.
     goals-phase-heading   Warning. A `###` heading under Goals names a version, an issue number, a release,
                           or a phase.
     goals-marker          Hard. A `Planned (ITEM):` or `Known gap:` marker is malformed.
+    status-row-no-entry   Hard. A Feature Status row's Feature cell matches no `### ` entry heading under Goals.
+    entry-no-status-row   Hard. A `### ` entry heading under Goals has no Feature Status row.
+                          `### Feature Status` and `### Rules Every Feature Follows` are not entries.
+    status-open-work      Hard. An Open Work cell is empty, is not `none` alone or a comma list whose parts are
+                          each an Upcoming item or an issue number like `#65` (`none, alpha` fails), or omits
+                          an item that its entry marks `Planned (ITEM):`.
+                          A table with the wrong columns gets goals-status-columns only.
+    planned-unknown-item  Hard. A `Planned (ITEM):` marker in Goals names an item that is not in the Upcoming list.
+    upcoming-unplanned    Hard. An Upcoming item has no `Planned (ITEM):` marker in Goals.
+                          The fix is to write its Planned sentences or to move the item to `**Deferred:**`.
+Three definitions the two cross-reference rules read by.
+    Upcoming list         The top-level `- ` bullets between the `**Upcoming:**` line and the next line that
+                          starts a `**Label:**` or the next `## ` heading.
+                          An item's name is the text before its first colon, trimmed, or the whole bullet when it
+                          has no colon.
+                          A single `- none` bullet, or no bullets, is an empty list.
+    Marker                A `Planned (ITEM):` outside an inline code span, in `## Goals`, outside a code fence.
+                          Text between paired backticks is blanked before any marker rule reads the line,
+                          so `goals-marker` ignores it too; text after an unpaired backtick is outside a span.
+    Name match            Item names compare exactly, with no case folding.
 The legacy line.
 A spec that has not migrated its Goals can opt out of the hard rules with the exact line
 `<!-- bpe-spec: legacy -->`, alone on a line directly under the `# ` title or anywhere before the first `## `
@@ -82,6 +102,7 @@ import dataclasses
 import re
 import sys
 from dataclasses import dataclass, field
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -96,7 +117,10 @@ CHECKBOX = re.compile(r"^- \[( |x)\] (.*)$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 PHASE_HEADING = re.compile(r"\d+\.\d+|#\d+|\bphase\b|\brelease\b", re.IGNORECASE)
 PLANNED_START = re.compile(r"Planned\s*\(")
-PLANNED_MARKER = re.compile(r"Planned \([^()\s][^()]*\):")
+PLANNED_MARKER = re.compile(r"Planned \(([^()\s][^()]*)\):")
+CODE_SPAN = re.compile(r"`[^`]*`")
+UPCOMING_LABEL = "**Upcoming:**"
+LABEL_LINE = re.compile(r"^\*\*[^*]+:\*\*")
 KNOWN_GAP_MISSING_COLON = re.compile(r"Known gap\b(?!:)")
 
 # Mirrors references/session-management.md "Spec Section Order (spec.md)"; a test keeps the two equal.
@@ -113,6 +137,8 @@ SPEC_SECTION_ORDER = (
 )
 LEGACY_LINE = "<!-- bpe-spec: legacy -->"
 STATUS_COLUMNS = ["Feature", "State", "Open Work", "Docs", "Code"]
+NOT_ENTRIES = ("### Feature Status", "### Rules Every Feature Follows")
+ISSUE_REFERENCE = re.compile(r"#\d+")
 
 
 @dataclass(frozen=True)
@@ -132,6 +158,23 @@ class Problem:
             The `path:line: rule: message` string.
         """
         return f"{self.path}:{self.line}: {self.rule}: {self.message}"
+
+
+@dataclass
+class StatusRow:
+    """A body row of the Feature Status table."""
+
+    line: int
+    cells: list[str]
+
+
+@dataclass
+class Entry:
+    """A `### ` entry under Goals and the Planned item names inside it."""
+
+    line: int
+    title: str
+    markers: list[str]
 
 
 @dataclass
@@ -348,6 +391,58 @@ def check_spec(path: Path, text: str) -> list[Problem]:
     return relaxed
 
 
+def strip_code_spans(line: str) -> str:
+    """Blank the text between paired backticks, keeping every other character in place.
+
+    Args:
+        line: One line of Markdown.
+
+    Returns:
+        The line with each inline code span replaced by spaces; text after an unpaired backtick is kept.
+    """
+    return CODE_SPAN.sub(lambda span: " " * len(span.group()), line)
+
+
+def upcoming_items(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Read the items of the `**Upcoming:**` list.
+
+    Args:
+        lines: The spec's lines from outside_fences, with line numbers.
+
+    Returns:
+        The line number and name of each item; a lone `- none` bullet is an empty list.
+    """
+    items: list[tuple[int, str]] = []
+    in_list = False
+    for line_number, line in lines:
+        if line.startswith("## "):
+            in_list = False
+        elif LABEL_LINE.match(line):
+            in_list = line.startswith(UPCOMING_LABEL)
+        elif in_list and line.startswith("- "):
+            name = line.removeprefix("- ").split(":", 1)[0].strip()
+            items.append((line_number, name))
+    if [name for _, name in items] == ["none"]:
+        return []
+    return items
+
+
+def planned_markers(goals_lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Read the `Planned (ITEM):` markers of the Goals section.
+
+    Args:
+        goals_lines: The lines under `## Goals`, with line numbers.
+
+    Returns:
+        The line number and item name of each marker outside an inline code span.
+    """
+    return [
+        (line_number, marker[1])
+        for line_number, line in goals_lines
+        for marker in PLANNED_MARKER.finditer(strip_code_spans(line))
+    ]
+
+
 def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
     """Report the spec.md rules at full strictness.
 
@@ -397,8 +492,134 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
         elif in_goals:
             goals_lines.append((line_number, line))
 
+    problems.extend(check_goals(path, goals_start, goals_lines, upcoming_items(lines)))
+    return problems
+
+
+def split_row(line: str) -> list[str]:
+    """Split a Markdown table row into its trimmed cells.
+
+    Args:
+        line: One table row.
+
+    Returns:
+        The cell texts.
+    """
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def read_entries(goals_lines: list[tuple[int, str]]) -> list[Entry]:
+    """Read the feature entries under Goals.
+
+    Args:
+        goals_lines: The lines under `## Goals`, with line numbers.
+
+    Returns:
+        Each `### ` entry heading other than the status table and the rules heading, with its Planned item names.
+    """
+    entries: list[Entry] = []
+    entry_bodies: list[list[tuple[int, str]]] = []
+    inside_entry = False
+    for line_number, line in goals_lines:
+        if line.startswith("### "):
+            # The status and rules headings are not entries, and their text belongs to no entry.
+            inside_entry = not line.startswith(NOT_ENTRIES)
+            if inside_entry:
+                entries.append(Entry(line_number, line.removeprefix("### ").strip(), []))
+                entry_bodies.append([])
+        elif inside_entry:
+            entry_bodies[-1].append((line_number, line))
+
+    for entry, body in zip(entries, entry_bodies, strict=True):
+        entry.markers = [name for _, name in planned_markers(body)]
+    return entries
+
+
+def check_status_rows(
+    path: Path, rows: list[StatusRow], entries: list[Entry], upcoming: list[tuple[int, str]]
+) -> list[Problem]:
+    """Compare the Feature Status rows with the Goals entries.
+
+    Args:
+        path: The spec file, used in the problem lines.
+        rows: The table's body rows.
+        entries: The Goals entries.
+        upcoming: The Upcoming list's items, with line numbers.
+
+    Returns:
+        The status-row-no-entry, entry-no-status-row, and status-open-work problems.
+    """
+    problems: list[Problem] = []
+    entries_by_title = {entry.title: entry for entry in entries}
+    row_titles = {row.cells[0] for row in rows}
+    upcoming_names = {name for _, name in upcoming}
+
+    for row in rows:
+        entry = entries_by_title.get(row.cells[0])
+        if entry is None:
+            problems.append(
+                Problem(path, row.line, "status-row-no-entry", f"row '{row.cells[0]}' matches no entry heading")
+            )
+
+        # A short row has no Open Work cell, which reads as empty.
+        open_work = row.cells[2] if len(row.cells) > 2 else ""
+        listed = [token.strip() for token in open_work.split(",")]
+        if not open_work:
+            problems.append(Problem(path, row.line, "status-open-work", "Open Work cell is empty"))
+            continue
+        # `none` stands alone; inside a list every part must be an Upcoming name or an issue number.
+        unknown = (
+            []
+            if open_work == "none"
+            else [token for token in listed if token not in upcoming_names and not ISSUE_REFERENCE.fullmatch(token)]
+        )
+        if unknown:
+            problems.append(
+                Problem(
+                    path,
+                    row.line,
+                    "status-open-work",
+                    f"Open Work names '{', '.join(unknown)}', which is not none, an Upcoming item, or an issue number",
+                )
+            )
+        if entry is not None:
+            missing = [name for name in entry.markers if name not in listed]
+            if missing:
+                problems.append(
+                    Problem(
+                        path,
+                        row.line,
+                        "status-open-work",
+                        f"Open Work does not list '{', '.join(missing)}', which the entry marks Planned",
+                    )
+                )
+
+    problems.extend(
+        Problem(path, entry.line, "entry-no-status-row", f"entry '{entry.title}' has no Feature Status row")
+        for entry in entries
+        if entry.title not in row_titles
+    )
+    return problems
+
+
+def check_goals(
+    path: Path, goals_start: int, goals_lines: list[tuple[int, str]], upcoming: list[tuple[int, str]]
+) -> list[Problem]:
+    """Report the Goals rules.
+
+    Args:
+        path: The spec file, used in the problem lines.
+        goals_start: The line number of the `## Goals` heading.
+        goals_lines: The lines under `## Goals`, with line numbers.
+        upcoming: The Upcoming list's items, with line numbers.
+
+    Returns:
+        The problems found; goals-phase-heading is the one warning.
+    """
+    problems: list[Problem] = []
     status_heading_line = next((number for number, line in goals_lines if line.startswith("### Feature Status")), None)
     status_header = None
+    status_rows: list[StatusRow] = []
     if status_heading_line is not None:
         status_header = next(
             ((number, line) for number, line in goals_lines if number > status_heading_line and line.startswith("|")),
@@ -407,8 +628,14 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
     if status_header is None:
         problems.append(Problem(path, goals_start, "goals-status-table", "Goals has no '### Feature Status' table"))
     else:
-        columns = [cell.strip() for cell in status_header[1].strip().strip("|").split("|")]
-        if columns != STATUS_COLUMNS:
+        columns = split_row(status_header[1])
+        if columns == STATUS_COLUMNS:
+            # The line after the header is the separator row; the body is the unbroken run of `|` lines after it.
+            after_header = [(number, line) for number, line in goals_lines if number > status_header[0]]
+            body = list(takewhile(lambda numbered: numbered[1].startswith("|"), after_header))[1:]
+            status_rows = [StatusRow(number, split_row(line)) for number, line in body]
+            problems.extend(check_status_rows(path, status_rows, read_entries(goals_lines), upcoming))
+        else:
             problems.append(
                 Problem(
                     path,
@@ -429,10 +656,34 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
                     hard=False,
                 )
             )
-        has_bad_planned = any(not PLANNED_MARKER.match(line, match.start()) for match in PLANNED_START.finditer(line))
-        if has_bad_planned or KNOWN_GAP_MISSING_COLON.search(line):
+        visible = strip_code_spans(line)
+        has_bad_planned = any(
+            not PLANNED_MARKER.match(visible, match.start()) for match in PLANNED_START.finditer(visible)
+        )
+        if has_bad_planned or KNOWN_GAP_MISSING_COLON.search(visible):
             problems.append(
                 Problem(path, line_number, "goals-marker", "marker must read 'Planned (ITEM):' or 'Known gap:'")
+            )
+
+    markers = planned_markers(goals_lines)
+    upcoming_names = {name for _, name in upcoming}
+    marker_names = {name for _, name in markers}
+    for line_number, name in markers:
+        if name not in upcoming_names:
+            problems.append(
+                Problem(
+                    path, line_number, "planned-unknown-item", f"Planned marker names '{name}', not an Upcoming item"
+                )
+            )
+    for line_number, name in upcoming:
+        if name not in marker_names:
+            problems.append(
+                Problem(
+                    path,
+                    line_number,
+                    "upcoming-unplanned",
+                    f"Upcoming item '{name}' has no Planned sentence; write its sentences or move it to Deferred",
+                )
             )
 
     return problems
