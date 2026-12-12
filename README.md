@@ -31,6 +31,7 @@ The loop: Brainstorm a spec through dialogue, Plan it into right-sized steps, Ex
 Everything else in the table serves that spine.
 The spec is permanent and edited in place; it carries the project's invariants, its non-goals, and the work deferred for later, which together fence every phase.
 On shared repos brainstorm can vendor your own rules into the repo so contributors' agents follow them; the plugin README's "The Spec" and "Vendored Rules" sections have the details.
+A hook checks `spec.md`, `plan.md`, and `todo.md` against the same rules the skills write by, after each write and at the end of a turn, in repos that have a 0.7-layout spec; the plugin README's "Artifact Gate" section has the details.
 `/bpe:review` and `/bpe:apply-review` give you an interactive HTML pass over the BPE artifacts themselves.
 `/bpe:handoff` and `/bpe:wtf-wid` exist because a run outlives any single context window.
 Format specs and workflow rules for `.ai-sessions/` live in `bpe/references/session-management.md`, read directly by the relevant skills.
@@ -108,6 +109,7 @@ Remove the old one and re-add:
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
 - `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
 - `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
+- `bpe/hooks/`: the `context-check` hook and the `artifact-check` hook, each with a sibling `.md`
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)
 
 ## Prerequisites

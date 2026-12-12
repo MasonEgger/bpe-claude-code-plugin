@@ -318,6 +318,8 @@ This list is canonical; the two skills conform to it.
 8. `## Component boundaries`
 9. `## Success criteria`
 
+All nine sections are required.
+The checker fails a strict spec that lacks one (`spec-section-missing`, one problem per missing section) and a spec whose sections come in another order (`spec-section-order`).
 `## Project overview` carries the project's mission, what it is and where it is going; there is no separate mission section.
 `## Starting context`, `## Available tooling`, `## Invariants`, `## Roadmap / phase log`, and `## Goals` are each defined in their own section below.
 `## Goals` is the What: the project as it behaves today, one entry per feature, edited in place as the project evolves rather than appended to (see "Goals Section (spec.md)").
@@ -370,7 +372,12 @@ It is the project's rulebook: the constraints that hold across every phase, as o
 spec.md is permanent and edited in place, so its body always describes current intent and never accumulates history.
 This section is the one place the spec points at that history.
 
-- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds the named work items that `Planned (ITEM):` sentences in `## Goals` refer to; it may be empty.
+- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds only specified items: each is a named work item with at least one `Planned (ITEM):` sentence in `## Goals`, and an item with none fails the checker (`upcoming-unplanned`).
+An item name holds no backticks, parentheses, or commas (the checker fails it as `upcoming-item-name`), because `Planned (ITEM):` and the Open Work list could not name it.
+The label is spelled `**Upcoming:**` exactly; a Roadmap with no such line fails as `roadmap-upcoming-missing`, because a list under any other label is never read.
+An item is a top-level bullet under that label, written with `- `, `* `, or `+ `.
+Work that is named but not yet specified goes in `**Deferred:**` instead, and moves to `**Upcoming:**` together with its Planned sentences.
+An empty list is one bullet, `- none`.
 The user can edit it by hand, and `/bpe:brainstorm` (new-spec mode for the first build's item, merge mode for later changes) and the plan route of `/bpe:gh-issue` add items to it.
 The Archive routine's fold-in removes an item when its plan converged. `**Deferred:**` holds work the project is deliberately not doing now but may do later, one line each as `- <item>: <one-line reason or trigger>`; it is populated by the out-of-scope pass in `/bpe:brainstorm` and `/bpe:retrofit` (user-confirmed) and may read `- none`. At creation, `**Shipped:**` reads `- none yet` unless the repo already has archives.
 - **Placement**: after `## Available tooling`, before `## Goals`.
@@ -414,11 +421,31 @@ This section is the canonical definition; the skills conform to it.
   Neither repeats the other.
 - **Size**: there is no hard cap.
   `/bpe:retrofit --resync` reports when `spec.md` passes 128 KB and offers to move the longest entries' detail into linked files.
-- **Spec without the table**: a spec whose Goals has no `### Feature Status` table keeps the earlier behavior.
-  `/bpe:plan` plans the section or package the user names, and the Archive routine skips the fold-in.
-  `/bpe:retrofit --resync` offers to rebuild Goals into this shape.
-- **Checker**: `scripts/check-artifacts.py` warns on Goals shape (a missing or malformed Feature Status table, a phase-named heading, a malformed marker).
-  The warnings never fail the check, because a heading rule has false positives ("OAuth 2.0") and false negatives ("### Active phase").
+- **Legacy spec**: a 0.7-layout spec is held to every rule below unless it carries the legacy line, `<!-- bpe-spec: legacy -->`.
+  The line sits alone on a line before the first `## ` heading (directly under the `# ` title is the usual place) and outside a code fence.
+  It turns every hard spec rule into a warning except `spec-section-order`, and the checker adds one warning, `spec-legacy`.
+  Only `/bpe:retrofit --resync` adds the line, and only when the user chooses it over rebuilding Goals.
+  The repair also restores the canonical section order when the checker's failure lines include `spec-section-order`, which stays hard under the line, so the scratch check can reach exit 0.
+  A rebuild of Goals into entries removes the legacy line in the same diff.
+  Neither `/bpe:brainstorm` nor `/bpe:retrofit` writes it into a spec it creates.
+- **Spec routes**: the skills that read a spec route on its state, and this bullet is the one place that states the routes.
+  A spec with a Feature Status table is planned by `**Upcoming:**` item and folded in by the Archive routine, whether or not it carries the legacy line: the table decides, and the line only softens the checker.
+  A spec with no table, either a legacy spec or a pre-0.7 spec (neither `## Invariants` nor `## Roadmap / phase log`, which the checker passes with `spec-pre-0.7`), is handled as it was before the spec checks existed.
+  `/bpe:plan` plans the section or package the user names and suggests `/bpe:retrofit --resync`, and the Archive routine skips the fold-in.
+  Merge-mode `/bpe:brainstorm` edits `## Goals` in place with no markers and suggests resync, and the plan route of `/bpe:gh-issue` skips the spec edit and plans from the issue.
+  On a pre-0.7 spec the legacy line means nothing: the checker prints only `spec-pre-0.7`.
+  A 0.7-layout spec with no table and no legacy line fails the checker, so every skill that reads it stops with the checker's lines and names `/bpe:retrofit --resync`.
+  For a spec that already fails the checker before its own write, `/bpe:init` stops with the checker's lines, names resync, and does not repair a failure that was there before it ran.
+- **Checker**: `scripts/check-artifacts.py` fails on these rules, which are hard: `spec-section-order`, `spec-section-missing`, `goals-status-table`, `goals-status-columns`, `goals-marker`, `status-row-no-entry`, `entry-no-status-row`, `status-open-work`, `planned-unknown-item`, `upcoming-unplanned`, `upcoming-item-name`, and `roadmap-upcoming-missing`.
+  One rule is a warning, `goals-phase-heading`, because a heading rule has false positives ("OAuth 2.0") and false negatives ("### Active phase").
+  A `Planned (ITEM):` inside an inline code span is text about markers, not a marker; a span opens on a run of backticks and closes on the next run of the same length, so a double-backtick span counts.
+  An entry is any `###` heading under Goals other than the two exact headings `### Feature Status` and `### Rules Every Feature Follows`, so `### Feature Status Page` is an entry.
+  Entries that share one heading share one status row, and the row's Open Work names the markers of all of them.
+  An `Open Work` cell is `none` or a comma-separated list whose parts are each an `**Upcoming:**` item name or an issue number like `#65`, and it names every item that the entry marks `Planned (ITEM):`.
+  `--hard-only` prints only the hard failures; the exit code does not change.
+  A spec in the pre-0.7 layout gets one warning, `spec-pre-0.7`, and no other check.
+- **Hook**: the artifact-check hook is a caller of the checker.
+  It reports hard failures on a spec, plan, or todo at the repo root after a write and at the end of a turn; see `hooks/artifact-check.md`.
 - **Reference shape**:
 
 ```markdown
@@ -434,7 +461,7 @@ A phase edits the entry of the feature it changes; it never adds a section named
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| tabs | Unreleased | containers fixes (#30) | `extensions/tabs.md` | `tabs.py` |
+| tabs | Unreleased | containers fixes, #30 | `extensions/tabs.md` | `tabs.py` |
 
 ### Rules Every Feature Follows
 

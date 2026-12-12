@@ -238,7 +238,7 @@ DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
 # The full-mode condition from bpe/skills/goal/SKILL.md "## Step 2: Build the Goal Condition".
 FULL_CONDITION = (
     "Every item in todo.md is checked off; {test_cmd} exits 0 with no failing tests; git status --short is empty; "
-    "all commits are pushed to origin/{branch}; the final sweep returned clean."
+    "all commits are pushed to origin/{branch}; the final sweep's last pass returned clean."
 )
 WRAPPER_TEMPLATE = """\
 #!/usr/bin/env bash

@@ -58,7 +58,7 @@ It describes the project as it behaves today and what is planned, is edited in p
 | `## Project overview` | What the project is and where it is going |
 | `## Invariants` | Rules that hold across every phase. Checkable ones carry a key prefix the validator enforces mechanically: `- deps: frozen` (no dependency changes without a spec change) and `- paths: src/**` (changes stay inside these paths). Everything else is prose a reader judges |
 | `## Available tooling` | The MCPs, skills, and verification command the validator and executor use |
-| `## Roadmap / phase log` | `Shipped:` (one line per converged archived plan, appended by `/bpe:plan --archive`), `Upcoming:` (named work items, added by brainstorm, retrofit, the plan route of `/bpe:gh-issue`, or by hand), `Deferred:` (work deliberately not done now but worth revisiting) |
+| `## Roadmap / phase log` | `Shipped:` (one line per converged archived plan, appended by `/bpe:plan --archive`), `Upcoming:` (specified work items, each with a Planned sentence, added by brainstorm, retrofit, the plan route of `/bpe:gh-issue`, or by hand), `Deferred:` (work deliberately not done now but worth revisiting) |
 | `## Goals` | The project as it behaves today, indexed by feature (never by phase, release, or issue). Opens with a `### Feature Status` table (Feature, State, Open Work, Docs, Code), then `### Rules Every Feature Follows`, then one entry per feature holding its surface, contract, options, and decided rules. A sentence starting `Planned (ITEM):` is behavior the named `Upcoming:` item will build and has not built yet; one starting `Known gap:` is a place the code or docs fall short |
 | `## Non-goals` | What the project never does |
 | `## Component boundaries` | The independently implementable components, as they stand |
@@ -71,8 +71,20 @@ Non-goals plus Deferred is the scope fence for every phase: the plan writer draf
 When a spec already exists, `/bpe:brainstorm` runs in merge mode: Q&A for the change only, which edits or adds feature entries and marks the new behavior `Planned (ITEM):` under an `Upcoming:` item, the merged spec written to a scratch file and shown as a diff, saved in place on confirm.
 `/bpe:plan` plans the named item's `Planned` sentences.
 When a plan converges, `/bpe:plan --archive` folds that item into Goals: the `Planned` prefixes come off, the entries are corrected to what was built, and the status table and `Upcoming:` are updated, shown as a diff before anything is written.
-A spec whose Goals has no `### Feature Status` table keeps the earlier behavior.
+A spec with a Feature Status table is planned by Upcoming item and folded in, whether or not it carries the legacy line (`<!-- bpe-spec: legacy -->`).
+A legacy or pre-0.7 spec with no table is planned by the section or package you name, and the archive fold-in is skipped.
 When the code has drifted from the spec, or Goals is still in the phase-named form, `/bpe:retrofit --resync` reads the repo again, reconciles the spec to it, and offers to rebuild Goals into entries.
+
+## Artifact Gate
+
+A hook, `hooks/artifact-check.py`, runs `check-artifacts.py` on `spec.md`, `plan.md`, and `todo.md` at a repo root, so a freehand write that breaks a rule is caught while the session can still fix it.
+It runs on two events.
+After a `Write` or `Edit` to one of those files it reports hard failures to the model.
+At the end of a turn it checks the artifacts that differ from HEAD and blocks the stop once; the second stop goes through, with a message that names each file that still fails and its rules.
+The hook acts only in a repo whose root holds a 0.7-layout `spec.md`, which is the signal that the repo is a BPE repo, and it is silent everywhere else.
+It never denies or rewrites a write, and it prints nothing when it cannot run its check.
+If you own a spec from before these rules, run `/bpe:retrofit --resync`: it offers to rebuild Goals into entries, or to add the legacy line, restoring the canonical section order when `spec-section-order` fails, and change nothing else.
+`hooks/artifact-check.md` has the full behavior.
 
 ## Vendored Rules
 
@@ -135,8 +147,8 @@ flowchart TD
 
 Modes:
 
-- `full` (default): converges only when every item in `todo.md` is checked off, tests pass, and the final sweep returned clean. The main use case.
-- `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep returned clean.
+- `full` (default): converges only when every item in `todo.md` is checked off, tests pass, and the final sweep's last pass returned clean. The main use case.
+- `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep's last pass returned clean.
 - `step`: converges after one item, with no final sweep. Rarely useful; for a single interactive step, use `/bpe:execute-plan` instead. `step` is here for the case where you want the autonomous-mode contracts (SHA verification, session-summary-per-commit, push) on one item.
 
 Hard guarantees:
@@ -194,6 +206,8 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 - `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
 - `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize; it reads headless transcripts too, where reports arrive as Agent tool results and task notifications.
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
+  A 0.7-layout spec is held to hard rules (all nine sections, the Feature Status table, matching Upcoming items and Planned sentences, and status rows that match entries) unless it carries the legacy line `<!-- bpe-spec: legacy -->`, which turns them into warnings.
+  `--hard-only` prints only the hard failures.
 - `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
 
 ## Model Tiers

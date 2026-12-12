@@ -1,5 +1,5 @@
 {
-  "description": "bpe hooks. context-check (PostToolUse on Agent and SendMessage): reports context fill to the goal orchestrator, body hooks/context-check.py, docs hooks/context-check.md.",
+  "description": "bpe hooks. context-check (PostToolUse on Agent and SendMessage): reports context fill to the goal orchestrator, body hooks/context-check.py, docs hooks/context-check.md. artifact-check (PostToolUse on Write and Edit, and Stop): reports hard failures in the root spec.md, plan.md, and todo.md, body hooks/artifact-check.py, docs hooks/artifact-check.md.",
   "hooks": {
     "PostToolUse": [
       {
@@ -8,6 +8,27 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context-check.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/artifact-check.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/artifact-check.py\"",
             "timeout": 10
           }
         ]
