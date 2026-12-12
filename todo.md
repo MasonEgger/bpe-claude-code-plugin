@@ -22,5 +22,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 - [x] Step 1: Score the Owner Reason
 - [x] Step 2: Add the fix-now Fixture
-- [ ] Step 3: Add the owner-item Scenario to the Loop Harness
-- [ ] Step 4: Update the Docs and Bump the Version
+- [x] Step 3: Add the owner-item Scenario to the Loop Harness
+- [x] Step 4: Update the Docs and Bump the Version

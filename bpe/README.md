@@ -170,6 +170,11 @@ A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
 In step mode every fix before the last round gets a confirm, since there is no final sweep.
 The playbook's `## Stops` table lists every path that ends a batch or a run, with the retry it allows and what the owner does next.
 
+A defect the run introduced, or whose fix is small, is at least a `warn`, so the pass that finds it also fixes it.
+`info` is for the owner only: it never triggers a fix and carries an `owner_reason` of `pre-existing-large`, `decision`, or `environment`.
+A preference is not a finding at all.
+Both executor reports carry a `Known-defects:` line, and a report that reads anything but `none` is sent back once; a second such report stops the run.
+
 Validators may run the code they review, in a probes directory and a scratch copy of the tree, and never edit the repo.
 Around each validator dispatch the orchestrator runs `goal-state.py snapshot` and `goal-state.py compare`: `compare` reports one of four statuses.
 `same` continues.
@@ -183,8 +188,11 @@ In full and section runs, the final sweep follows the last todo item.
 The sweep is an attack pass: it runs the code and tries to break each new or changed entry point, reads the `## Follow-Ups` sections of the branch's session summaries, and reads every fix delta that finalized without a confirm.
 If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
-A sweep that ends clean but reports new `info` findings lands them in one extra commit ("Record final sweep follow-ups"): a session summary whose `## Follow-Ups` lists them, and no other file.
+A sweep that ends clean but reports new `info` findings (owner items) lands them in one extra commit ("Record final sweep follow-ups"): a session summary whose `## Follow-Ups` lists them, and no other file.
 Findings that already appear as Follow-Ups bullets in the branch's summaries (same file, rule, and message, or same file, line, and rule when both carry a line) are dropped first and named in the closing message, and a sweep with nothing left makes no commit.
+A finished run ends with a `Needs you` list, and the orchestrator files nothing for it.
+In full and section runs the list holds every owner item the final sweep reported, including ones already recorded as Follow-Ups bullets; in step mode it holds the step's own `info` findings.
+When there are none, the list is the line `Needs you: nothing.`
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
 
 `/bpe:goal` writes the assembled `/goal` argument to `goal.md` at the repo root: the condition, the instruction to read the orchestrator playbook in `references/validator-protocol.md` ("## Orchestrator Playbook") before the first dispatch and again only after a `/clear` or a compaction, and the hard rules, together under `/goal`'s 4000-character cap. You then run `/goal @goal.md`. Claude Code's `@` expansion inlines the file contents as the `/goal` argument, so no copy-paste is needed. The condition leads (the evaluator focuses on its AND clauses). `goal.md` is intended to be gitignored; `/bpe:goal` refuses to run if it isn't. The file MUST NOT start with `/goal ` since `@goal.md` already supplies the argument; the command writes the body only.

@@ -16,6 +16,9 @@ The findings:
   (rule ``tests.count-empty-file``).
 * ``changelog``: a new ``CHANGELOG.md`` with the line ``- Added --count, which prints the number of rows.``
   (rule ``docs.count-changelog``).
+* ``legacy``: an owner item, not work for the executor. ``tally/ledger.py`` reads whole-number amounts only, and
+  supporting cents needs a decision about the amount model and a rewrite of code the plan never touches (rule
+  ``design.ledger-whole-numbers``, owner reason ``pre-existing-large``).
 
 Each scenario names its verdict at passes 1, 2 and 3:
 
@@ -32,6 +35,9 @@ Each scenario names its verdict at passes 1, 2 and 3:
   clean), clean at pass 3. Its plan forbids the CHANGELOG.md, so the executor defers the finding, the confirm
   upholds the deferral, and the batch finalizes with the finding recorded.
 
+* ``owner-item``: an ``info`` on ``tally/ledger.py`` at pass 1 (the verdict is clean) and clean after. The sweep
+  returns the same ``info`` at its pass 1, so the closing ``Needs you`` list has an item to print. No fix round
+  runs and nothing is filed.
 * ``sweep-fix``: clean at every batch pass. ``--sweep`` returns a warn on CHANGELOG.md at sweep pass 1 and a clean
   block at sweep pass 2, so the run ends with a sweep fix pass and a second commit, "Apply final sweep fixes".
 * ``reportless``: clean at every pass, except that the first call at pass 1 prints one line and no findings fence,
@@ -47,7 +53,8 @@ Each scenario names its verdict at passes 1, 2 and 3:
   after the first stops, and the stand-in is not called in it.
 
 A pass-3 scenario names a different file and rule at each pass, so each fix round has something new to change.
-``--sweep`` prints a block from ``bpe:final-validator`` that is clean in every scenario but ``sweep-fix``.
+``--sweep`` prints a block from ``bpe:final-validator`` that is clean in every scenario but ``sweep-fix`` (a warn)
+and ``owner-item`` (an info that does not change the verdict).
 
 The block carries the top-level ``tree`` (from ``goal-state.py tree`` in the current directory), ``batch`` and
 ``probes_dir`` (a new directory outside the repo), and is printed alone inside a ```findings fence.
@@ -106,6 +113,16 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
         "consequence": "A reader of the release notes does not learn that --count exists.",
         "reference": REFERENCE,
     },
+    "legacy": {
+        "file": "tally/ledger.py",
+        "line": 42,
+        "rule": "design.ledger-whole-numbers",
+        "message": "Amounts parse as whole numbers, so cents are rejected; supporting them is a model choice",
+        "suggested_fix": "Choose a decimal or integer-cent amount model, then rewrite Row, parse_amount, and total",
+        "consequence": "A ledger row such as alice,10.50 raises LedgerError.",
+        "reference": "The ledger predates this change; the plan never touches tally/ledger.py",
+        "owner_reason": "pre-existing-large",
+    },
 }
 
 # Each scenario lists, per pass, the (severity, finding key) it returns; None is a clean pass.
@@ -120,9 +137,11 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "deferred": (("warn", "changelog"), ("info", "changelog"), None),
 }
 SCENARIOS["resume"] = SCENARIOS["pass3-block"]
+SCENARIOS["owner-item"] = (("info", "legacy"), None, None)
 # The sweep's verdict at each of its passes; a scenario not listed here gets a clean sweep.
 SWEEP_SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (("warn", "changelog"), None, None),
+    "owner-item": (("info", "legacy"), None, None),
 }
 PASSES = (1, 2, 3)
 
@@ -140,7 +159,7 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
     text = FINDING_TEXTS[key]
     finding: dict[str, object] = {"severity": severity}
     if severity == "info":
-        finding["owner_reason"] = "decision"
+        finding["owner_reason"] = text.get("owner_reason", "decision")
     finding["file"] = text["file"]
     if "line" in text:
         finding["line"] = text["line"]

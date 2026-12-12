@@ -228,7 +228,7 @@ The seeded fixtures test the validator.
 `tests/eval/run_loop_eval.py` tests the goal loop around it: it runs headless `/goal` runs on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop took.
 
 ```bash
-just loop-eval                        # all nine scenarios
+just loop-eval                        # all ten scenarios
 just loop-eval --scenario confined    # one scenario
 just loop-eval --dry-run              # print each command line, build nothing
 ```

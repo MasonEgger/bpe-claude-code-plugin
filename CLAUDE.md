@@ -18,8 +18,8 @@ just check                      # the gate: ruff check, ruff format --check, myp
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
-just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the seeded fixtures, 3 runs each on opus by default; not part of check
-just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator; not part of check
+just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the five seeded fixtures, 3 runs each on opus by default; not part of check
+just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator, ten scenarios; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
@@ -53,15 +53,18 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Tests and the Validator Eval
 
 Everything here lives outside `bpe/` and does not ship.
-`tests/fixtures/seeded/` holds four planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+`tests/fixtures/seeded/` holds five planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
 The fourth fixture, `linter-use`, plants a defect only a declared linter names: its `key.json` lists a `linters` command, and `lint_tally.py` is the one-rule linter that command runs.
+The fifth, `fix-now`, plants one defect the change introduces, one small pre-existing defect in a file the change touches, and one large pre-existing defect in a file it does not: the first two must come back at `warn` or above, and the large one, in `tally/report.py`, is a forbidden entry capped at `info` (any owner reason, or not reported).
+The scorer reads `owner_reason` and `min_severity` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
 `run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
-The harness has nine scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, `resume`, and `deferred`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
-`run_validator_eval.py` ran against a live model on 2026-12-05 (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
+The harness has ten scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, `resume`, `deferred`, and `owner-item`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+`owner-item` is reached when an owner item (an `info` with owner reason `pre-existing-large`) reaches the closing `Needs you` list with no fix dispatch and no `gh issue create` or `gh api` post to an issues path in the transcript (wrapped forms such as `sudo`, `bash -c`, and a `gh api graphql` mutation are not read; the note template lists them).
+`run_validator_eval.py` ran against a live model on 2026-12-05, when it had four fixtures (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
 The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
 
 ### Fixed Shapes Come From Scripts
@@ -119,7 +122,9 @@ The validator never edits the repo, but it may run the code in its own probes di
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction does not lose it.
 At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
-A sweep that ends clean with new info findings commits them in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
+A sweep that ends clean with new info findings (owner items) commits them in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
+`info` is owner-only and needs an `owner_reason`; a defect the run introduced, or whose fix is small, is at least a `warn` and is fixed in the pass that finds it.
+Executor reports carry a `Known-defects:` line, and a finished run ends with a `Needs you` list, with nothing filed: every owner item the final sweep reported (recorded Follow-Ups included), or in step mode the step's own `info` findings.
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 
 ### Model Tiers

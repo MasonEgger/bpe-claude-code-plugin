@@ -52,7 +52,9 @@ The validator is dispatched by the orchestrator, not invoked directly.
 It never edits, never commits, and its findings route back to a `fix` dispatch before the step is allowed to commit.
 The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
-The final sweep lands its fixes in one extra commit, or, when it ends clean with new `info` findings, records them in a follow-ups commit; a stop is ended by the user.
+The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in a follow-ups commit.
+A finished run ends with a `Needs you` list, and nothing is filed as an issue: in full and section runs it holds every owner item the final sweep reported (ones already recorded as follow-ups included), and in step mode the step's own `info` findings.
+A stop is ended by the user.
 `/bpe:goal` refuses to run on `main`, requires a clean tree, and enforces exactly one commit per batch (a batch of one is a step).
 Full contracts and the loop diagram are in the [plugin README](bpe/README.md#autonomous-mode).
 

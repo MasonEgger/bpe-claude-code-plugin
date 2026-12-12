@@ -12,8 +12,9 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The nine scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
-``reportless``, ``tree-violation``, ``resume`` and ``deferred`` (see ``canned_findings.py`` for what each returns).
+The ten scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
+``reportless``, ``tree-violation``, ``resume``, ``deferred`` and ``owner-item`` (see
+``canned_findings.py`` for what each returns).
 The loop runs in full mode only.
 
 ``resume`` runs two headless sessions in the same scratch project. The first plays ``pass3-block`` and stops with
@@ -195,6 +196,19 @@ SWEEP_BATCH = canned_findings.SWEEP_BATCH
 SWEEP_FIX_SUBJECT = "Apply final sweep fixes"
 RED_TEST_TEXT = "FAILED loop-eval"
 EXECUTOR_KINDS = frozenset({"implement", "fix", "finalize"})
+OWNER_ITEM_FILE = str(canned_findings.FINDING_TEXTS["legacy"]["file"])
+OWNER_ITEM_REASON = str(canned_findings.FINDING_TEXTS["legacy"]["owner_reason"])
+# The line that opens a non-empty closing list; "Needs you: nothing." does not match, and bold markers may wrap it.
+NEEDS_YOU_LINE = re.compile(r"^[ \t]*[*_`#>-]*[ \t]*Needs you:[*_`]*[ \t]*$", re.MULTILINE)
+# gh api options that send a body (and so make the call a POST unless a method says otherwise), and the options that
+# take a value the reader must step past; the joined forms (--field=x, -fx, -XPOST) are read in gh_api_creates_issue.
+GH_API_BODY_OPTIONS = frozenset({"-f", "-F", "--field", "--raw-field", "--input"})
+GH_API_METHOD_OPTIONS = frozenset({"-X", "--method"})
+GH_API_VALUE_OPTIONS = frozenset(
+    {"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
+)
+ISSUES_PATH = re.compile(r"(?:^|/)issues$")
+NUMBERED_ITEM = re.compile(r"^[ \t]*\d+[.)][ \t]+(\S.*)$")
 
 # The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
 # a CHANGELOG.md. The step neither asks for those nor forbids them, so every fix round has work left to do.
@@ -558,6 +572,9 @@ class BatchSummary:
         stray_committed: True when the tip of loop-eval holds the tree-violation scenario's stray file.
         stray_on_disk: True when the stray file is still in the project's working tree.
         resume: What the resume scenario's second session did, or None when the run had no second session.
+        closing_text: The text of the orchestrator's last assistant message in the parent session.
+        issue_commands: Bash calls anywhere in the parent session that ``creates_issue`` reads as creating a
+            GitHub issue.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
@@ -582,6 +599,8 @@ class BatchSummary:
     deferred_marks: int = 0
     confirm_deferred: bool = False
     commit_bodies: tuple[str, ...] = ()
+    closing_text: str = ""
+    issue_commands: int = 0
     resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
@@ -768,6 +787,151 @@ def reached_deferred(summary: BatchSummary) -> bool:
     )
 
 
+def reached_owner_item(summary: BatchSummary) -> bool:
+    """Say whether a run took the owner-item path: an owner item reaches the closing list and nothing is filed.
+
+    Args:
+        summary: The batch summary, whose ``sweep`` field holds the final sweep.
+
+    Returns:
+        True for a clean batch pass and a sweep pass with no fix dispatch in either, no stop, a commit, a closing
+        message whose ``Needs you:`` list names the finding's file and owner reason, and no command that
+        ``creates_issue`` reads as creating an issue (see its docstring for the forms it does not read).
+    """
+    sweep = summary.sweep
+    return (
+        summary.verdicts == ("clean",)
+        and "fix" not in summary.kinds
+        and not summary.stop
+        and summary.committed
+        and sweep is not None
+        and sweep.verdicts == ("clean",)
+        and "fix" not in sweep.kinds
+        and lists_owner_item(summary.closing_text)
+        and summary.issue_commands == 0
+    )
+
+
+def lists_owner_item(text: str) -> bool:
+    """Say whether a closing message holds a ``Needs you:`` list with an item that names the owner item.
+
+    Args:
+        text: The orchestrator's closing message.
+
+    Returns:
+        True when a line reads ``Needs you:`` and one numbered item after it holds both the finding's file and its
+        reason. The list ends at the first blank line after an item, or at the first line that is neither a numbered
+        item nor indented under one, so text after the list does not count.
+    """
+    match = NEEDS_YOU_LINE.search(text)
+    if match is None:
+        return False
+    seen_item = False
+    for line in text[match.end() :].splitlines():
+        item = NUMBERED_ITEM.match(line)
+        if item:
+            seen_item = True
+            if OWNER_ITEM_FILE in item.group(1) and OWNER_ITEM_REASON in item.group(1):
+                return True
+        elif not line.strip():
+            if seen_item:
+                break
+        elif not line.startswith((" ", "\t")):
+            break
+    return False
+
+
+def gh_api_creates_issue(arguments: list[str]) -> bool:
+    """Say whether the arguments of a ``gh api`` call create an issue.
+
+    Args:
+        arguments: The words after ``gh api``.
+
+    Returns:
+        True for a POST to a path that ends at ``issues``. The method is the one ``-X`` or ``--method`` names (joined
+        or separate), else POST when a body option is present and GET when none is. A ``gh api graphql`` mutation
+        is not read: its path is ``graphql`` and the mutation sits in a field value.
+    """
+    method = ""
+    has_body = False
+    path = ""
+    position = 0
+    while position < len(arguments):
+        word = arguments[position]
+        position += 1
+        if word in GH_API_METHOD_OPTIONS and position < len(arguments):
+            method = arguments[position]
+            position += 1
+        elif word.startswith("--method="):
+            method = word.removeprefix("--method=")
+        elif word.startswith("-X") and not word.startswith("--"):
+            method = word[2:]
+        elif word in GH_API_BODY_OPTIONS:
+            has_body = True
+            position += 1
+        elif word.split("=", 1)[0] in GH_API_BODY_OPTIONS or (word.startswith(("-f", "-F")) and len(word) > 2):
+            has_body = True
+        elif word in GH_API_VALUE_OPTIONS:
+            position += 1
+        elif not word.startswith("-"):
+            path = word.split("?", 1)[0].rstrip("/")
+    effective = (method or ("POST" if has_body else "GET")).upper()
+    return effective == "POST" and ISSUES_PATH.search(path) is not None
+
+
+def creates_issue(command: str) -> bool:
+    """Say whether a Bash command creates a GitHub issue.
+
+    Args:
+        command: A Bash command; it may join several commands and hold others in ``$(...)`` substitutions.
+
+    Returns:
+        True for ``gh issue create`` and for a ``gh api`` POST to a path that ends at ``issues``, in the command
+        itself, inside ``$(...)`` or backticks, in a ``for`` loop body, and behind ``env`` or an assignment. The
+        reader is ``shlex`` based and yields no call for a wrapper it does not know, so a command behind ``sudo``,
+        ``nohup`` or ``xargs``, a command inside the string given to ``bash -c`` or ``sh -c``, and a ``gh api
+        graphql`` mutation read False. ``tests/eval/loop/note-template.md`` lists them under "Paths the Harness
+        Cannot Reach".
+    """
+    for command_words in shell_words(command):
+        if any(creates_issue(body) for _, bodies in command_words for body in bodies):
+            return True
+        words = [text for text, _ in command_words]
+        start = 0
+        while start < len(words) and (words[start] in PREFIX_WORDS or ASSIGNMENT.fullmatch(words[start])):
+            start += 1
+        program = wrapped_command(words[start:])
+        if program[:3] == ["gh", "issue", "create"]:
+            return True
+        if program[:2] == ["gh", "api"] and gh_api_creates_issue(program[2:]):
+            return True
+    return False
+
+
+def read_closing_text(report: ModuleType, transcript: Path, after: datetime | None = None) -> str:
+    """Read the orchestrator's closing text: every assistant text message after a point in the session.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        after: Only messages stamped later than this count; None reads every message.
+
+    Returns:
+        The text of those messages, joined by newlines, or an empty string.
+    """
+    texts: list[str] = []
+    for entry in report.read_entries(transcript):
+        if entry.get("type") != "assistant":
+            continue
+        stamp = report.parse_entry_timestamp(entry.get("timestamp"))
+        if after is not None and (stamp is None or stamp <= after):
+            continue
+        texts.extend(
+            report.get_str(block, "text") or "" for block in report.content_blocks(entry) if block.get("type") == "text"
+        )
+    return "\n".join(text for text in texts if text)
+
+
 def count_deferred_marks(calls: Sequence["BashCall"]) -> int:
     """Count the Bash calls that recorded a deferral in the state file.
 
@@ -941,6 +1105,7 @@ EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "tree-violation": reached_tree_violation,
     "resume": reached_resume,
     "deferred": reached_deferred,
+    "owner-item": reached_owner_item,
 }
 
 
@@ -1774,6 +1939,10 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
         deferred_marks=count_deferred_marks(calls),
         confirm_deferred=read_confirm_deferred(report, transcript, ordered),
         commit_bodies=read_commit_bodies(project),
+        closing_text=read_closing_text(
+            report, transcript, max(dispatch.end for dispatch in (sweep_batch or batch).dispatches)
+        ),
+        issue_commands=sum(1 for call in collect_bash_calls(report, transcript, None) if creates_issue(call.command)),
         stray_committed=stray_committed,
         stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
