@@ -31,7 +31,8 @@ The author uses it daily for work that is about half code and half non-code, and
 - No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`. A docs-only change does not bump the version.
 - `just check` is the gate (ruff check, ruff format --check, mypy --strict, pytest on Python 3.11 to 3.14), and a change to Python behavior is written test-first.
 - Wording a contract change retires goes into `tests/retired-phrases.txt`, and every hit under `bpe/`, `README.md`, and `CLAUDE.md` is fixed in the same change.
-- Open follow-ups are filed as GitHub issues in the agent-ready format, never left in a pull request body.
+- A run does not leave behind a defect it introduced, or a small one it found: it is fixed before the work is called done. Only a large pre-existing defect, a decision, or a tool that could not run is recorded for the owner, with its reason, and no skill files or proposes an issue for something the run could fix.
+- What is recorded for the owner and then wanted as tracked work is filed as a GitHub issue in the agent-ready format, never left in a pull request body.
 - A hook prints nothing and exits 0 in a repo whose root has no 0.7-layout `spec.md`, and when it cannot run its check at all (no git, a missing checker, a crash).
 - No hook denies a tool call: a hook reports after the call, and only a Stop hook can hold a turn, once per failure.
 - A `check-artifacts.py` rule that compares exact strings is a hard failure and a rule that guesses is a warning; the only way past a hard spec rule is the legacy line, which is visible in the file.
@@ -81,11 +82,14 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - spec-gates-0.7.8: a strict spec checker with a legacy line for older specs, the nine sections required, exact-match cross-reference rules as hard failures, fences read by character and length, and the `artifact-check` hook that runs the checker after a write and at the end of a turn; the first package of #65; converged, 13 of 13 (.ai-sessions/spec-gates-0.7.8/)
 
 **Upcoming:**
-- none
+- no hydra: a run fixes every defect it introduced and every small one it finds, and records for the owner only what needs the owner
 
 0.7.8 shipped on 2026-12-12, so a spec written outside the skills no longer passes unchecked; the backlog is the `**Deferred:**` list below and issue #74.
 
 **Deferred:**
+- Asking the owner about each owner item (fix it, file it, or drop it) at the end of an interactive run: the closing list comes first; revisit if the list is routinely acted on by hand.
+- A hook that checks the executor's `Known-defects:` line: part of the loop gates (#65, third package).
+- A line-count definition of a large pre-existing defect: the owner chose the batch's reach over a count, because a ten-line fix can still need a decision.
 - Parking an open bug as an unchecked todo item so the run continues: revisit if stops are still common once the 0.7.5 loop has real runs behind it.
 - Raising the executor's default tier: the one fast step in the measured run had a stronger executor and five other changes, so the cause is not isolated.
 - Rendering spec.md and plan.md bodies from contracts instead of model-written prose: revisit after the review renderer lands.
@@ -129,18 +133,18 @@ The decisions behind each release, and the full text of the work package that dr
 | Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
 | Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
-| Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
-| Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
+| Interactive Execution | Released | no hydra | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
+| Goal Loop | Released | no hydra | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Validation | Released | no hydra | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
 | Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
+| Session Records | Released | no hydra | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
 | Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
-| Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
+| Issues | Released | no hydra | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
 | Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
-| Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
+| Validator Eval | Development only | no hydra | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
 
 ### Rules Every Feature Follows
 
@@ -396,6 +400,8 @@ The decisions behind each release, and the full text of the work package that dr
 - It updates the documentation the plan step names, checks the item off in `todo.md`, and asks whether the user wants anything else.
 - It has no commit, push, session summary, or validator step; committing is the user's separate step.
 - The step-executor's `implement` mode runs this same procedure inline, so a change to it changes autonomous runs too.
+- Planned (no hydra): `/bpe:execute-plan` does not check an item off while it knows of a defect in the step's work: it fixes the defect first, and when it cannot (a spec fence, a decision the plan does not settle) it stops, leaves the item unchecked, and tells the user what stands and why.
+  Today the skill checks the item off when the Verify passes, and a known shortcut may be mentioned and left.
 
 ### Goal Loop
 
@@ -541,6 +547,18 @@ The decisions behind each release, and the full text of the work package that dr
   A report that arrives from an agent with nothing outstanding to it is a repeat: the orchestrator stops that agent with `TaskStop` and dispatches cold if the batch needs another mode; a reply to a Self-check return or a length-cap resend is never a repeat.
 - A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`, and one still open at pass 3 stops the run); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block, so the commit body and the Follow-Ups record it.
 - The playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
+- Planned (no hydra): no finding is parked that the run could fix, so the rule that an `info` finding with a one-line `suggested_fix` is applied in a fix round is gone: such a finding is a `warn` and takes the fix path every `warn` takes (a fix round, then the delta check or the confirm).
+  An `info` finding never starts a fix round and is never applied, because by definition it needs the owner.
+  Today a small finding on a pass with no `warn` or `block` is recorded and never fixed.
+- Planned (no hydra): an Implement-Report and a Fix-Report carry a required `Known-defects:` line, which reads `none` or names each defect the executor knows of in its own work.
+  A report that says Ready with anything but `none` on that line, or with no such line, is not accepted: the orchestrator sends the same mode back once with a `Known-defects return:` line that quotes it, as it does for a red Self-check, and a second such report is a Failure.
+  The executor fixes what it knows about before it reports; when it cannot (a fence, a decision), it defers the finding with the conflict as the reason, or returns a Failure, and never reports Ready over it.
+  Today a report may say Ready and mention in passing that something is untested or hard-coded.
+- Planned (no hydra): the orchestrator's closing message, after the sweep ends, holds a `Needs you` list built from the `info` findings of the run's passes: each item with its `owner_reason`, its file, and its message, or the one line `Needs you: nothing.`
+  The same items are the only bullets a finalize writes under `## Follow-Ups`, and the orchestrator files nothing.
+  Today the closing message echoes the unpushed log and stops.
+- Planned (no hydra): `just loop-eval` gains a tenth scenario, `owner-item`: the stand-in returns one `info` finding with an `owner_reason`, and the scenario counts as reached when the batch finalizes with no fix round, the closing message holds the `Needs you` list with that item, and no issue was created.
+  Every canned `info` finding in the harness carries an `owner_reason`, and the nine existing scenarios are rerun unchanged.
 
 ### Validation
 
@@ -619,6 +637,22 @@ The decisions behind each release, and the full text of the work package that dr
   A rerun after either sweep commit landed makes no second commit unless it finds a fix to make or an `info` finding not already a bullet.
 - `bpe/agents/validator.md` names the inputs and the output format and points at "### Procedure" in `validator-protocol.md` for the procedure; `bpe/agents/final-validator.md` lists only how it differs from `bpe:validator` and points at the protocol's "## Final Sweep" for its tasks.
 - Known gap: `validate-findings.py` does not reject a `block` finding with no `rule`, although the agents require one, tracked in #65 (deferred).
+- Planned (no hydra): `info` is owner-only: a finding is `info` only when it needs the owner, and it carries a required `owner_reason` with one of three values.
+  `pre-existing-large` is a defect that was there before the run and whose fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.
+  `decision` is a question the spec does not settle, or a fix that would break the plan step or a fence (a deferral a confirm upheld lands here).
+  `environment` is a declared tool that could not run (`rule: mcp-unavailable`).
+  The finding's `message` says why in the validator's words, and `validate-findings.py` rejects an `info` finding with no `owner_reason`, or with another value, as a structural error (exit 1).
+  Today `info` means not reachable, outside the step, an unshown suspicion, or a preference, and carries no reason.
+- Planned (no hydra): every other defect is at least a `warn`, however minor, when either of two tests holds: the run introduced it, or its fix is small.
+  The run introduced a defect when it sits in lines the diff under review adds or changes (`git diff HEAD` for a batch, the branch diff for the sweep).
+  A pre-existing defect's fix is small when it stays inside files the batch already touched, or when the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence.
+  Severity above `warn` is graded as before, by the evidence, the reach, and who consumes the file.
+  Today a trailing space, a stale sentence, or a self-contradicting message the run added is an `info` and is parked.
+- Planned (no hydra): a preference is not a finding and is not reported.
+  A suspicion the validator has not shown is probed until it is a `warn` or a `block` with evidence, or it goes in `notes` and nowhere else; it never becomes a Follow-Up.
+- Planned (no hydra): the final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, unless it turns out to be small or run-introduced, when it is a `warn` like any other.
+  Today the sweep reports a still-true bullet at the severity its reach earns, so a parked small finding comes back as a new one.
+- Planned (no hydra): a linter-sourced finding follows the same rule: it is a `warn` or a `block`, never an `info`.
 
 ### Artifact Gate Hooks
 
@@ -753,6 +787,9 @@ The decisions behind each release, and the full text of the work package that dr
 - `/bpe:handoff continue` reads a handoff (asking which when several exist, newest by default), summarizes it, invokes its suggested skills, and waits for the user to confirm direction; it never deletes the file.
 - `/bpe:handoff close` deletes a handoff only on explicit confirmation and leaves any others in place.
 - `/bpe:execute-plan` does not read handoffs itself; it points the user at `/bpe:handoff continue` when one is present.
+- Planned (no hydra): `## Follow-Ups` holds only owner items, one bullet per `info` finding as `<file>[:<line>] (<rule>, <owner_reason>): <message>`; a summary never lists under it something the run could have fixed.
+  `/bpe:session-summary` run by hand follows the same rule for what the session left: it names a defect the session introduced as unfinished work under Key Actions, not as a follow-up, and suggests fixing it before the commit.
+  Today any `info` finding becomes a Follow-Ups bullet.
 
 ### Lessons
 
@@ -781,6 +818,8 @@ The decisions behind each release, and the full text of the work package that dr
 - On the brainstorm route with an existing `spec.md` it enters brainstorm merge mode scoped to the issue.
 - On the plan route with a spec whose Goals has a Feature Status table, it first writes the change as `Planned (ITEM):` sentences and a new `**Upcoming:**` item named for the change (never for the issue number alone), checks the scratch spec with `check-artifacts.py`, shows the diff, and replaces `spec.md` only after confirmation, then plans that item.
   Without such a table, or without a spec, it plans from the issue directly.
+- Planned (no hydra): `/bpe:new-issue` and `/bpe:gh-issue` are for work the owner asked to track, and no skill proposes filing an issue for a defect the current work introduced or could fix in a few lines; `bpe/references/issue-format.md` states the rule once and the skills point at it.
+  Today nothing says when an issue is the wrong tool.
 
 ### Setup and Model Tiers
 
@@ -821,6 +860,10 @@ The decisions behind each release, and the full text of the work package that dr
   The validator reads its linters from the dispatch's `Linters:` field, with plan.md as the fallback, which is what lets a scratch repo with no plan.md declare one.
 - `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable; both default to `opus`.
 - On 2026-12-10 a live run on opus was good on 12 of 12 runs, 3 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.7.md`).
+- Planned (no hydra): a fifth fixture, `fix-now` (review pass), measures the grading rule: its diff holds a trivial defect the diff introduces, a small pre-existing defect in a file the diff touches, and a large pre-existing defect in code the diff does not touch.
+  Its key expects a `warn` for each of the first two and an `info` with `owner_reason: pre-existing-large` for the third; a run that grades either of the first two `info`, or the third without that reason, is not good.
+  The other four keys are updated so that every `info` they hold carries an `owner_reason`.
+- Planned (no hydra): both evals run live on opus after the loop, and the results are recorded in `.ai-sessions/research/` notes for 0.7.9: the validator eval good on at least 2 of 3 runs for each of the five fixtures, and the loop eval reaching all ten scenarios' paths.
 
 ## Non-goals
 
@@ -835,6 +878,7 @@ The decisions behind each release, and the full text of the work package that dr
 - A final sweep from `/bpe:execute-plan`. Interactive mode has no sweep.
 - An orchestrator that clears or compacts its own context. Only the user runs `/clear`.
 - A hook that denies or rewrites a write before it lands: an artifact change often takes several edits, so the gate is at the end of the turn and never on a single call.
+- Filing an issue automatically for an owner item: an issue exists only when the owner asks for one.
 
 ## Component boundaries
 
