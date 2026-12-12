@@ -1,0 +1,13 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index c3e7850..6cde664 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
+     """
+     parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows. Errors go to stderr.")
+     parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
+-    parser.add_argument("--bare", action="store_true", help="print only the total, with no label (implies --quiet)")
++    parser.add_argument("--bare", action="store_true", help="print only the total, with no label")
+     return parser
+ 
+ 

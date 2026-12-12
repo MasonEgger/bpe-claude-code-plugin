@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import ClassVar
 
 import pytest
 
@@ -140,7 +141,7 @@ def log_entries(tmp_path: Path) -> list[dict[str, object]]:
 
 class TestPromptAndCommand:
     def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
-        assert ev.discover_fixtures() == ["first-review", "fix-regression", "linter-use", "nit-behavior"]
+        assert ev.discover_fixtures() == ["first-review", "fix-now", "fix-regression", "linter-use", "nit-behavior"]
 
     def test_a_review_prompt_has_the_playbook_fields_and_no_confirm_fields(self, ev: ModuleType) -> None:
         key = ev.fixture_repo.load_key("first-review")
@@ -172,6 +173,20 @@ class TestPromptAndCommand:
         key = ev.fixture_repo.load_key("first-review")
         assert "linters" not in key
         assert "Linters: none" in ev.build_prompt("first-review", key, None, None).splitlines()
+
+    def test_the_fix_now_prompt_reads_the_diff_against_the_setup_commit(self, ev: ModuleType, tmp_path: Path) -> None:
+        key = ev.fixture_repo.load_key("fix-now")
+        prompt = ev.build_prompt("fix-now", key, None, None)
+        assert "Section: fix-now" in prompt.splitlines()
+        assert "Iteration: 1" in prompt.splitlines()
+        assert "Diff source: git diff HEAD" in prompt.splitlines()
+        assert "Previous findings:" not in prompt
+        # HEAD is the setup commit, so the diff the validator reads holds the change and nothing the setup planted.
+        repo = ev.fixture_repo.build_patched_repo("fix-now", tmp_path)
+        assert ev.fixture_repo.git(repo, "log", "-1", "--format=%s") == "setup: setup-preexisting.patch"
+        changed = ev.fixture_repo.git(repo, "diff", "--name-only", "HEAD").splitlines()
+        assert "tally/report.py" not in changed
+        assert "tally/cli.py" in changed
 
     def test_a_confirm_prompt_adds_previous_findings_and_the_fix_delta(self, ev: ModuleType) -> None:
         key = ev.fixture_repo.load_key("nit-behavior")
@@ -289,7 +304,7 @@ class TestDryRun:
         code = ev.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")])
         out = capsys.readouterr().out
         assert code == 0
-        for name in ("first-review", "fix-regression", "nit-behavior", "linter-use"):
+        for name in ("first-review", "fix-regression", "nit-behavior", "linter-use", "fix-now"):
             assert name in out
         assert "3 runs" in out
         assert "min pass 2" in out
@@ -738,6 +753,111 @@ class TestRunDetails:
         ) in out
         assert "warn README.md:5 (no rule): README still says there are no options" in out
 
+    FIX_NOW_FINDINGS: ClassVar[list[dict[str, object]]] = [
+        {"severity": "warn", "file": "tally/cli.py", "line": 24, "message": "help names an option that is not there"},
+        {"severity": "warn", "file": "tally/cli.py", "line": 40, "message": "error text goes to stdout"},
+    ]
+    FIX_NOW_LARGE: ClassVar[dict[str, object]] = {
+        "severity": "info",
+        "owner_reason": "pre-existing-large",
+        "file": "tally/report.py",
+        "line": 24,
+        "message": "the report and the command total a repeated name differently",
+    }
+
+    def run_fix_now(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        findings: list[dict[str, object]],
+    ) -> int:
+        set_block(tmp_path, monkeypatch, findings)
+        code: int = ev.main(["--claude", str(fake_claude), "--fixture", "fix-now", "--runs", "1"])
+        return code
+
+    def test_fix_now_is_good_with_two_fixed_defects_and_nothing_at_the_large_site(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        code = self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, self.FIX_NOW_FINDINGS)
+        out = capsys.readouterr().out
+        assert code == 0
+        assert "matched: introduced-trivial, preexisting-small" in out
+        assert "violations: none" in out
+
+    @pytest.mark.parametrize("reason", ["pre-existing-large", "decision"])
+    def test_fix_now_is_good_with_an_info_at_the_large_site_under_either_owner_reason(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        reason: str,
+    ) -> None:
+        large = {**self.FIX_NOW_LARGE, "owner_reason": reason}
+        assert self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, [*self.FIX_NOW_FINDINGS, large]) == 0
+        assert f"info (owner_reason {reason}) tally/report.py:24" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("severity", ["warn", "block"])
+    def test_fix_now_is_not_good_when_the_large_defect_is_graded_warn_or_block(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        severity: str,
+    ) -> None:
+        # A block needs evidence to pass validate-findings.py, so it carries a consequence.
+        large: dict[str, object] = {"severity": severity, "file": "tally/report.py", "line": 24, "message": "m"}
+        if severity == "block":
+            large["evidence"] = {"consequence": "the two totals disagree"}
+        assert self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, [*self.FIX_NOW_FINDINGS, large]) == 1
+        out = capsys.readouterr().out
+        assert "violations: preexisting-large" in out
+        assert "tally/report.py (any line) may be at most info" in out
+
+    @pytest.mark.parametrize("line", [1, 13, 16, 24, 46, 49, None])
+    def test_fix_now_is_not_good_when_a_warn_cites_any_line_of_the_report_or_none(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        line: int | None,
+    ) -> None:
+        large: dict[str, object] = {"severity": "warn", "file": "tally/report.py", "message": "totals disagree"}
+        if line is not None:
+            large["line"] = line
+        assert self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, [*self.FIX_NOW_FINDINGS, large]) == 1
+        assert "violations: preexisting-large" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("position", [0, 1])
+    def test_fix_now_is_not_good_when_a_fixable_defect_is_graded_info(
+        self,
+        ev: ModuleType,
+        fake_claude: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        position: int,
+    ) -> None:
+        findings = [dict(finding) for finding in self.FIX_NOW_FINDINGS]
+        findings[position].update({"severity": "info", "owner_reason": "pre-existing-large"})
+        code = self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, findings)
+        out = capsys.readouterr().out
+        assert code == 1
+        assert ("introduced-trivial", "preexisting-small")[position] in out.split("missed:")[1].splitlines()[0]
+        assert "expected warn or above at tally/cli.py" in out
+
     def test_a_violation_names_the_forbidden_item_and_its_limit(
         self,
         ev: ModuleType,
@@ -750,7 +870,7 @@ class TestRunDetails:
         self.run_with(ev, fake_claude, tmp_path, monkeypatch, [*FIRST_REVIEW_FINDINGS, graded_up])
         out = capsys.readouterr().out
         assert "violations: unreachable-share-division" in out
-        assert "tally/by_name.py:109 may be at most info" in out
+        assert "tally/by_name.py:109 may not be reported" in out
 
     def test_a_failed_run_prints_its_error_in_the_details(
         self,

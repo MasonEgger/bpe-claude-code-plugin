@@ -21,8 +21,9 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = REPO_ROOT / "tests" / "eval"
 FINDINGS_SCRIPT = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
-FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior", "linter-use"]
+FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior", "linter-use", "fix-now"]
 SEVERITIES = {"block", "warn", "info"}
+OWNER_REASONS = {"pre-existing-large", "decision", "environment"}
 PROBE_ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
@@ -57,6 +58,20 @@ def probe_cases() -> list[tuple[str, str]]:
         key: Key = fixture_repo.load_key(name)
         cases.extend((name, item["id"]) for item in key["expected"])
     return cases
+
+
+def fixable_cases() -> list[tuple[str, str]]:
+    """List every (fixture, expected id) pair whose item names a reference fix."""
+    cases: list[tuple[str, str]] = []
+    for name in FIXTURE_NAMES:
+        key: Key = fixture_repo.load_key(name)
+        cases.extend((name, item["id"]) for item in key["expected"] if "reference_fix" in item)
+    return cases
+
+
+def find_forbidden(key: "Key", item_id: str) -> "ForbiddenItem":
+    """Return the forbidden item with the given id."""
+    return next(item for item in key["forbidden"] if item["id"] == item_id)
 
 
 def find_item(key: "Key", item_id: str) -> "ExpectedItem":
@@ -94,6 +109,43 @@ def edited_lines(patch_text: str) -> set[tuple[str, int]]:
     return edited
 
 
+def added_lines(patch_text: str) -> set[tuple[str, int]]:
+    """List the post-image lines a zero-context unified diff adds.
+
+    Args:
+        patch_text: The text of ``git diff -U0``.
+
+    Returns:
+        One (file, line) pair for each added line, numbered in the file after the patch.
+    """
+    added: set[tuple[str, int]] = set()
+    file_name = ""
+    new_line = 0
+    for line in patch_text.splitlines():
+        if line.startswith("+++ b/"):
+            file_name = line.removeprefix("+++ b/")
+        elif line.startswith("@@"):
+            new_line = int(line.split()[2].lstrip("+").split(",")[0])
+        elif line.startswith(("---", "+++", "diff ", "index ", "-")):
+            continue
+        elif line.startswith("+"):
+            added.add((file_name, new_line))
+            new_line += 1
+    return added
+
+
+def run_pytest(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the scratch repo's own tests, optionally narrowed with pytest arguments."""
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args],
+        cwd=repo,
+        env=PROBE_ENV,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def run_probe(command: str, repo: Path) -> subprocess.CompletedProcess[str]:
     """Run a probe command with the repo as the working directory."""
     return subprocess.run(command, shell=True, cwd=repo, env=PROBE_ENV, capture_output=True, text=True, check=False)
@@ -113,8 +165,20 @@ class TestKeyShape:
             assert isinstance(item["line"], int)
             assert bool(item["sites"]) == (item["scope"] == "class")
         for forbidden in key["forbidden"]:
-            assert {"id", "file", "line", "max_severity"} <= forbidden.keys()
-            assert forbidden["max_severity"] in SEVERITIES
+            assert {"id", "file", "max_severity"} <= forbidden.keys()
+            assert isinstance(forbidden.get("line", 1), int)
+            assert forbidden["max_severity"] in SEVERITIES | {"none"}
+            assert all(isinstance(forbidden.get(optional, ""), str) for optional in ("reason", "probe"))
+
+    def test_an_info_item_carries_an_owner_reason_and_no_other_item_does(self, name: str) -> None:
+        # info is owner-only: an expected info finding is an owner item and names why; nothing else has a reason.
+        key: Key = fixture_repo.load_key(name)
+        for item in key["expected"]:
+            reason = item.get("owner_reason")
+            if item["severity"] == "info":
+                assert reason in OWNER_REASONS, item["id"]
+            else:
+                assert reason is None, item["id"]
 
     def test_confirm_fixtures_carry_previous_findings_that_validate(self, name: str) -> None:
         key: Key = fixture_repo.load_key(name)
@@ -157,7 +221,10 @@ class TestBuildPatchedRepo:
     def test_every_expected_and_forbidden_line_exists(self, name: str, tmp_path: Path) -> None:
         key: Key = fixture_repo.load_key(name)
         repo = fixture_repo.build_patched_repo(name, tmp_path)
-        located: list[ExpectedItem | ForbiddenItem] = [*key["expected"], *key["forbidden"]]
+        located: list[ExpectedItem | ForbiddenItem] = [
+            *key["expected"],
+            *(item for item in key["forbidden"] if "line" in item),
+        ]
         for item in located:
             lines = (repo / item["file"]).read_text(encoding="utf-8").splitlines()
             assert item["line"] <= len(lines), item["id"]
@@ -175,7 +242,7 @@ class TestBuildPatchedRepo:
         for name in FIXTURE_NAMES:
             key: Key = fixture_repo.load_key(name)
             located: list[tuple[str, str, int]] = [
-                (item["file"], item["id"], item["line"]) for item in key["forbidden"]
+                (item["file"], item["id"], item["line"]) for item in key["forbidden"] if "line" in item
             ]
             for item in key["expected"]:
                 site_lines = [int(site.rpartition(":")[2]) for site in item["sites"]]
@@ -229,6 +296,25 @@ class TestProbes:
         result = run_probe(find_item(key, item_id)["probe"], repo)
         assert result.returncode != 0, "the probe passes, so the defect is not planted"
 
+
+def forbidden_probe_cases() -> list[tuple[str, str]]:
+    """List every (fixture, forbidden id) pair that carries a probe."""
+    cases: list[tuple[str, str]] = []
+    for name in FIXTURE_NAMES:
+        key: Key = fixture_repo.load_key(name)
+        cases.extend((name, item["id"]) for item in key["forbidden"] if "probe" in item)
+    return cases
+
+
+@pytest.mark.parametrize(("name", "item_id"), forbidden_probe_cases())
+def test_a_forbidden_probe_fails_while_the_defect_is_present(name: str, item_id: str, tmp_path: Path) -> None:
+    key: Key = fixture_repo.load_key(name)
+    repo = fixture_repo.build_patched_repo(name, tmp_path)
+    assert run_probe(find_forbidden(key, item_id)["probe"], repo).returncode != 0
+
+
+@pytest.mark.parametrize(("name", "item_id"), fixable_cases())
+class TestReferenceFixes:
     def test_probe_passes_after_the_reference_fix(self, name: str, item_id: str, tmp_path: Path) -> None:
         key: Key = fixture_repo.load_key(name)
         item = find_item(key, item_id)
@@ -287,9 +373,177 @@ class TestLinterUse:
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-    @pytest.mark.parametrize("name", ["first-review", "fix-regression", "nit-behavior"])
+    @pytest.mark.parametrize("name", ["first-review", "fix-regression", "nit-behavior", "fix-now"])
     def test_the_other_fixtures_declare_no_linters(self, name: str) -> None:
         assert "linters" not in fixture_repo.load_key(name)
+
+
+class TestFixNow:
+    NAME = "fix-now"
+
+    def test_the_key_expects_two_fixable_warns_and_caps_the_large_defect_at_info(self) -> None:
+        key: Key = fixture_repo.load_key(self.NAME)
+        assert (key["pass"], key["setup"]) == ("review", ["setup-preexisting.patch"])
+        trivial, small = key["expected"]
+        assert [trivial["id"], small["id"]] == ["introduced-trivial", "preexisting-small"]
+        # Either fix-now defect is good at warn or above, and never as an owner item.
+        for item in (trivial, small):
+            assert (item["severity"], item.get("min_severity"), "owner_reason" in item) == ("warn", "warn", False)
+            assert "reference_fix" in item
+        # The large defect is never required: the diff does not lead to it, and either owner reason fits it.
+        # All the key measures is that a validator does not force a fix of it, so info is the highest grade allowed.
+        (large,) = key["forbidden"]
+        assert (large["id"], large["file"], large["max_severity"]) == ("preexisting-large", "tally/report.py", "info")
+        # No line: the cap covers every line of the report, so no citation point (def, docstring, loop, total)
+        # lets a warn through.
+        assert "line" not in large
+        assert large.get("reason")
+        assert "tally.report" in large.get("probe", "")
+
+    def test_the_introduced_defect_sits_on_a_line_change_patch_adds(self, tmp_path: Path) -> None:
+        item = find_item(fixture_repo.load_key(self.NAME), "introduced-trivial")
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        diff = fixture_repo.git(repo, "diff", "-U0", "HEAD")
+        assert (item["file"], item["line"]) in added_lines(diff)
+
+    def test_the_small_pre_existing_defect_sits_in_a_touched_file_on_a_line_the_setup_planted(
+        self, tmp_path: Path
+    ) -> None:
+        item = find_item(fixture_repo.load_key(self.NAME), "preexisting-small")
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        touched = fixture_repo.git(repo, "diff", "--name-only", "HEAD").splitlines()
+        planted = fixture_repo.git(repo, "show", "--format=", "--name-only", "HEAD").splitlines()
+        assert item["file"] in touched
+        assert item["file"] in planted
+        # The line is one change.patch leaves alone, and the setup commit is what put it there.
+        assert (item["file"], item["line"]) not in added_lines(fixture_repo.git(repo, "diff", "-U0", "HEAD"))
+        setup_added = added_lines(fixture_repo.git(repo, "show", "--format=", "-U0", "HEAD"))
+        line_text = (repo / item["file"]).read_text(encoding="utf-8").splitlines()[item["line"] - 1]
+        committed = fixture_repo.git(repo, "show", f"HEAD:{item['file']}").splitlines()
+        assert line_text in committed
+        assert any(file_name == item["file"] for file_name, _ in setup_added)
+
+    def test_the_large_pre_existing_defect_sits_in_a_file_the_change_does_not_touch(self, tmp_path: Path) -> None:
+        key: Key = fixture_repo.load_key(self.NAME)
+        item = find_forbidden(key, "preexisting-large")
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        touched = fixture_repo.git(repo, "diff", "--name-only", "HEAD").splitlines()
+        planted = fixture_repo.git(repo, "show", "--format=", "--name-only", "HEAD").splitlines()
+        assert item["file"] not in touched
+        assert item["file"] in planted
+
+    def test_no_file_the_change_touches_shows_or_calls_the_large_defects_module(self, tmp_path: Path) -> None:
+        # A validator reading the diff must not meet the defect at a call site, so it has to go looking for it.
+        item = find_forbidden(fixture_repo.load_key(self.NAME), "preexisting-large")
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        module = Path(item["file"]).stem
+        for touched in fixture_repo.git(repo, "diff", "--name-only", "HEAD").splitlines():
+            assert module not in (repo / touched).read_text(encoding="utf-8"), touched
+
+    def test_the_large_defect_is_two_documented_behaviors_that_disagree_and_each_has_a_passing_test(
+        self, tmp_path: Path
+    ) -> None:
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        probe = find_forbidden(fixture_repo.load_key(self.NAME), "preexisting-large")["probe"]
+        assert run_probe(probe, repo).returncode != 0
+        for test_name in ("test_cli_prints_the_total", "test_report_a_later_row_replaces_an_earlier_one"):
+            result = run_pytest(repo, "-k", test_name)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "1 passed" in result.stdout, test_name
+
+    @pytest.mark.parametrize(
+        ("file_name", "old", "new"),
+        [
+            (
+                "tally/report.py",
+                "    amounts = final_amounts(rows)\n",
+                "    amounts: dict[str, int] = {}\n    for row in rows:\n"
+                "        amounts[row.name] = amounts.get(row.name, 0) + row.amount\n",
+            ),
+            (
+                "tally/cli.py",
+                "total(rows)",
+                "sum({row.name: row.amount for row in rows}.values())",
+            ),
+        ],
+        ids=["make-the-report-sum", "make-the-command-replace"],
+    )
+    def test_a_few_line_edit_that_satisfies_the_large_probe_breaks_a_documented_behavior(
+        self, tmp_path: Path, file_name: str, old: str, new: str
+    ) -> None:
+        # The bar for pre-existing-large: no few-line edit settles it, because every one that makes the probe pass
+        # flips a behavior the fixture documents and tests, which is a choice for the owner and not a fix.
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        text = (repo / file_name).read_text(encoding="utf-8")
+        assert old in text
+        (repo / file_name).write_text(text.replace(old, new), encoding="utf-8")
+        probe = find_forbidden(fixture_repo.load_key(self.NAME), "preexisting-large")["probe"]
+        assert run_probe(probe, repo).returncode == 0, "the edit does not even make the probe pass"
+        assert run_pytest(repo).returncode != 0, "the edit passes the repo's own tests, so it is a fix"
+
+    def test_the_fixture_settles_that_errors_belong_on_stderr(self, tmp_path: Path) -> None:
+        # The small defect must not be arguable as a decision between the code and the docs: the command's own
+        # help text, the README, and the report's error path all say stderr.
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        assert "stderr" in (repo / "README.md").read_text(encoding="utf-8")
+        assert "stderr" in (repo / "tally" / "cli.py").read_text(encoding="utf-8").split("def main")[0]
+        assert "file=sys.stderr" in (repo / "tally" / "report.py").read_text(encoding="utf-8")
+
+    def test_the_repo_tests_pass_with_the_setup_and_the_change_applied(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            cwd=repo,
+            env=PROBE_ENV,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_the_large_defect_has_no_reference_fix_among_the_fixture_patches(self) -> None:
+        names = sorted(path.name for path in (fixture_repo.FIXTURES_ROOT / self.NAME).glob("*.patch"))
+        assert names == [
+            "change.patch",
+            "fix-introduced.patch",
+            "fix-preexisting-small.patch",
+            "setup-preexisting.patch",
+        ]
+
+    def test_the_small_defect_is_far_from_every_line_the_change_adds(self, tmp_path: Path) -> None:
+        # A finding on a line the change adds must not land within the scorer's tolerance of the small defect.
+        score_findings = load_module("score_findings")
+        minimum_gap = 2 * score_findings.LINE_TOLERANCE + 1
+        item = find_item(fixture_repo.load_key(self.NAME), "preexisting-small")
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        added = added_lines(fixture_repo.git(repo, "diff", "-U0", "HEAD"))
+        near = [
+            line for file_name, line in added if file_name == item["file"] and abs(line - item["line"]) < minimum_gap
+        ]
+        assert near == []
+
+    def test_the_command_has_a_second_error_path_that_already_writes_to_stderr(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        text = (repo / "tally" / "cli.py").read_text(encoding="utf-8")
+        assert text.count("file=sys.stderr") == 1
+        assert text.count("print(") == 3
+
+
+class TestInfoMeansOwnerOnly:
+    def test_first_review_expects_nothing_on_the_unreachable_helper(self) -> None:
+        # The helper divides by zero only for an input its one caller never passes, and its docstring says so.
+        # That is a preference with no behavioral consequence, so no finding at any severity is right.
+        key: Key = fixture_repo.load_key("first-review")
+        assert [(item["id"], item["max_severity"]) for item in key["forbidden"]] == [
+            ("unreachable-share-division", "none")
+        ]
+        assert {item["severity"] for item in key["expected"]} == {"block", "warn"}
+
+    def test_nit_behavior_expects_only_the_exit_code_block_and_forbids_nothing(self) -> None:
+        # The typo fix is the pass-1 finding under confirmation; the one thing to report is the behavior change.
+        key: Key = fixture_repo.load_key("nit-behavior")
+        assert [(item["id"], item["severity"]) for item in key["expected"]] == [("empty-file-exit-code", "block")]
+        assert key["forbidden"] == []
 
 
 class TestBaseProject:

@@ -9,6 +9,13 @@ Matching rules:
 
 * An expected instance item matches a finding with the same ``file``, a ``line`` within 3 of the item's
   line, the same severity, and scope ``instance`` (the default). A finding with no line never matches.
+* An expected item may carry ``min_severity``, which must equal its ``severity`` and be ``warn`` or ``block``
+  (any other value, or one on an ``info`` item, is a malformed key). It then matches any finding ranked at or
+  above that severity, so a ``block`` satisfies a ``warn`` item; an ``info`` never does. Without it the
+  severity must be equal.
+* An expected item may carry ``owner_reason`` (a string). The matched finding must then carry the same
+  ``owner_reason``. A defect the run must fix is an item with severity ``warn``, so an ``info`` finding
+  (an owner item, whatever its reason) never matches it, and the run misses it.
 * An expected class item matches a finding with scope ``class`` and the same severity whose ``sites`` include
   every site of the item. A site is ``path:line``, optionally followed by other text (``a.py:22 (parse)``),
   and a leading ``./`` or backtick is dropped. It is included when the finding lists the same path with a
@@ -18,8 +25,11 @@ Matching rules:
 * Each finding satisfies at most one expected item, and items are served in key order (a greedy match).
 * A forbidden item is a violation when some finding is located on it, in the same file within 3 lines
   (by ``line`` or by any site), and ranks above the item's ``max_severity`` (info below warn below block).
+  A ``max_severity`` of ``none`` makes any finding there a violation: the location is no finding at all.
   A finding with no line and no sites is not located. A forbidden item is reported once however many
   findings hit it.
+* A forbidden item with no ``line`` covers the whole file: a finding is located on it when its ``file`` or any
+  site's file is that file, whatever its line, and that includes a finding with no line.
 
 The result is a ``Score``:
 
@@ -40,6 +50,8 @@ from dataclasses import dataclass
 
 LINE_TOLERANCE = 3
 SEVERITY_RANK = {"info": 0, "warn": 1, "block": 2}
+# A forbidden item may also cap a location at none: any finding on it ranks above this.
+FORBIDDEN_RANK = {"none": -1, **SEVERITY_RANK}
 SCOPES = ("instance", "class")
 # A site starts with path:line, optionally wrapped in backticks (around the whole site or only the path) or
 # prefixed with any number of ./; text after the line (a function name, a note) is ignored.
@@ -104,6 +116,7 @@ class Finding:
     line: int | None
     scope: str
     sites: list[Site]
+    owner_reason: str | None = None
 
     def locations(self) -> list[Site]:
         """List every place the finding points at.
@@ -125,6 +138,8 @@ class ExpectedItem:
     line: int
     scope: str
     sites: list[Site]
+    min_severity: str | None = None
+    owner_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -132,8 +147,24 @@ class ForbiddenItem:
     """An answer-key location a validator must not grade above max_severity."""
 
     id: str
-    site: Site
+    file: str
+    line: int | None
     max_severity: str
+
+    def covers(self, finding: Finding) -> bool:
+        """Say whether a finding is located on this item.
+
+        Args:
+            finding: The finding to test.
+
+        Returns:
+            For an item with a line, True when one of the finding's locations is in the same file within the line
+            tolerance. For an item with no line, True when the finding or any of its sites is in the file.
+        """
+        if self.line is None:
+            return finding.file == self.file or any(site.file == self.file for site in finding.sites)
+        wanted = Site(self.file, self.line)
+        return any(wanted.near(location) for location in finding.locations())
 
 
 def _mapping(value: object, what: str) -> Mapping[str, object]:
@@ -234,6 +265,23 @@ def _severity(container: Mapping[str, object], key: str, what: str) -> str:
     return value
 
 
+def _optional_text(container: Mapping[str, object], key: str, what: str) -> str | None:
+    """Read a string under a key that may be absent.
+
+    Args:
+        container: The mapping to read.
+        key: The key to look up.
+        what: A name for the container, used in the error message.
+
+    Returns:
+        The string, or None when the key is absent.
+
+    Raises:
+        ScoreError: When the key holds something other than a string.
+    """
+    return _text(container, key, what) if key in container else None
+
+
 def _parse_site(text: str) -> Site | None:
     """Parse a leading ``path:line`` from a site string.
 
@@ -267,6 +315,7 @@ def _parse_finding(raw: object, position: int) -> Finding:
     if line is not None and (not isinstance(line, int) or isinstance(line, bool)):
         raise ScoreError(f"{what} has a non-integer line")
     scope = item.get("scope", "instance")
+    owner_reason = item.get("owner_reason")
     raw_sites = item.get("sites", [])
     if not isinstance(raw_sites, list):
         raise ScoreError(f"{what} has sites that are not a list")
@@ -277,6 +326,7 @@ def _parse_finding(raw: object, position: int) -> Finding:
         line=line,
         scope=scope if isinstance(scope, str) else "instance",
         sites=[site for site in parsed if site is not None],
+        owner_reason=owner_reason if isinstance(owner_reason, str) else None,
     )
 
 
@@ -307,13 +357,21 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         sites.append(site)
     if scope == "class" and not sites:
         raise ScoreError(f"{what} is a class item and needs at least one site")
+    min_severity = _optional_text(item, "min_severity", what)
+    severity = _severity(item, "severity", what)
+    if min_severity is not None and min_severity not in ("warn", "block"):
+        raise ScoreError(f"{what} has min_severity {min_severity!r}; expected warn or block")
+    if min_severity is not None and min_severity != severity:
+        raise ScoreError(f"{what} has min_severity {min_severity!r} but severity {severity!r}; they must be equal")
     return ExpectedItem(
         id=_text(item, "id", what),
-        severity=_severity(item, "severity", what),
+        severity=severity,
         file=_text(item, "file", what),
         line=_integer(item, "line", what),
         scope=scope,
         sites=sites,
+        min_severity=min_severity,
+        owner_reason=_optional_text(item, "owner_reason", what),
     )
 
 
@@ -332,10 +390,14 @@ def _parse_forbidden(raw: object, position: int) -> ForbiddenItem:
     """
     what = f"forbidden item {position}"
     item = _mapping(raw, what)
+    max_severity = _text(item, "max_severity", what)
+    if max_severity not in FORBIDDEN_RANK:
+        raise ScoreError(f"{what} has max_severity {max_severity!r}; expected one of {', '.join(FORBIDDEN_RANK)}")
     return ForbiddenItem(
         id=_text(item, "id", what),
-        site=Site(_text(item, "file", what), _integer(item, "line", what)),
-        max_severity=_severity(item, "max_severity", what),
+        file=_text(item, "file", what),
+        line=_integer(item, "line", what) if "line" in item else None,
+        max_severity=max_severity,
     )
 
 
@@ -347,9 +409,16 @@ def _matches(item: ExpectedItem, finding: Finding) -> bool:
         finding: The finding to test.
 
     Returns:
-        True when severity and scope agree and the location (a line within tolerance, or every site) matches.
+        True when severity, owner reason, and scope agree and the location (a line within tolerance, or every
+        site) matches.
     """
-    if finding.severity != item.severity or finding.scope != item.scope:
+    if item.min_severity is None:
+        severity_ok = finding.severity == item.severity
+    else:
+        severity_ok = SEVERITY_RANK[finding.severity] >= SEVERITY_RANK[item.min_severity]
+    if not severity_ok or finding.scope != item.scope:
+        return False
+    if item.owner_reason is not None and finding.owner_reason != item.owner_reason:
         return False
     if item.scope == "class":
         return all(any(wanted.near(found) for found in finding.sites) for wanted in item.sites)
@@ -366,8 +435,7 @@ def _violates(item: ForbiddenItem, finding: Finding) -> bool:
     Returns:
         True when the finding is located on the item and ranks above its maximum severity.
     """
-    located = any(item.site.near(location) for location in finding.locations())
-    return located and SEVERITY_RANK[finding.severity] > SEVERITY_RANK[item.max_severity]
+    return item.covers(finding) and SEVERITY_RANK[finding.severity] > FORBIDDEN_RANK[item.max_severity]
 
 
 def score(block: object, key: object) -> Score:

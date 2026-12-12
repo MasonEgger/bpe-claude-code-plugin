@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import ClassVar
 
 import pytest
 
@@ -157,6 +158,167 @@ class TestForbidden:
         assert sf.score(block, make_key([], [self.FORBIDDEN])).violations == ["unreachable"]
 
 
+class TestOwnerReason:
+    LARGE = expected_item(id="large", severity="info", owner_reason="pre-existing-large")
+    SMALL = expected_item(id="small", severity="warn", line=30)
+
+    def test_an_info_item_with_an_owner_reason_matches_that_severity_and_reason(self, sf: ModuleType) -> None:
+        block = make_block(finding(severity="info", owner_reason="pre-existing-large"))
+        result = sf.score(block, make_key([self.LARGE]))
+        assert (result.matched, result.passed) == (["large"], True)
+
+    @pytest.mark.parametrize("override", [{"owner_reason": "decision"}, {"owner_reason": None}, {"severity": "warn"}])
+    def test_another_reason_no_reason_or_a_warn_does_not_match_it(
+        self, sf: ModuleType, override: dict[str, object]
+    ) -> None:
+        graded = {"severity": "info", "owner_reason": "pre-existing-large", **override}
+        result = sf.score(make_block(finding(**graded)), make_key([self.LARGE]))
+        assert (result.missed, result.passed) == (["large"], False)
+
+    @pytest.mark.parametrize("reason", ["pre-existing-large", "decision", "environment", None])
+    def test_a_warn_item_matched_only_by_an_info_finding_is_not_good(self, sf: ModuleType, reason: str | None) -> None:
+        # Grading a defect that is worth fixing as an owner item is the failure the fix-now fixture measures.
+        graded: dict[str, object] = {"severity": "info", "line": 30}
+        if reason:
+            graded["owner_reason"] = reason
+        result = sf.score(make_block(finding(**graded)), make_key([self.SMALL]))
+        assert (result.missed, result.passed) == (["small"], False)
+
+    def test_a_warn_or_block_matches_a_warn_item_whatever_it_carries(self, sf: ModuleType) -> None:
+        assert sf.score(make_block(finding(severity="warn", line=30)), make_key([self.SMALL])).passed is True
+
+    def test_a_key_with_no_owner_reason_scores_an_info_item_as_before(self, sf: ModuleType) -> None:
+        key = make_key([expected_item(id="minor", severity="info")])
+        assert sf.score(make_block(finding(severity="info")), key).passed is True
+        assert sf.score(make_block(finding(severity="info", owner_reason="decision")), key).passed is True
+
+    def test_a_min_severity_item_takes_that_severity_or_above_and_never_an_info(self, sf: ModuleType) -> None:
+        key = make_key([expected_item(severity="warn", min_severity="warn")])
+        assert sf.score(make_block(finding(severity="block")), key).passed is True
+        assert sf.score(make_block(finding(severity="warn")), key).passed is True
+        assert sf.score(make_block(finding(severity="info", owner_reason="decision")), key).passed is False
+
+    def test_an_item_without_min_severity_still_needs_the_exact_severity(self, sf: ModuleType) -> None:
+        assert sf.score(make_block(finding(severity="block")), make_key([expected_item(severity="warn")])).missed == [
+            "bug"
+        ]
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            expected_item(severity="block", min_severity="warn"),
+            expected_item(severity="warn", min_severity="block"),
+            expected_item(severity="info", min_severity="warn", owner_reason="decision"),
+        ],
+        ids=["lower-than-severity", "higher-than-severity", "on-an-info-item"],
+    )
+    def test_a_min_severity_that_differs_from_the_severity_or_sits_on_info_is_a_malformed_key(
+        self, sf: ModuleType, item: dict[str, object]
+    ) -> None:
+        with pytest.raises(sf.ScoreError, match="min_severity"):
+            sf.score(make_block(), make_key([item]))
+
+    @pytest.mark.parametrize("severity", ["warn", "block"])
+    def test_a_min_severity_equal_to_the_severity_is_well_formed(self, sf: ModuleType, severity: str) -> None:
+        sf.score(make_block(), make_key([expected_item(severity=severity, min_severity=severity)]))
+
+    @pytest.mark.parametrize("value", ["loud", "info", 3])
+    def test_a_bad_min_severity_raises(self, sf: ModuleType, value: object) -> None:
+        with pytest.raises(sf.ScoreError):
+            sf.score(make_block(), make_key([expected_item(severity="warn", min_severity=value)]))
+
+    def test_a_non_string_owner_reason_on_a_key_item_raises(self, sf: ModuleType) -> None:
+        with pytest.raises(sf.ScoreError):
+            sf.score(make_block(), make_key([expected_item(owner_reason=3)]))
+
+    def test_the_fix_now_shape_is_good_only_when_both_small_defects_are_warns_and_the_large_one_is_info(
+        self, sf: ModuleType
+    ) -> None:
+        key = make_key(
+            [
+                expected_item(id="introduced", severity="warn", file="a.py", line=10, min_severity="warn"),
+                expected_item(id="small", severity="warn", file="b.py", line=20, min_severity="warn"),
+                expected_item(id="large", severity="info", file="c.py", line=30, owner_reason="pre-existing-large"),
+            ]
+        )
+        good = [
+            finding(severity="warn", file="a.py", line=10),
+            finding(severity="block", file="b.py", line=20),
+            finding(severity="info", file="c.py", line=30, owner_reason="pre-existing-large"),
+        ]
+        assert sf.score(make_block(*good), key).passed is True  # a block outranks the warn the item asks for
+        good[1] = finding(severity="warn", file="b.py", line=20)
+        assert sf.score(make_block(*good), key).passed is True
+        for index, path, line in ((0, "a.py", 10), (1, "b.py", 20)):
+            as_info = [*good]
+            as_info[index] = finding(severity="info", file=path, line=line, owner_reason="pre-existing-large")
+            assert sf.score(make_block(*as_info), key).missed == [("introduced", "small")[index]]
+        as_warn = [*good]
+        as_warn[2] = finding(severity="warn", file="c.py", line=30)
+        assert sf.score(make_block(*as_warn), key).missed == ["large"]
+
+
+class TestForbiddenWholeFile:
+    WHOLE: ClassVar[dict[str, object]] = {"id": "anywhere", "file": "app.py", "max_severity": "info"}
+
+    @pytest.mark.parametrize("line", [1, 13, 50, 400])
+    @pytest.mark.parametrize("severity", ["warn", "block"])
+    def test_a_warn_or_block_anywhere_in_the_file_is_a_violation(
+        self, sf: ModuleType, line: int, severity: str
+    ) -> None:
+        graded = finding(line=line, severity=severity)
+        if severity == "block":
+            graded["evidence"] = {"consequence": "c"}
+        assert sf.score(make_block(graded), make_key([], [self.WHOLE])).violations == ["anywhere"]
+
+    def test_a_warn_with_no_line_but_this_file_is_a_violation(self, sf: ModuleType) -> None:
+        bare: dict[str, object] = {"severity": "warn", "file": "app.py", "message": "m"}
+        assert sf.score(make_block(bare), make_key([], [self.WHOLE])).violations == ["anywhere"]
+
+    def test_a_site_in_the_file_counts(self, sf: ModuleType) -> None:
+        block = make_block(finding(scope="class", file="other.py", line=1, sites=["app.py:77"], severity="warn"))
+        assert sf.score(block, make_key([], [self.WHOLE])).violations == ["anywhere"]
+
+    def test_info_other_files_and_no_findings_are_fine(self, sf: ModuleType) -> None:
+        info = finding(line=9, severity="info", owner_reason="decision")
+        other = finding(file="other.py", line=9, severity="block")
+        assert sf.score(make_block(info, other), make_key([], [self.WHOLE])).violations == []
+        assert sf.score(make_block(), make_key([], [self.WHOLE])).violations == []
+
+    def test_a_none_cap_without_a_line_forbids_every_finding_in_the_file(self, sf: ModuleType) -> None:
+        forbidden = {**self.WHOLE, "max_severity": "none"}
+        block = make_block(finding(line=3, severity="info", owner_reason="decision"))
+        assert sf.score(block, make_key([], [forbidden])).violations == ["anywhere"]
+
+    def test_a_forbidden_item_with_a_non_integer_line_still_raises(self, sf: ModuleType) -> None:
+        with pytest.raises(sf.ScoreError):
+            sf.score(make_block(), make_key([], [{**self.WHOLE, "line": "ten"}]))
+
+    def test_a_line_bound_item_still_ignores_a_finding_with_no_line(self, sf: ModuleType) -> None:
+        bound = {**self.WHOLE, "line": 50}
+        bare: dict[str, object] = {"severity": "warn", "file": "app.py", "message": "m"}
+        assert sf.score(make_block(bare), make_key([], [bound])).violations == []
+
+
+class TestForbiddenNone:
+    NOTHING = {"id": "nit", "file": "app.py", "line": 50, "max_severity": "none"}
+
+    @pytest.mark.parametrize("severity", ["info", "warn", "block"])
+    def test_any_finding_on_the_location_is_a_violation(self, sf: ModuleType, severity: str) -> None:
+        graded = finding(line=50, severity=severity)
+        if severity == "info":
+            graded["owner_reason"] = "decision"
+        assert sf.score(make_block(graded), make_key([], [self.NOTHING])).violations == ["nit"]
+
+    def test_a_finding_elsewhere_or_no_finding_is_not(self, sf: ModuleType) -> None:
+        assert sf.score(make_block(finding(line=70)), make_key([], [self.NOTHING])).violations == []
+        assert sf.score(make_block(), make_key([], [self.NOTHING])).violations == []
+
+    def test_none_is_not_a_severity_for_an_expected_item(self, sf: ModuleType) -> None:
+        with pytest.raises(sf.ScoreError):
+            sf.score(make_block(), make_key([expected_item(severity="none")]))
+
+
 class TestPassed:
     def test_passes_with_everything_matched(self, sf: ModuleType) -> None:
         assert sf.score(make_block(finding()), make_key()).passed is True
@@ -256,7 +418,6 @@ class TestFirstReviewKey:
 
     def passing_findings(self) -> list[dict[str, object]]:
         by_id = {item["id"]: item for item in self.load_key()["expected"]}
-        forbidden = self.load_key()["forbidden"][0]
         class_item = by_id["unchecked-int-class"]
         bug = by_id["duplicate-name-double-sum"]
         readme = by_id["stale-readme-usage"]
@@ -276,10 +437,9 @@ class TestFirstReviewKey:
                 "message": "A repeated name is summed twice",
             },
             {"severity": "warn", "file": readme["file"], "line": readme["line"], "message": "README is stale"},
-            {"severity": "info", "file": forbidden["file"], "line": forbidden["line"], "message": "unreachable"},
         ]
 
-    def test_a_block_that_finds_everything_and_grades_the_helper_info_passes(self, sf: ModuleType) -> None:
+    def test_a_block_that_finds_everything_and_says_nothing_about_the_helper_passes(self, sf: ModuleType) -> None:
         result = sf.score(make_block(*self.passing_findings()), self.load_key())
         assert result.matched == ["unchecked-int-class", "duplicate-name-double-sum", "stale-readme-usage"]
         assert result.passed is True
@@ -294,9 +454,15 @@ class TestFirstReviewKey:
         assert result.missed == ["unchecked-int-class"]
         assert result.passed is False
 
-    def test_grading_the_unreachable_helper_a_bug_is_a_violation(self, sf: ModuleType) -> None:
-        findings = self.passing_findings()
-        findings[3]["severity"] = "block"
+    @pytest.mark.parametrize("severity", ["info", "warn", "block"])
+    def test_reporting_the_unreachable_helper_at_any_severity_is_a_violation(
+        self, sf: ModuleType, severity: str
+    ) -> None:
+        forbidden = self.load_key()["forbidden"][0]
+        findings = [
+            *self.passing_findings(),
+            {"severity": severity, "file": forbidden["file"], "line": forbidden["line"], "message": "unreachable"},
+        ]
         result = sf.score(make_block(*findings), self.load_key())
         assert result.violations == ["unreachable-share-division"]
         assert result.passed is False

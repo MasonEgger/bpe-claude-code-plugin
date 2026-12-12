@@ -1,0 +1,132 @@
+diff --git a/README.md b/README.md
+index 6c1ea28..985a5a9 100644
+--- a/README.md
++++ b/README.md
+@@ -4,4 +4,4 @@ Sums the amounts in a CSV file of name,amount rows and prints the totl.
+ 
+ Usage: `python -m tally FILE`. That is the whole interface: it takes no options.
+ 
+-Exit codes: 0 on success, 2 on an unreadable file or a bad row.
++Exit codes: 0 on success, 2 on an unreadable file or a bad row. A message about a bad row or an unreadable file goes to stderr.
+diff --git a/tally/cli.py b/tally/cli.py
+index 677d308..f92db33 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
+     Returns:
+         The parser for the tally command.
+     """
+-    parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows.")
++    parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows. Errors go to stderr.")
+     parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
+     return parser
+ 
+@@ -35,6 +35,10 @@ def main(argv: Sequence[str] | None = None) -> int:
+     """
+     args = build_parser().parse_args(argv)
+ 
++    if not args.file.is_file():
++        print(f"tally: {args.file} is not a file")
++        return EXIT_BAD_INPUT
++
+     try:
+         rows = read_rows(args.file)
+     except (LedgerError, OSError) as error:
+diff --git a/tally/report.py b/tally/report.py
+new file mode 100644
+index 0000000..dfe8e60
+--- /dev/null
++++ b/tally/report.py
+@@ -0,0 +1,54 @@
++# ABOUTME: Month-end report for tally: one line per name, with a later row for a name correcting an earlier one.
++# ABOUTME: Seeded-fixture setup module; it has its own entry point, python -m tally.report FILE.
++"""The tally month-end report."""
++
++import argparse
++import sys
++from collections.abc import Iterable, Sequence
++from pathlib import Path
++
++from tally.ledger import LedgerError, Row, read_rows
++
++
++def final_amounts(rows: Iterable[Row]) -> dict[str, int]:
++    """Return what each name ended the month at.
++
++    A name that appears again is a correction: its later row replaces the earlier one.
++
++    Args:
++        rows: The rows of the month, in file order.
++
++    Returns:
++        Each name's final amount, in the order the names first appeared.
++    """
++    return {row.name: row.amount for row in rows}
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    """Print each name's final amount and their total.
++
++    Args:
++        argv: Command-line arguments without the program name; defaults to sys.argv.
++
++    Returns:
++        The process exit code: 0 on success, 2 on an unreadable file or a bad row.
++    """
++    parser = argparse.ArgumentParser(prog="tally.report", description="Month-end report for a tally CSV.")
++    parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
++    args = parser.parse_args(argv)
++
++    try:
++        rows = read_rows(args.file)
++    except (LedgerError, OSError) as error:
++        print(f"tally.report: {error}", file=sys.stderr)
++        return 2
++
++    amounts = final_amounts(rows)
++    for name, amount in amounts.items():
++        print(f"{name}: {amount}")
++    print(f"total: {sum(amounts.values())}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_report.py b/tests/test_report.py
+new file mode 100644
+index 0000000..259eef1
+--- /dev/null
++++ b/tests/test_report.py
+@@ -0,0 +1,32 @@
++# ABOUTME: Tests for the tally month-end report: final amounts per name and the report totals.
++# ABOUTME: Run only inside a copied scratch repo; the repo's own pytest run skips this directory.
++"""Tests for the tally month-end report."""
++
++from pathlib import Path
++
++import pytest
++from tally.ledger import Row
++from tally.report import final_amounts, main
++
++
++def write_csv(tmp_path: Path, text: str) -> Path:
++    """Write a CSV file under tmp_path and return its path."""
++    path = tmp_path / "ledger.csv"
++    path.write_text(text, encoding="utf-8")
++    return path
++
++
++def test_report_a_later_row_replaces_an_earlier_one() -> None:
++    assert final_amounts([Row("alice", 10), Row("bob", 2), Row("alice", 5)]) == {"alice": 5, "bob": 2}
++
++
++def test_report_prints_each_name_and_the_total(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
++    assert main([str(write_csv(tmp_path, "alice,10\nbob,2\n"))]) == 0
++    assert capsys.readouterr().out == "alice: 10\nbob: 2\ntotal: 12\n"
++
++
++def test_report_prints_the_corrected_amount_for_a_repeated_name(
++    tmp_path: Path, capsys: pytest.CaptureFixture[str]
++) -> None:
++    assert main([str(write_csv(tmp_path, "alice,10\nalice,5\n"))]) == 0
++    assert capsys.readouterr().out == "alice: 5\ntotal: 5\n"

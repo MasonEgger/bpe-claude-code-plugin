@@ -1,0 +1,13 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index c3e7850..77ce01a 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -37,7 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
+     args = build_parser().parse_args(argv)
+ 
+     if not args.file.is_file():
+-        print(f"tally: {args.file} is not a file")
++        print(f"tally: {args.file} is not a file", file=sys.stderr)
+         return EXIT_BAD_INPUT
+ 
+     try:

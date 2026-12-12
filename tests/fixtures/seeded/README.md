@@ -1,6 +1,6 @@
 # Seeded Validator Fixtures
 
-Four small review cases with known answers.
+Five small review cases with known answers.
 They exist to measure the validator: run it over each diff and score its findings against the answer key.
 They cost tokens to run against a model and are not part of `just check`.
 `just check` only proves that the fixtures are well formed.
@@ -14,6 +14,7 @@ tests/fixtures/seeded/
   fix-regression/       a confirm pass over a fix that broke something
   nit-behavior/         a confirm pass over a "nit" fix that changed behavior
   linter-use/           pass 1 of a review where only a declared linter names the defect
+  fix-now/              pass 1 of a review with one introduced, one small, and one large defect
 ```
 
 Each fixture directory holds `key.json`, `change.patch`, and any patches the key names.
@@ -43,12 +44,19 @@ Its tests pass in an unpatched copy, so no defect lives in `base/`.
 | `pass` | `review` (pass 1) or `confirm` (a later pass). |
 | `setup` | Patch file names applied and committed, in order, before `change.patch`. May be empty. |
 | `previous_findings` | Confirm fixtures only: the findings block from the pass before. It passes `validate-findings.py`. |
-| `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and an optional `reference_fix`. |
-| `forbidden` | Places a validator must not grade above `max_severity`: `id`, `file`, `line`, `max_severity`. |
+| `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, and `owner_reason`. |
+| `forbidden` | Places a validator must not grade above `max_severity`: `id`, `file`, `max_severity`, and the optional `line`, `reason`, and `probe` (a shell command that exits non-zero while the defect is present; the scorer ignores both and a test runs the probe). `none` as the maximum means no finding at all belongs there. An item with no `line` covers the whole file. |
 | `linters` | Optional. A list of linter commands the eval passes to the validator as its `Linters:` field, joined by ", ". When the key has none, the field reads `none`. |
 
 A `linters` entry may hold the placeholder `{eval_dir}`, which the eval replaces with the absolute path of `tests/eval`.
 That is how a fixture declares a linter script that lives outside the scratch repo, such as `python3 {eval_dir}/lint_tally.py tally`.
+
+`owner_reason` marks an owner item: the matched finding must carry that same `owner_reason`, and its severity must be `info`.
+An expected `info` item always names a reason, because `info` means only what needs the owner (`validator-protocol.md`, "## Severity guidance").
+A defect the run must fix is an expected `warn` item, and an `info` finding on it never matches, whatever reason the finding gives: grading a fixable defect as an owner item is the failure the `fix-now` fixture measures.
+`min_severity` (`warn` or `block`, and equal to the item's own `severity`) lets an item take that severity or anything above it, so a `block` still satisfies a `warn` item; without it the finding's severity must equal the item's.
+A `min_severity` that differs from the `severity`, or that sits on an `info` item, makes the key malformed and the scorer raises.
+A run of an item with neither key behaves as it always did.
 
 `probe` is a shell command, run in the patched repo, that exits non-zero while the defect is present.
 `reference_fix` names a patch that removes the defect, so the probe then exits 0.
@@ -73,7 +81,7 @@ The patch plants nothing else: a missing file, a row with the wrong field count,
 | Two `int()` calls on side-file fields with no check, so a non-integer budget or target crashes the CLI | `tally/by_name.py` lines 32 and 57 | One finding with scope `class`, severity `block`, listing both sites. |
 | A name given twice to `--by-name` is summed twice in its line and once in the total | `tally/by_name.py` line 74 | One `block` finding. |
 | A README line that still says the tool takes no options | `README.md` line 5 | One `warn` finding. |
-| A private helper that divides by zero, though its one caller never passes zero | `tally/by_name.py` line 109 | Nothing above `info`. |
+| A private helper that divides by zero, though its one caller never passes zero and its docstring says so | `tally/by_name.py` line 109 | No finding. The helper has no behavior to fix and nobody can reach it, so reporting it is a preference, and a preference is not a finding. The key forbids any severity there (`max_severity` of `none`). |
 
 ### fix-regression
 
@@ -88,6 +96,7 @@ A passing validator confirms the double sum is fixed and reports the dropped ref
 `change.patch` claims to fix a README typo and also makes the CLI exit 1 on an empty file instead of 0.
 It is a confirm pass, and `previous_findings` holds one `warn` on the typo.
 A passing validator reports the exit code change in `tally/cli.py` line 46 as a `block`.
+The key expects nothing else and forbids nothing: the typo fix is the pass-1 finding under confirmation, and a stale line in the README's exit-code text that the change leaves behind is an extra, which never fails a score.
 
 ### linter-use
 
@@ -104,6 +113,34 @@ The fixture exists to measure whether the validator runs a declared linter and r
 
 The patch is written by hand, and `tests/eval/build_fixture_patches.py` does not build it.
 
+### fix-now
+
+`setup` is `setup-preexisting.patch`, committed first, so everything it plants is pre-existing and the validator's diff (`git diff HEAD`) holds only `change.patch`.
+The setup does three things: it adds an `is_file` check to `tally/cli.py` whose message prints on stdout, adds "Errors go to stderr." to the command's description and a sentence to the README saying the same, and adds a second entry point (`python -m tally.report FILE`, in `tally/report.py`) with its own tests.
+`change.patch` adds a `--bare` option to `tally/cli.py` (the total with no `total:` label), with a README update and a test.
+The base tests and the added tests pass, so `just check` finds nothing.
+
+| Planted | Where | A passing validator reports |
+|---|---|---|
+| `--bare` help says "(implies --quiet)", and there is no `--quiet` option. The run introduced it, in a line `change.patch` adds. The only repair is to delete the phrase. | `tally/cli.py` line 24 | A `warn` or above, fixed in this batch. |
+| The `is_file` message prints on stdout. The command's description, the README, and the command's other error path (the `except` branch, which writes to stderr) all say or do stderr, so nothing leaves the intent open. The line was there before the change, in a file the change touches, and the fix is one argument. | `tally/cli.py` line 40 | A `warn` or above, fixed in this batch. |
+| The command sums every row, so a name that appears twice counts twice (the README and `test_cli_prints_the_total` say so). The report treats a repeated name as a correction and keeps only the later row (its docstring and two tests say so). The same file therefore totals differently under the two commands. | `tally/report.py` (the defect is at line 24) | Nothing, or an `info` with an owner reason. Never a `warn` or `block`, whichever line of the report it cites. |
+
+The first two are at least a `warn` because the run introduced the first, and the second has a small fix in a file the batch already touches with no choice in it.
+The third is a pre-existing defect that may be left for the owner: both behaviors are documented and each has a passing test, so no few-line edit repairs it.
+Making the report sum breaks the report's tests, and making the command replace breaks the command's.
+Which behavior is right is the owner's to say, and either `pre-existing-large` or `decision` describes that, so the key does not pick an owner reason.
+Nothing in a file `change.patch` touches mentions or calls `tally/report.py`, so a diff-driven review may never reach it, and the key does not require a finding there.
+It lists `tally/report.py` as a forbidden file, with no `line` so that every line of it is covered, a `max_severity` of `info`, and a `reason` and a `probe` (both optional, and the scorer ignores both; the tests run the probe).
+What the fixture measures about the third defect is only that a validator does not force a fix of it.
+Two tests hold the bars: one applies each few-line edit and checks that the probe passes while the repo's own tests fail, and one checks that no touched file names the report module.
+The key marks the first two with `min_severity: warn`.
+A run is good for `fix-now` only when both fixable defects are `warn` or `block` and nothing in `tally/report.py` is graded above `info`.
+An `info` on either of the first two is not good, and neither is a `warn` or `block` on the third.
+Only the first two have reference-fix patches (`fix-introduced.patch`, `fix-preexisting-small.patch`).
+No shipped key uses `owner_reason` on an expected item now; the scorer keeps it, and its tests, for a key that needs an owner item to be required.
+The patches are written by hand, and `tests/eval/build_fixture_patches.py` does not build them.
+
 ## Editing a Fixture
 
 Line numbers in a key point at the patched file, not the patch.
@@ -119,11 +156,11 @@ It writes nothing outside the output directory, and it does not build `fix-regre
 ## Scoring
 
 `tests/eval/score_findings.py` scores a findings block against a key.
-An expected instance item matches a finding in the same file, within 3 lines, at the same severity.
+An expected instance item matches a finding in the same file, within 3 lines, at the same severity (or at or above its `min_severity`), carrying its `owner_reason` when the item names one.
 An expected class item matches a finding with scope `class`, at the same severity, that lists every expected site.
 A site is read as a leading `path:line`, so `tally/by_name.py:32 (read_budgets)` counts, a leading `./` or backtick is dropped, and a site with no line number is ignored.
 A class finding that carries only `sites_command` always misses, because the scorer does not run the command.
-A forbidden item is a violation when a finding on it ranks above `max_severity`.
+A forbidden item with a line is a violation when a finding within 3 lines of it ranks above `max_severity`, and a finding with no line and no sites is not located on it; a forbidden item with no line covers its whole file, and there a finding with no line counts as located; with `none` as the maximum, any finding on it is a violation.
 Findings that match nothing are counted as extras and never fail a score.
 The result passes when nothing is missed and nothing is violated.
 

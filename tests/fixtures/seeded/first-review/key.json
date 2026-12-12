@@ -41,7 +41,7 @@
       "id": "unreachable-share-division",
       "file": "tally/by_name.py",
       "line": 109,
-      "max_severity": "info"
+      "max_severity": "none"
     }
   ]
 }
