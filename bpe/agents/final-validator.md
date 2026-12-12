@@ -32,7 +32,11 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 4. Attack pass (iteration 1).
    Run the code over the whole branch diff and try to break each new or changed entry point: task 1 of the protocol's "## Final Sweep", under "## Probes and the Scratch Copy".
 5. Unconfirmed work (iteration 1).
-   Check the branch's `## Follow-Ups` bullets against the branch as it stands, and read each unconfirmed fix delta: tasks 2 and 3 of the protocol's "## Final Sweep", which also say what to skip.
+   Check the branch's `## Follow-Ups` bullets, the owner items earlier summaries recorded, against the branch as it stands, dropping each that no longer holds and reporting each that does once as `info` with its `owner_reason` (a `warn` when it is small or run-introduced), and read each unconfirmed fix delta: tasks 2 and 3 of the protocol's "## Final Sweep", which also say what to skip.
+
+## Severity
+
+`info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. Full rule: protocol "## Severity guidance".
 
 ## Output
 

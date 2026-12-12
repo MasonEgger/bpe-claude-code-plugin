@@ -138,7 +138,10 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
         The finding, with its consequence as evidence and its reference.
     """
     text = FINDING_TEXTS[key]
-    finding: dict[str, object] = {"severity": severity, "file": text["file"]}
+    finding: dict[str, object] = {"severity": severity}
+    if severity == "info":
+        finding["owner_reason"] = "decision"
+    finding["file"] = text["file"]
     if "line" in text:
         finding["line"] = text["line"]
     finding.update(

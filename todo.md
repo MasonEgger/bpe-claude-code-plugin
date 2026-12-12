@@ -4,9 +4,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Owner-Only Info in the Findings Contract
 
-- [ ] Step 1: Require an Owner Reason on Every Info Finding
-- [ ] Step 2: Rewrite the Severity Rules in the Protocol
-- [ ] Step 3: Bring the Validator Agents Into Line
+- [x] Step 1: Require an Owner Reason on Every Info Finding
+- [x] Step 2: Rewrite the Severity Rules in the Protocol
+- [x] Step 3: Bring the Validator Agents Into Line
 
 ## Section 2: Executors Do Not Report Ready Over a Known Defect
 

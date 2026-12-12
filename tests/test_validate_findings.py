@@ -62,6 +62,18 @@ def make_finding(**overrides: object) -> dict[str, object]:
     return finding
 
 
+def make_info_finding(**overrides: object) -> dict[str, object]:
+    """Build a valid info finding, which carries an owner reason.
+
+    Args:
+        **overrides: Keys that replace or extend the defaults.
+
+    Returns:
+        A finding dict.
+    """
+    return make_finding(**{"severity": "info", "owner_reason": "decision", **overrides})
+
+
 def make_block(findings: list[dict[str, object]] | None = None, **overrides: object) -> dict[str, object]:
     """Build a valid findings block with a matching verdict.
 
@@ -237,7 +249,7 @@ class TestVerdictConsistency:
         assert "verdict mismatch" in result.stderr
 
     def test_info_only_with_warn_verdict_exits_one(self) -> None:
-        block = make_block([make_finding(severity="info")], verdict="warn")
+        block = make_block([make_info_finding()], verdict="warn")
 
         result = run_block(block)
 
@@ -423,7 +435,7 @@ class TestNewKeys:
 
     def test_warn_and_info_need_no_evidence(self) -> None:
         assert run_block(make_block([make_finding(severity="warn")])).returncode == 0
-        assert run_block(make_block([make_finding(severity="info")])).returncode == 0
+        assert run_block(make_block([make_info_finding()])).returncode == 0
 
     def test_canonical_output_keeps_every_new_key_in_order(self) -> None:
         finding = {
@@ -472,6 +484,78 @@ class TestNewKeys:
             "patch_sha256",
             "reference",
         ]
+
+
+class TestOwnerReason:
+    """An info finding carries one of three owner reasons; no other severity does."""
+
+    def test_each_owner_reason_validates(self) -> None:
+        for reason in ("pre-existing-large", "decision", "environment"):
+            result = run_block(make_block([make_info_finding(owner_reason=reason)]))
+
+            assert result.returncode == 0, reason
+            assert json.loads(result.stdout)["verdict"] == "clean"
+
+    def test_info_without_owner_reason_exits_one_naming_the_finding(self) -> None:
+        block = make_block([make_finding(), make_finding(severity="info")])
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+        assert "owner_reason" in result.stderr
+        assert "findings[1]" in result.stderr
+
+    def test_unknown_or_malformed_owner_reason_exits_one(self) -> None:
+        for reason in ("preference", "", 3, None):
+            result = run_block(make_block([make_info_finding(owner_reason=reason)]))
+
+            assert result.returncode == 1, reason
+            assert "owner_reason" in result.stderr
+
+    def test_warn_or_block_with_owner_reason_exits_one(self) -> None:
+        warn = make_finding(owner_reason="decision")
+        block = make_finding(severity="block", rule="x.y", evidence=EVIDENCE, owner_reason="decision")
+
+        for finding in (warn, block):
+            result = run_block(make_block([finding]))
+
+            assert result.returncode == 1, finding["severity"]
+            assert "owner_reason" in result.stderr
+
+    def test_canonical_output_places_owner_reason_after_severity(self) -> None:
+        finding: dict[str, object] = {
+            "message": "m",
+            "owner_reason": "environment",
+            "file": "a.py",
+            "severity": "info",
+        }
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 0
+        assert list(json.loads(result.stdout)["findings"][0]) == ["severity", "owner_reason", "file", "message"]
+
+    def test_mcp_unavailable_info_needs_no_evidence(self) -> None:
+        finding = make_info_finding(rule="mcp-unavailable", owner_reason="environment")
+
+        assert run_block(make_block([finding])).returncode == 0
+
+    def test_block_of_valid_info_findings_still_needs_clean_verdict(self) -> None:
+        result = run_block(make_block([make_info_finding()], verdict="block"))
+
+        assert result.returncode == 1
+        assert "verdict mismatch" in result.stderr
+
+    def test_whole_block_with_warn_and_info_reports_warn(self) -> None:
+        result = run_block(make_block([make_finding(), make_info_finding()]))
+
+        assert result.returncode == 0
+        assert json.loads(result.stdout)["verdict"] == "warn"
+
+    def test_whole_block_without_the_reason_exits_one(self) -> None:
+        info = make_finding(severity="info")
+
+        assert run_block(make_block([make_finding(), info], verdict="warn")).returncode == 1
 
 
 class TestProtocolExample:

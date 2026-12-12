@@ -61,7 +61,7 @@ Per-mode additions:
   The executor skips the clean-tree check, the fix steps, and the todo check-off, since the tree already holds the work and the steps are already checked.
   It clears the failing command, runs the tests and "### Self-Check" again, and returns the same report format.
   For `fix`, the line also carries the first report's `Delta:`, and the executor reports `Findings: 0 received`, `Applied: 0`, `Sites: none`, `Evidence-reruns: none`, and a `Delta:` that keeps the first report's base id and takes the new head id.
-- `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is not fixed here, except an `info` finding with a one-line `suggested_fix`, which is applied with the must-fix findings (the orchestrator hands every `info` finding, applied or not, to `finalize`; see "Finalize-Red and Info Findings" in `validator-protocol.md`). A malformed findings block is a hard `Failure:`.
+- `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is never fixed here, because it needs the owner (the orchestrator hands every `info` finding to `finalize`; see "Finalize-Red and Info Findings" in `validator-protocol.md`). A malformed findings block is a hard `Failure:`.
   It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Rounds" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
   It stages the fixed files and the session summary (slug `goal-final-sweep`), leaves todo.md alone, and reports `TodoDelta: none`.
@@ -115,7 +115,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Step:` | Same as implement. |
 | `Iter:` | Fix-loop iteration received from orchestrator (1 to 3): the number of the validator pass whose findings this fix applies. |
 | `Findings:` | Count received: `B block, W warn, I info`. |
-| `Applied:` | Count of block+warn findings actually fixed, plus any one-line info fixes applied. |
+| `Applied:` | Count of block+warn findings actually fixed. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the summary's Follow-Ups. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
@@ -287,7 +287,7 @@ Numbered steps, run in order.
    A `Self-check return:` or `Restore:`-only dispatch carries no findings: do what "Per-mode additions" says (clear the failing command, or run the restore), then skip to step 4.
    Then run the tree snapshot command (below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix.
-   `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), except an `info` finding whose `suggested_fix` is a one-line correction, which you apply like a `warn` and count in `Applied:`.
+   `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), and you never apply it, because it needs the owner.
 3. Write the asked-for tests, then apply fixes one at a time.
    Before the round's first edit to anything else, write every test the findings you will fix ask for, and run them.
    A test that fails there shows its finding was a reproduced bug: list that finding's `rule` in `Reproduced:`, whatever its severity, then make the fixes.

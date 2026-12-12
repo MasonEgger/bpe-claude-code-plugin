@@ -140,13 +140,13 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped (a validator's block only; the synthesized `finalize-test-failure` block is saved without this check), and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
    `check-block` records the block's `probes_dir`; later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
-   block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; the block's `info` findings with a one-line `suggested_fix` are applied in that round too.
+   block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; an `info` finding starts no fix round and is never applied, because it needs the owner ("## Severity guidance").
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
    When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line) and `Deferred: none`, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
    A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report names a rule in `Reproduced:` is routed like a `block` round, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
-   A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; a one-line `info` correction the executor could not apply is not one.
+   A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; an `info` finding is never a deferral.
    When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`), with the executor's reason, into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
    When a pass followed the round, carry nothing from `deferred`: that pass reported the finding again, as `info` when it upheld the deferral, and its block is what finalize receives.
    At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
@@ -393,13 +393,11 @@ They land in two places: the final commit message body, and a `## Follow-Ups` se
 The orchestrator carries them into the finalize dispatch prompt as an `Info findings:` block (a cold finalize dispatch is a fresh context and cannot read earlier validator output; a warm continuation keeps its context, but the block is still passed so the commit body does not depend on it), and the executor appends them to the commit message and writes them to the summary.
 The block holds the `info` findings of every validator pass of the batch, so one from pass 1 is not lost when pass 2 comes back clean.
 
-An `info` finding whose `suggested_fix` is a one-line correction is applied in the batch's fix round when there is one, not parked.
-It rides in the fix dispatch inside the validated findings block, and the executor applies it with the block and warn findings.
+An `info` finding needs the owner, so it never starts a fix round and is never applied, even when it rides in a fix dispatch inside the validated findings block.
 A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes with no pass after its last fix round (Per Turn step 6), marked as deferred with the executor's reason, so an open finding is never lost between a report and a commit.
-The orchestrator still carries every `info` finding into the `Info findings:` block, applied or not, because the Fix-Report gives only a count; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
+The `Info findings:` block carries the owner items of every pass of the batch, each with its `owner_reason`; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
 In step mode no sweep runs, so such a bullet stays in the summary as a record.
-When the batch has no fix round (a clean or info-only verdict, or a `Tools: none` batch), nothing is applied and the findings are carried as above.
-The final sweep's `info` findings follow the same rule in a sweep fix round (see "## Final Sweep").
+The final sweep's `info` findings follow the same rule: no fix round, never applied (see "## Final Sweep").
 
 ## Probes and the Scratch Copy
 
@@ -468,8 +466,9 @@ At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
 
 1. It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
 2. It reads every `## Follow-Ups` section in the summaries added on the branch (`git diff --name-only --diff-filter=A $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- '.ai-sessions/session-*.md'`) and checks each bullet against the branch as it stands.
-   A bullet that is still true is reported at the severity its reach earns (see "## Severity guidance"), and one that no longer holds is dropped.
-   A bullet that records a `warn` a confirm upheld as deferred (the fix would break the plan step or a fence) is reported as `info`, not at its reach: no fix round can settle it, and it stays recorded for the owner.
+   A bullet that no longer holds is dropped.
+   One that still holds is reported once as `info` with its `owner_reason`, unless it is small or the run introduced it, when it is a `warn` like any other finding ("## Severity guidance").
+   A bullet that records a `warn` a confirm upheld as deferred (the fix would break the plan step or a fence) is reported as `info` with `owner_reason: decision`, even when it is small or run-introduced: no fix round can settle it, and it stays recorded for the owner.
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
    The `Unconfirmed deltas:` field is `none` or absent when nothing is unconfirmed.
@@ -489,7 +488,7 @@ Pipe its findings block through `scripts/validate-findings.py`; exit 1 is a Fail
 
 Verdict handling:
 
-- Clean, or only `info`: no fix pass, so a one-line `info` correction is not applied either.
+- Clean, or only `info`: no fix pass, and an `info` finding is never applied.
   With no info findings, there is no sweep commit.
   With info findings, drop each one that is already a bullet in a `## Follow-Ups` section of a summary the branch added, matching on file, rule, and message (or on file, line, and rule when both carry a line).
   Name each dropped finding (file, rule, line) in the orchestrator's closing message.
@@ -537,9 +536,22 @@ The levels:
   - A broken spec fence takes the severity the "Spec fences" table gives it: `block` for the mechanical checks, contract violations, and non-goals, `warn` for pattern or style rules and deferred items.
   - A cited rule whose violation changes run-time behavior and cannot be staged in scratch (a race, an injection path) is a `block` with `evidence.consequence` stating the consequence.
 - `warn`: something written is wrong while behavior is right, or a declared skill, MCP, or linter rule is broken without a behavior change. Triggers a fix loop.
-- `info`: shown but not reachable by anyone the spec or plan names; outside what the step promised; a suspicion the validator could not show; or a preference. Does not trigger a fix loop.
-  A suspicion may ask for a test of the named case as a follow-up.
-  Use `info` sparingly; the commit-message log is not a notebook.
+- `info`: only what needs the owner. Does not trigger a fix loop, is never applied, and carries `owner_reason`, one of three values:
+  - `pre-existing-large`: the defect was there before the run, and its fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.
+  - `decision`: a question the spec does not settle, or a fix that would break the plan step or a fence. A deferral a confirm upheld lands here.
+  - `environment`: a declared tool could not run (`rule: mcp-unavailable`).
+    A linter that cannot run stays in `notes` and is not a finding.
+  The `message` says why the owner has to act.
+
+Every other defect is at least a `warn`, however minor, when either of two tests holds, and either is enough:
+
+- The run introduced it: it sits in lines the diff under review adds or changes (`git diff HEAD` for a batch, the branch diff for the sweep).
+- Its fix is small: it stays inside files the batch already touched, or the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence.
+
+Severity above `warn` is graded as before.
+
+A preference is not a finding and is not reported.
+A suspicion the validator has not shown is probed until it is a `warn` or `block` with evidence, or it goes in `notes` and nowhere else.
 
 The rule is symmetrical: a finding whose evidence shows wrong, reachable behavior is never graded below `block`.
 The project supplies the specifics, and the plugin ships no catalog of defect types.
@@ -589,6 +601,7 @@ Each finding object:
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `severity` | string | yes | One of `"block"`, `"warn"`, `"info"`. |
+| `owner_reason` | string | `info`: yes | One of `"pre-existing-large"`, `"decision"`, `"environment"`. Required on an `info` finding and refused on `warn` and `block` ("## Severity guidance"). |
 | `file` | string | yes | Repo-relative path the finding applies to. A plan section name instead for `mcp-unavailable` findings, and for `finalize-test-failure` findings when the failing output names no test file. |
 | `message` | string | yes | One-line description of the finding. At most 240 characters. |
 | `line` | integer (>=1) | no | Specific line number when known. |
@@ -644,6 +657,13 @@ On exit 3 it lists every cap violation on stderr and prints nothing to stdout.
       "scope": "class",
       "sites_command": "grep -rn '^from \\.' workflows/",
       "suggested_fix": "Use absolute imports; add a ruff rule that bans relative imports"
+    },
+    {
+      "severity": "info",
+      "owner_reason": "pre-existing-large",
+      "file": "workflows/legacy.py",
+      "rule": "temporal.non-determinism",
+      "message": "Untouched legacy workflow calls datetime.now(); the fix needs a versioning decision"
     }
   ],
   "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
@@ -681,7 +701,7 @@ Action:            <what was tried, what is needed next>
 
 Findings the validator produces by running a declared linter use the same JSON schema as skill- and MCP-sourced findings; there is no linter-specific shape, and all sources land in the same findings block.
 The `rule` field carries the linter check ID (e.g., `vale.OverusedPhrases`, `ansible-lint.no-changed-when`).
-Severity follows "Severity guidance", not the linter's own level: a linter hit is `warn` unless its output shows wrong, reachable behavior, and then it is `block` with the linter command and the hit as `evidence`.
+Severity follows "Severity guidance", not the linter's own level: a linter hit is `warn` unless its output shows wrong, reachable behavior, and then it is `block` with the linter command and the hit as `evidence`; it is never `info`.
 The parsing and mapping procedure is step 5 of "### Procedure" and the "Linter Output Mapping" subsection of "Validator Agent Detail" below.
 Linters are declared per section or per step in plan.md; see the "Tools block" section below for the declaration format.
 The orchestrator passes them in the dispatch's `Linters:` field, and the validator reads plan.md only when that field is absent.
@@ -689,7 +709,7 @@ A linter that fails to run (not installed, config missing) is recorded in the bl
 
 ## MCP-unavailable findings
 
-When a declared MCP cannot be loaded, the validator emits an `info` finding with `rule: mcp-unavailable` so the orchestrator carries it into the finalize commit body as an `Info findings:` entry rather than leaving it only in free-text `notes`.
+When a declared MCP cannot be loaded, the validator emits an `info` finding with `rule: mcp-unavailable` and `owner_reason: environment` so the orchestrator carries it into the finalize commit body as an `Info findings:` entry rather than leaving it only in free-text `notes`.
 The `message` names the MCP that could not load and the reason when known; `file` is the plan section name, or `plan.md` when the section is unknown.
 The validator still records the failure in `notes` and continues consulting the rest of the declared tools.
 The finding is `info`, so it never causes a fix round the executor cannot satisfy; the fix is usually a `plan.md` Tools-block correction, or confirming the MCP is configured in the session.
@@ -819,7 +839,7 @@ The orchestrator parses your final block and nothing else; anything outside it i
    - Report every finding in this pass: review the whole diff before assembling the block, and do not hold a `block` or `warn` back for a later pass ("### Thorough Passes").
    - Walk each new procedure, state machine, contract, or protocol from trigger to every exit, and report each place two files state the same rule differently.
    - When one rule applies at several sites, report one `scope: class` finding with the complete site list ("## Class Findings").
-   - Hold the severity bar: a preference with no behavioral consequence is `info` at most ("## Severity guidance").
+   - Hold the severity bar: a preference is not reported, a suspicion is probed until it is a finding or goes in `notes`, and `info` is only for what needs the owner ("## Severity guidance").
    - When `Previous findings:` is present, this is a confirm pass: follow "### Re-Check" (including the `finalize-test-failure` case) instead of hunting the whole diff again.
    You verify the diff against domain rules and may run the code under the probe rules; the executor's finalize run is the test gate.
 7. Assemble the findings block per the schema.
@@ -838,7 +858,7 @@ The orchestrator parses your final block and nothing else; anything outside it i
 
 For each `Linters:` entry, run the command as a subprocess via Bash against the working tree. Capture stdout and stderr. Parse the output into findings per "Findings schema (canonical)" above:
 
-- severity: `warn` unless the hit shows wrong, reachable behavior, then `block` with the linter command and the hit as `evidence` (see "Severity guidance").
+- severity: `warn` unless the hit shows wrong, reachable behavior, then `block` with the linter command and the hit as `evidence` (see "Severity guidance"); never `info`.
 - file: the repo-relative path from the linter's output.
 - line: the line number, if the linter emits one.
 - rule: the linter check ID (e.g., `vale.OverusedPhrases`, `ansible-lint.no-changed-when`).
@@ -855,7 +875,7 @@ This is a confirm pass ("## Rounds").
 First rerun the probes in `Probes dir:` and confirm that each earlier `block` and `warn` is resolved, and report any that is not under the same `rule`.
 Confirm a class finding by the two checks in "## Class Findings", using `Class sites:`.
 When `Deferred:` is present, rule on each finding it names: read the executor's reason against the plan step and the spec's fences.
-For a deferred `warn` whose reason holds (the fix would break what the plan step says, or a fence), report the finding once more as `info` under the same `rule`, with the conflict in `message`, so it is recorded and no further fix round is spent on it; the owner settles a plan that conflicts with a review.
+For a deferred `warn` whose reason holds (the fix would break what the plan step says, or a fence), report the finding once more as `info` with `owner_reason: decision` under the same `rule`, with the conflict in `message`, so it is recorded and no further fix round is spent on it; the owner settles a plan that conflicts with a review.
 A deferred `block` is never regraded, whatever the reason: shown, reachable wrong behavior stays a `block` ("## Severity guidance"), so report it again as `block` with the conflict in `message`, and a `block` still open at pass 3 stops the run for the owner.
 When the reason does not hold, report the finding again at its severity and say in `message` why the deferral is wrong.
 Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) in full and review what the fix added or changed with the same care as new work, because a fix can break a rule somewhere else.
@@ -874,14 +894,14 @@ When the diff adds or changes a procedure, a state machine, a contract, or a pro
 Report each place where two files now state the same rule differently.
 
 Hold the severity bar while you do.
-A thorough pass is still a grounded one: a preference with no behavioral consequence is `info` at most, per "Severity guidance" above.
+A thorough pass is still a grounded one: a preference is not reported, and a suspicion you have not shown is probed or goes in `notes`, per "Severity guidance" above.
 
 ### Anti-patterns
 
 - Do not report style nits the consulted skill or MCP does not actually call out. Grounded findings only.
 - Do not break the probe rules: every file you write lives in your probes directory, and no git command changes repo state. See "## Probes and the Scratch Copy".
 - Do not emit findings without a `rule` for `block` severity. Block-level findings must name the rule they violate so the user can verify the call.
-- Do not stack many `info` findings to look thorough. Info is for noteworthy context, not commentary.
+- Do not report `info` for anything but what needs the owner, and never without an `owner_reason`. A preference or an unshown suspicion is not a finding.
 - Do not ration findings across passes.
   One thorough pass costs less than three partial ones, and a finding you saw and held back is the most expensive kind.
 - Do not edit the diff. You have no write tools; if you find yourself wanting to, you have misread the protocol.
