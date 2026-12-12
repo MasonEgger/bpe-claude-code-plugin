@@ -83,7 +83,7 @@ After a `Write` or `Edit` to one of those files it reports hard failures to the 
 At the end of a turn it checks the artifacts that differ from HEAD and blocks the stop once; the second stop goes through, with a message that names each file that still fails and its rules.
 The hook acts only in a repo whose root holds a 0.7-layout `spec.md`, which is the signal that the repo is a BPE repo, and it is silent everywhere else.
 It never denies or rewrites a write, and it prints nothing when it cannot run its check.
-If you own a spec from before these rules, run `/bpe:retrofit --resync`: it offers to rebuild Goals into entries, or to add the legacy line, restoring the canonical section order when that rule fails, and change nothing else.
+If you own a spec from before these rules, run `/bpe:retrofit --resync`: it offers to rebuild Goals into entries, or to add the legacy line, restoring the canonical section order when `spec-section-order` fails, and change nothing else.
 `hooks/artifact-check.md` has the full behavior.
 
 ## Vendored Rules

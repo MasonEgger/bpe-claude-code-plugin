@@ -11,7 +11,7 @@ Add a BPE-compatible spec.md to an existing project that never went through `/bp
 Most of what a spec needs already lives in the repo; read it there instead of asking.
 The shortened Q&A covers only the gaps the repo cannot answer: intent, direction, and scope.
 The resulting spec.md matches the format `/bpe:brainstorm` produces, so `/bpe:plan` consumes either without knowing which skill wrote it.
-With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, and refreshes any vendored rules (see Resync Mode at the end). 
+With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, and refreshes any vendored rules (see Resync Mode at the end).
 When the existing spec fails the checker, resync can instead add the legacy line, restoring the canonical section order when `spec-section-order` is among the failures, only on the user's choice.
 Retrofit never writes the legacy line into a spec it creates.
 

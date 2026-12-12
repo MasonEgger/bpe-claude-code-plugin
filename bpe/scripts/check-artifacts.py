@@ -64,7 +64,9 @@ The other three are shape checks and are hard.
     goals-marker          Hard. A `Planned (ITEM):` or `Known gap:` marker is malformed.
     status-row-no-entry   Hard. A Feature Status row's Feature cell matches no `### ` entry heading under Goals.
     entry-no-status-row   Hard. A `### ` entry heading under Goals has no Feature Status row.
-                          `### Feature Status` and `### Rules Every Feature Follows` are not entries.
+                          Only the two headings named exactly `### Feature Status` and
+                          `### Rules Every Feature Follows` are not entries; `### Feature Status Page` is one.
+                          Entries that share a heading share one row, and the row must list the markers of all.
     status-open-work      Hard. An Open Work cell is empty, is not `none` alone or a comma list whose parts are
                           each an Upcoming item or an issue number like `#65` (`none, alpha` fails), or omits
                           an item that its entry marks `Planned (ITEM):`.
@@ -79,8 +81,10 @@ Three definitions the two cross-reference rules read by.
                           has no colon.
                           A single `- none` bullet, or no bullets, is an empty list.
     Marker                A `Planned (ITEM):` outside an inline code span, in `## Goals`, outside a code fence.
-                          Text between paired backticks is blanked before any marker rule reads the line,
-                          so `goals-marker` ignores it too; text after an unpaired backtick is outside a span.
+                          A span opens on a run of backticks and closes on the next run of the same length,
+                          so ``a`b`` is one span.
+                          Span text is blanked before any marker rule reads the line, so `goals-marker` ignores
+                          it too; text after an unpaired run is outside a span.
     Name match            Item names compare exactly, with no case folding.
 The legacy line.
 A spec that has not migrated its Goals can opt out of the hard rules with the exact line
@@ -122,7 +126,8 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 PHASE_HEADING = re.compile(r"\d+\.\d+|#\d+|\bphase\b|\brelease\b", re.IGNORECASE)
 PLANNED_START = re.compile(r"Planned\s*\(")
 PLANNED_MARKER = re.compile(r"Planned \(([^()\s][^()]*)\):")
-CODE_SPAN = re.compile(r"`[^`]*`")
+# A span opens on a run of backticks and closes on the next run of the same length.
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 UPCOMING_LABEL = "**Upcoming:**"
 LABEL_LINE = re.compile(r"^\*\*[^*]+:\*\*")
 KNOWN_GAP_MISSING_COLON = re.compile(r"Known gap\b(?!:)")
@@ -141,7 +146,8 @@ SPEC_SECTION_ORDER = (
 )
 LEGACY_LINE = "<!-- bpe-spec: legacy -->"
 STATUS_COLUMNS = ["Feature", "State", "Open Work", "Docs", "Code"]
-NOT_ENTRIES = ("### Feature Status", "### Rules Every Feature Follows")
+NOT_ENTRIES = frozenset({"### Feature Status", "### Rules Every Feature Follows"})
+STATUS_HEADING = "### Feature Status"
 ISSUE_REFERENCE = re.compile(r"#\d+")
 
 
@@ -396,13 +402,13 @@ def check_spec(path: Path, text: str) -> list[Problem]:
 
 
 def strip_code_spans(line: str) -> str:
-    """Blank the text between paired backticks, keeping every other character in place.
+    """Blank the text between paired backtick runs of equal length, keeping every other character in place.
 
     Args:
         line: One line of Markdown.
 
     Returns:
-        The line with each inline code span replaced by spaces; text after an unpaired backtick is kept.
+        The line with each inline code span replaced by spaces; text after an unpaired backtick run is kept.
     """
     return CODE_SPAN.sub(lambda span: " " * len(span.group()), line)
 
@@ -527,7 +533,7 @@ def read_entries(goals_lines: list[tuple[int, str]]) -> list[Entry]:
     for line_number, line in goals_lines:
         if line.startswith("### "):
             # The status and rules headings are not entries, and their text belongs to no entry.
-            inside_entry = not line.startswith(NOT_ENTRIES)
+            inside_entry = line.strip() not in NOT_ENTRIES
             if inside_entry:
                 entries.append(Entry(line_number, line.removeprefix("### ").strip(), []))
                 entry_bodies.append([])
@@ -554,13 +560,16 @@ def check_status_rows(
         The status-row-no-entry, entry-no-status-row, and status-open-work problems.
     """
     problems: list[Problem] = []
-    entries_by_title = {entry.title: entry for entry in entries}
+    # Entries that share a heading share a row, so the row answers for the markers of all of them.
+    markers_by_title: dict[str, list[str]] = {}
+    for entry in entries:
+        markers_by_title.setdefault(entry.title, []).extend(entry.markers)
     row_titles = {row.cells[0] for row in rows}
     upcoming_names = {name for _, name in upcoming}
 
     for row in rows:
-        entry = entries_by_title.get(row.cells[0])
-        if entry is None:
+        entry_markers = markers_by_title.get(row.cells[0])
+        if entry_markers is None:
             problems.append(
                 Problem(path, row.line, "status-row-no-entry", f"row '{row.cells[0]}' matches no entry heading")
             )
@@ -583,11 +592,12 @@ def check_status_rows(
                     path,
                     row.line,
                     "status-open-work",
-                    f"Open Work names '{', '.join(unknown)}', which is not none, an Upcoming item, or an issue number",
+                    f"Open Work names '{', '.join(unknown)}', "
+                    "which is not `none` alone, an Upcoming item, or an issue number",
                 )
             )
-        if entry is not None:
-            missing = [name for name in entry.markers if name not in listed]
+        if entry_markers is not None:
+            missing = [name for name in entry_markers if name not in listed]
             if missing:
                 problems.append(
                     Problem(
@@ -621,7 +631,7 @@ def check_goals(
         The problems found; goals-phase-heading is the one warning.
     """
     problems: list[Problem] = []
-    status_heading_line = next((number for number, line in goals_lines if line.startswith("### Feature Status")), None)
+    status_heading_line = next((number for number, line in goals_lines if line.strip() == STATUS_HEADING), None)
     status_header = None
     status_rows: list[StatusRow] = []
     if status_heading_line is not None:

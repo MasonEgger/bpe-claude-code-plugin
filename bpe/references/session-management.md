@@ -373,6 +373,7 @@ spec.md is permanent and edited in place, so its body always describes current i
 This section is the one place the spec points at that history.
 
 - **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds only specified items: each is a named work item with at least one `Planned (ITEM):` sentence in `## Goals`, and an item with none fails the checker (`upcoming-unplanned`).
+An item name holds no parentheses and no comma, because `Planned (ITEM):` and the Open Work list could not name it.
 Work that is named but not yet specified goes in `**Deferred:**` instead, and moves to `**Upcoming:**` together with its Planned sentences.
 An empty list is one bullet, `- none`.
 The user can edit it by hand, and `/bpe:brainstorm` (new-spec mode for the first build's item, merge mode for later changes) and the plan route of `/bpe:gh-issue` add items to it.
@@ -435,7 +436,9 @@ This section is the canonical definition; the skills conform to it.
   For a spec that already fails the checker before its own write, `/bpe:init` stops with the checker's lines, names resync, and does not repair a failure that was there before it ran.
 - **Checker**: `scripts/check-artifacts.py` fails on these rules, which are hard: `spec-section-order`, `spec-section-missing`, `goals-status-table`, `goals-status-columns`, `goals-marker`, `status-row-no-entry`, `entry-no-status-row`, `status-open-work`, `planned-unknown-item`, and `upcoming-unplanned`.
   One rule is a warning, `goals-phase-heading`, because a heading rule has false positives ("OAuth 2.0") and false negatives ("### Active phase").
-  A `Planned (ITEM):` inside an inline code span is text about markers, not a marker.
+  A `Planned (ITEM):` inside an inline code span is text about markers, not a marker; a span opens on a run of backticks and closes on the next run of the same length, so a double-backtick span counts.
+  An entry is any `###` heading under Goals other than the two exact headings `### Feature Status` and `### Rules Every Feature Follows`, so `### Feature Status Page` is an entry.
+  Entries that share one heading share one status row, and the row's Open Work names the markers of all of them.
   An `Open Work` cell is `none` or a comma-separated list whose parts are each an `**Upcoming:**` item name or an issue number like `#65`, and it names every item that the entry marks `Planned (ITEM):`.
   `--hard-only` prints only the hard failures; the exit code does not change.
   A spec in the pre-0.7 layout gets one warning, `spec-pre-0.7`, and no other check.

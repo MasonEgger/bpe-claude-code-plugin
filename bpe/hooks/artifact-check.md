@@ -50,4 +50,5 @@ The next stop arrives with `stop_hook_active` true, and the hook then lets the t
 ## Registration
 
 `hooks/hooks.json` registers `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/artifact-check.py"` twice, each with `timeout` 10: once under `PostToolUse` with the matcher `Write|Edit`, once under `Stop`.
-The hook runs under one 8 second deadline for the whole run (the git calls and the checker together), under the hook's 10; when it runs out, the hook is silent.
+The git calls and the checker subprocess run under one 8 second deadline, under the hook's 10; the in-process load of the checker for the layout probe is not timed.
+When the deadline runs out, the hook is silent.

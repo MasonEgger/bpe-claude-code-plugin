@@ -881,6 +881,26 @@ class TestSpecCrossReferences:
         assert exit_code == 0
         assert printed == []
 
+    def test_marker_inside_a_double_backtick_span_is_text(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming([], "The marker ``Planned (ITEM):`` is text.")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_longer_backtick_run_closes_only_on_an_equal_run(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming([], "The marker ``a ` Planned (ITEM): b`` is text.")
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
     def test_marker_naming_no_upcoming_item_fails_at_the_marker(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
     ) -> None:
@@ -1200,6 +1220,63 @@ class TestStatusTableAgainstEntries:
 
         assert exit_code == 1
         assert rules_of(printed) == ["status-open-work"]
+
+    @pytest.mark.parametrize("name", ["Feature Status Page", "Rules Every Feature Follows Extra"])
+    def test_entry_named_with_a_reserved_heading_as_prefix_is_an_entry(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none | yes | yes |", f"| {name} | shipped | none | yes | yes |"],
+            entries=["### Login\n\nSign in.", f"### {name}\n\nA page."],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_entry_named_with_a_reserved_heading_as_prefix_needs_a_row(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none | yes | yes |"],
+            entries=["### Login\n\nSign in.", "### Feature Status Page\n\nPlanned (alpha): a thing."],
+            upcoming=["alpha: text"],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "entry-no-status-row" in rules_of(printed)
+
+    def test_marker_in_the_first_of_two_same_titled_entries_must_be_listed(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none | yes | yes |"],
+            entries=["### Login\n\nPlanned (alpha): a thing.", "### Login\n\nSign in."],
+            upcoming=["alpha: text"],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["status-open-work"]
+        assert "alpha" in printed[0]
+
+    def test_none_inside_a_list_failure_line_reads_without_contradiction(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_rows(
+            ["| Login | shipped | none, alpha | yes | yes |"],
+            entries=["### Login\n\nPlanned (alpha): a thing."],
+            upcoming=["alpha: text"],
+        )
+
+        exit_code, printed = self.check(checker, capsys, tmp_path, spec)
+
+        assert exit_code == 1
+        assert "which is not `none` alone, an Upcoming item, or an issue number" in printed[0]
 
     def test_legacy_line_turns_the_three_rules_into_warnings(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
