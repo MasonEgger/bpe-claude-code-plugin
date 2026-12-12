@@ -8,6 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETROFIT = REPO_ROOT / "bpe" / "skills" / "retrofit" / "SKILL.md"
 PLAN = REPO_ROOT / "bpe" / "skills" / "plan" / "SKILL.md"
+BRAINSTORM = REPO_ROOT / "bpe" / "skills" / "brainstorm" / "SKILL.md"
 INIT = REPO_ROOT / "bpe" / "skills" / "init" / "SKILL.md"
 SESSION_MANAGEMENT = REPO_ROOT / "bpe" / "references" / "session-management.md"
 
@@ -96,3 +97,154 @@ def test_init_may_run_the_tools_its_spec_write_needs() -> None:
 
     for tool in ("Bash(mktemp:*)", "Bash(diff:*)", "Bash(python3:*)", "Bash(mv:*)", "Bash(cp:*)"):
         assert tool in allowed, tool
+
+
+LEGACY_LINE = "<!-- bpe-spec: legacy -->"
+
+
+def test_the_reference_holds_the_legacy_line_and_the_new_rules() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+
+    assert LEGACY_LINE in text
+    for rule in (
+        "spec-section-missing",
+        "planned-unknown-item",
+        "upcoming-unplanned",
+        "status-row-no-entry",
+        "entry-no-status-row",
+        "status-open-work",
+        "spec-legacy",
+    ):
+        assert f"`{rule}`" in text, rule
+
+
+def test_brainstorm_sends_later_items_to_deferred() -> None:
+    saving = slice_from(BRAINSTORM, "5. `## Roadmap / phase log`", re.compile(r"\n6\. "))
+
+    assert "and nothing else" in saving
+    assert "go in `**Deferred:**`" in saving
+
+
+def test_brainstorm_and_retrofit_never_write_the_legacy_line() -> None:
+    for path in (BRAINSTORM, RETROFIT):
+        assert "never writes the legacy line" in path.read_text(encoding="utf-8"), path.name
+
+
+def test_retrofit_resync_names_both_repairs() -> None:
+    resync = slice_from(RETROFIT, "## Resync Mode", re.compile(r"\n### "))
+
+    assert "rebuild Goals into entries" in resync
+    assert "add the legacy line `<!-- bpe-spec: legacy -->` under the `# ` title and change nothing else" in resync
+    assert "only when the user chooses it" in resync
+
+
+def test_only_retrofit_holds_the_legacy_line_text() -> None:
+    holders = {
+        path.parent.name
+        for path in (REPO_ROOT / "bpe" / "skills").glob("*/SKILL.md")
+        if LEGACY_LINE in path.read_text(encoding="utf-8")
+    }
+
+    assert holders <= {"retrofit"}
+
+
+def test_plan_checks_the_spec_before_reading_goals() -> None:
+    section = slice_from(PLAN, "## What to Plan", re.compile(r"\n## Honor"))
+
+    assert section.index("check-artifacts.py spec.md") < section.index("Goals has a `### Feature Status` table")
+    assert "name `/bpe:retrofit --resync` as the fix, write no plan.md, and stop" in section
+
+
+def test_plan_fold_in_leaves_none_when_the_last_item_goes() -> None:
+    assert "the list reads `- none`" in PLAN.read_text(encoding="utf-8")
+
+
+GH_ISSUE = REPO_ROOT / "bpe" / "skills" / "gh-issue" / "SKILL.md"
+BPE_README = REPO_ROOT / "bpe" / "README.md"
+
+
+def test_the_reference_states_the_spec_routes_once() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+    routes = slice_from(SESSION_MANAGEMENT, "- **Spec routes**", re.compile(r"\n- \*\*Checker"))
+
+    assert text.count("- **Spec routes**") == 1
+    assert "pre-0.7" in routes
+    assert "the legacy line means nothing" in routes
+    assert "the table decides" in routes
+    assert "`/bpe:init` stops" in routes
+
+
+def test_plan_has_a_route_for_a_pre_0_7_spec_and_a_table_decides_the_fold_in() -> None:
+    text = PLAN.read_text(encoding="utf-8")
+    section = slice_from(PLAN, "## What to Plan", re.compile(r"\n## Honor"))
+    fold_in = next(line for line in text.splitlines() if line.startswith("7. Fold the plan into Goals"))
+
+    assert "pre-0.7" in section
+    assert "legacy spec" not in fold_in
+    assert "a spec without the table" in fold_in
+    assert "(legacy spec)" not in text
+
+
+def test_gh_issue_plan_route_checks_the_spec_and_routes_a_pre_0_7_spec() -> None:
+    route = slice_from(GH_ISSUE, "- **Plan route**", re.compile(r"\n\n|\n[^ \n-]"))
+
+    assert "check-artifacts.py" in route
+    assert "pre-0.7" in route
+
+
+def test_brainstorm_merge_mode_routes_a_pre_0_7_spec_as_before() -> None:
+    merge = slice_from(BRAINSTORM, "- Present: merge mode.", re.compile(r"\n\n"))
+
+    assert "pre-0.7" in merge
+
+
+def test_init_stops_on_a_spec_that_already_fails_the_checker() -> None:
+    step = slice_from(INIT, "4. Verification command.", re.compile(r"\n\n"))
+
+    assert "already fails the checker" in step
+    assert "/bpe:retrofit --resync" in step
+
+
+def test_the_legacy_repair_restores_the_section_order_and_a_rebuild_removes_the_line() -> None:
+    resync = slice_from(RETROFIT, "## Resync Mode", re.compile(r"\n### "))
+    reference = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+
+    assert "restores the canonical section order" in resync
+    assert "removes the legacy line" in resync
+    assert "removes the legacy line" in reference
+
+
+def test_the_readme_describes_the_second_stop_as_the_hook_prints_it() -> None:
+    text = BPE_README.read_text(encoding="utf-8")
+
+    assert "a one-line message" not in text
+    assert "names each file that still fails" in text
+
+
+def test_every_description_of_the_legacy_repair_names_the_section_order_exception() -> None:
+    intro = "\n".join(RETROFIT.read_text(encoding="utf-8").splitlines()[:16])
+    gate = slice_from(BPE_README, "## Artifact Gate", re.compile(r"\n## "))
+
+    assert "restoring the canonical section order" in intro
+    assert "restoring the canonical section order" in gate
+    assert "leave the spec as it is" not in gate
+
+
+def test_the_gh_issue_brainstorm_route_names_the_pre_0_7_case() -> None:
+    route = slice_from(GH_ISSUE, "- **Brainstorm route**", re.compile(r"\n   - \*\*Plan route"))
+
+    assert "pre-0.7" in route
+    assert "/bpe:retrofit --resync" in route
+
+
+def test_the_readme_lines_about_the_legacy_line_hold_one_sentence() -> None:
+    for line in BPE_README.read_text(encoding="utf-8").splitlines():
+        if "bpe-spec: legacy" in line:
+            assert ". A " not in line, line
+
+
+def test_the_reference_words_the_pre_0_7_legacy_line_once() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+
+    assert "the legacy line means nothing on it" not in text
+    assert "On a pre-0.7 spec the legacy line means nothing:" in text

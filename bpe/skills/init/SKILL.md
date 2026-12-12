@@ -42,7 +42,8 @@ These are the pieces the `/bpe:goal` pre-flight refuses on (items 1, 2, and 4), 
    Report what resolved.
    When spec.md exists and its `## Available tooling` section has no `**Verification command:**` line, offer to record the resolved command there, in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines.
    Leave an existing line alone.
-   Never edit spec.md in place: copy it to `<scratch-dir>/spec.md` (a `mktemp -d` directory outside the repo), add the line there, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms.
+   Run the checker on the existing spec.md first; when it already fails the checker (exit 1), stop with the checker's lines and name `/bpe:retrofit --resync`, because init does not repair a failure that was there before it ran.
+   Never edit spec.md in place: copy it to `<scratch-dir>/spec.md` (a `mktemp -d` directory outside the repo), add the line there, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` and fix any hard failure your line caused, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms.
    On a no, leave spec.md as it is and say the command was not recorded.
    With no spec.md, report the resolved command and write nothing.
 

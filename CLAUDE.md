@@ -9,7 +9,7 @@ A single-plugin Claude Code marketplace.
 Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`, `.github/ISSUE_TEMPLATE/`) is development material and does not ship.
 
 Most of the plugin is Markdown that instructs an agent: skills, agent prompts, and reference files.
-The only executable code is six Python scripts in `bpe/scripts/` and one hook in `bpe/hooks/`.
+The only executable code is six Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
 
 ## Commands
 
@@ -46,8 +46,8 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
-- `hooks/`: `hooks.json` wires one Python hook (`context-check`); it has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `hooks/`: `hooks.json` wires two Python hooks, `context-check` and `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`); each has a sibling `.md` that documents its behavior.
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
 
 ### Tests and the Validator Eval
@@ -55,6 +55,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 Everything here lives outside `bpe/` and does not ship.
 `tests/fixtures/seeded/` holds four planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
 The fourth fixture, `linter-use`, plants a defect only a declared linter names: its `key.json` lists a `linters` command, and `lint_tally.py` is the one-rule linter that command runs.
+`tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
@@ -68,6 +69,7 @@ The loop harness has not run against a model; its tests use a fake claude and `-
 A skill does not write a fixed-shape artifact freehand.
 It builds the input (a `plan.md`, or a JSON object on stdin), calls `render-artifact.py <kind>`, then runs `check-artifacts.py` on the result and repairs until it exits 0.
 Skills that edit `spec.md` write the new version to a scratch directory, check it there, show a diff, and move it into place only after the user confirms.
+The `artifact-check` hook also runs the checker on a root `spec.md`, `plan.md`, or `todo.md` after a write and at the end of a turn, so a freehand write cannot slip past; it acts only in a repo whose spec is in the 0.7 layout.
 `check-artifacts.py` reads the artifact type from the filename, so a scratch copy must still be named `spec.md`, `plan.md`, or `todo.md`.
 `render-artifact.py issue` reads its section order and required sections from `references/issue-format.md` at run time, so that file changes the renderer's behavior.
 The scripts are stdlib-only with PEP 723 headers, and the tests need only the standard library plus the dev tools in pyproject.toml (ruff, mypy, pytest, pytest-cov).

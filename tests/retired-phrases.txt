@@ -44,3 +44,6 @@ model-profiles.md
 append validator_ids
 append probes_dir <path>
 rev-parse --abbrev-ref HEAD`; abort if main
+keeps the earlier behavior
+The warnings never fail the check
+any later items the user named

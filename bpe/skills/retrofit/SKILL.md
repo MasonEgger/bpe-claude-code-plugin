@@ -1,6 +1,6 @@
 ---
 name: retrofit
-description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way. Reads repo state and runs a shortened Q&A focused on gaps."
+description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way, or marking a spec legacy when the user chooses that over a rebuild. Reads repo state and runs a shortened Q&A focused on gaps."
 disable-model-invocation: true
 argument-hint: "[--replace | --resync]"
 ---
@@ -11,7 +11,9 @@ Add a BPE-compatible spec.md to an existing project that never went through `/bp
 Most of what a spec needs already lives in the repo; read it there instead of asking.
 The shortened Q&A covers only the gaps the repo cannot answer: intent, direction, and scope.
 The resulting spec.md matches the format `/bpe:brainstorm` produces, so `/bpe:plan` consumes either without knowing which skill wrote it.
-With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, and refreshes any vendored rules (see Resync Mode at the end).
+With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, and refreshes any vendored rules (see Resync Mode at the end). 
+When the existing spec fails the checker, resync can instead add the legacy line, restoring the canonical section order when `spec-section-order` is among the failures, only on the user's choice.
+Retrofit never writes the legacy line into a spec it creates.
 
 ## Procedure
 
@@ -101,10 +103,14 @@ With `--resync`, retrofit instead reconciles an existing spec.md to what the cod
 spec.md is permanent and edited in place, so drift accumulates between phases; resync reads the code again and reconciles the spec to it.
 
 1. Read the whole existing spec.md, then run step 2 (Read repo state) against the current tree.
+   Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md` on it.
+   When it exits 1, show the failure lines and offer two repairs: rebuild Goals into entries and add the missing sections (the steps below), or add the legacy line `<!-- bpe-spec: legacy -->` under the `# ` title and change nothing else, except that it also restores the canonical section order when the failure lines include `spec-section-order` ("Legacy spec" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says what the line does).
+   The legacy line is added only when the user chooses it, and through the same scratch, check, diff, and confirm path as step 5.
 2. Check structure: compare the spec's H2 headings against the canonical order under "Spec Section Order (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`.
    When sections are missing, renamed, or accreted beyond that list (a pre-0.7 spec, or one edited by hand), run the Structure Migration pass below and fold its output into the same scratch file as the content reconciliation: one diff, one confirm.
 3. Compare what the repo shows against what the spec claims, section by section: `## Project overview` against what the code does now, `## Invariants` against the manifests and lockfile, `## Available tooling` against the session, `**Shipped:**` against the `.ai-sessions/<slug>/` archives on disk.
    Check `## Goals` entry by entry against the code, the docs, and the changelog, at the depth "Goals Section (spec.md)" states: each entry's surface, contract, options, and decided rules; each `Planned (ITEM):` sentence against whether the code has since built it (a built one loses the prefix) and whether its `**Upcoming:**` item still exists; each `Known gap:` against whether the gap is still open; each feature the code has that no entry covers.
+   A rebuild of Goals into entries removes the legacy line in the same diff.
    When Goals has no `### Feature Status` table, or holds phase-, release-, or issue-named subsections, offer to rebuild it into the entry form.
    A rebuild is staged: the Feature Status table first, then the entries confirmed in groups of related features, so the user approves the Goals content in parts while the scratch spec is drafted, and the step 5 diff stays the single confirm before anything is written.
    Report the size of spec.md; when it passes 128 KB, say so and offer to move the longest entries' detail into linked files under the docs, leaving the entry with the surface, contract, and a link.

@@ -19,7 +19,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Contracts, Docs, and Release
 
-- [ ] Step 1: Update the Reference
-- [ ] Step 2: Update the Spec-Writing Skills
-- [ ] Step 3: Make the Plan Skill Check the Spec First
-- [ ] Step 4: Update the Docs and Bump the Version
+- [x] Step 1: Update the Reference
+- [x] Step 2: Update the Spec-Writing Skills
+- [x] Step 3: Make the Plan Skill Check the Spec First
+- [x] Step 4: Update the Docs and Bump the Version
