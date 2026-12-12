@@ -373,7 +373,7 @@ spec.md is permanent and edited in place, so its body always describes current i
 This section is the one place the spec points at that history.
 
 - **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds only specified items: each is a named work item with at least one `Planned (ITEM):` sentence in `## Goals`, and an item with none fails the checker (`upcoming-unplanned`).
-An item name holds no parentheses and no comma, because `Planned (ITEM):` and the Open Work list could not name it.
+An item name holds no backticks, parentheses, or commas (the checker fails it as `upcoming-item-name`), because `Planned (ITEM):` and the Open Work list could not name it.
 Work that is named but not yet specified goes in `**Deferred:**` instead, and moves to `**Upcoming:**` together with its Planned sentences.
 An empty list is one bullet, `- none`.
 The user can edit it by hand, and `/bpe:brainstorm` (new-spec mode for the first build's item, merge mode for later changes) and the plan route of `/bpe:gh-issue` add items to it.
@@ -434,7 +434,7 @@ This section is the canonical definition; the skills conform to it.
   On a pre-0.7 spec the legacy line means nothing: the checker prints only `spec-pre-0.7`.
   A 0.7-layout spec with no table and no legacy line fails the checker, so every skill that reads it stops with the checker's lines and names `/bpe:retrofit --resync`.
   For a spec that already fails the checker before its own write, `/bpe:init` stops with the checker's lines, names resync, and does not repair a failure that was there before it ran.
-- **Checker**: `scripts/check-artifacts.py` fails on these rules, which are hard: `spec-section-order`, `spec-section-missing`, `goals-status-table`, `goals-status-columns`, `goals-marker`, `status-row-no-entry`, `entry-no-status-row`, `status-open-work`, `planned-unknown-item`, and `upcoming-unplanned`.
+- **Checker**: `scripts/check-artifacts.py` fails on these rules, which are hard: `spec-section-order`, `spec-section-missing`, `goals-status-table`, `goals-status-columns`, `goals-marker`, `status-row-no-entry`, `entry-no-status-row`, `status-open-work`, `planned-unknown-item`, `upcoming-unplanned`, and `upcoming-item-name`.
   One rule is a warning, `goals-phase-heading`, because a heading rule has false positives ("OAuth 2.0") and false negatives ("### Active phase").
   A `Planned (ITEM):` inside an inline code span is text about markers, not a marker; a span opens on a run of backticks and closes on the next run of the same length, so a double-backtick span counts.
   An entry is any `###` heading under Goals other than the two exact headings `### Feature Status` and `### Rules Every Feature Follows`, so `### Feature Status Page` is an entry.
@@ -459,7 +459,7 @@ A phase edits the entry of the feature it changes; it never adds a section named
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| tabs | Unreleased | containers fixes (#30) | `extensions/tabs.md` | `tabs.py` |
+| tabs | Unreleased | containers fixes, #30 | `extensions/tabs.md` | `tabs.py` |
 
 ### Rules Every Feature Follows
 

@@ -74,6 +74,9 @@ The other three are shape checks and are hard.
     planned-unknown-item  Hard. A `Planned (ITEM):` marker in Goals names an item that is not in the Upcoming list.
     upcoming-unplanned    Hard. An Upcoming item has no `Planned (ITEM):` marker in Goals.
                           The fix is to write its Planned sentences or to move the item to `**Deferred:**`.
+    upcoming-item-name    Hard. An Upcoming item's name holds a backtick, a parenthesis, or a comma, so
+                          `Planned (ITEM):` and the Open Work list could not name it.
+                          Such an item gets this problem and not upcoming-unplanned.
 Three definitions the two cross-reference rules read by.
     Upcoming list         The top-level `- ` bullets between the `**Upcoming:**` line and the next line that
                           starts a `**Label:**` or the next `## ` heading.
@@ -126,6 +129,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 PHASE_HEADING = re.compile(r"\d+\.\d+|#\d+|\bphase\b|\brelease\b", re.IGNORECASE)
 PLANNED_START = re.compile(r"Planned\s*\(")
 PLANNED_MARKER = re.compile(r"Planned \(([^()\s][^()]*)\):")
+RESERVED_NAME_CHARACTER = re.compile(r"[`(),]")
 # A span opens on a run of backticks and closes on the next run of the same length.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 UPCOMING_LABEL = "**Upcoming:**"
@@ -690,7 +694,18 @@ def check_goals(
                 )
             )
     for line_number, name in upcoming:
-        if name not in marker_names:
+        if RESERVED_NAME_CHARACTER.search(name):
+            problems.append(
+                Problem(
+                    path,
+                    line_number,
+                    "upcoming-item-name",
+                    f"Upcoming item name '{name}' holds a reserved character; "
+                    "an Upcoming item name holds no backticks, parentheses, or commas, "
+                    "because `Planned (ITEM):` and the Open Work list could not name it",
+                )
+            )
+        elif name not in marker_names:
             problems.append(
                 Problem(
                     path,

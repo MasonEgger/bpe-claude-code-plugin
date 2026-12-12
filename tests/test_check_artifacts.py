@@ -1353,3 +1353,70 @@ class TestHardOnlyFlag:
         printed = capsys.readouterr().out.splitlines()
         assert exit_code == 1
         assert rules_of(printed) == ["goals-status-table"]
+
+
+class TestUpcomingItemName:
+    """An Upcoming item name holds no backtick, parenthesis, or comma, because the markers could not name it."""
+
+    @pytest.mark.parametrize("name", ["`foo` x", "alpha (beta)", "alpha, beta"])
+    def test_a_name_with_a_reserved_character_fails_at_the_item_alone(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str
+    ) -> None:
+        spec = spec_with_upcoming([f"{name}: text"], "Users sign in.")
+        item_line = spec.splitlines().index(f"- {name}: text") + 1
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["upcoming-item-name"]
+        assert f":{item_line}: " in printed[0]
+        assert "no backticks, parentheses, or commas" in printed[0]
+
+    def test_a_plain_item_still_passes(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_with_upcoming(["alpha beta: text"], "Planned (alpha beta): a thing.", open_work="alpha beta")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_the_legacy_line_turns_it_into_a_warning(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = with_legacy_line(spec_with_upcoming(["`foo` x: text"], "Users sign in."))
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert rules_of(printed) == ["upcoming-item-name", "spec-legacy"]
+
+
+def reference_shape_block() -> str:
+    """Pull the Goals reference shape out of session-management.md.
+
+    Returns:
+        The text of the fenced block under the Reference shape bullet.
+    """
+    text = SESSION_MANAGEMENT_PATH.read_text(encoding="utf-8")
+    after = text[text.index("- **Reference shape**:") :]
+    return after.split("```markdown\n", 1)[1].split("\n```", 1)[0]
+
+
+class TestReferenceShape:
+    """The Goals example in the reference passes the checker it describes."""
+
+    def test_the_reference_shape_exits_zero(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        goals = reference_shape_block().replace("### <Feature>", "### tabs")
+        head = CLEAN_SPEC[: CLEAN_SPEC.index("## Goals")]
+        tail = CLEAN_SPEC[CLEAN_SPEC.index("## Non-goals") :]
+        spec = f"{head}{goals}\n\n{tail}"
+        spec = spec.replace("**Upcoming:** none", "**Upcoming:**\n- containers fixes: text")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert printed == []
+        assert exit_code == 0
