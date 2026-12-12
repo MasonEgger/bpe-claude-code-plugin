@@ -47,3 +47,4 @@ rev-parse --abbrev-ref HEAD`; abort if main
 keeps the earlier behavior
 The warnings never fail the check
 any later items the user named
+the final sweep returned clean

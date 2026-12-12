@@ -1420,3 +1420,105 @@ class TestReferenceShape:
 
         assert printed == []
         assert exit_code == 0
+
+
+class TestFenceReading:
+    """A fence closes only on a run of its own character at least as long, and a span is not a fence."""
+
+    def test_a_line_that_starts_with_a_triple_backtick_span_is_not_a_fence(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace("Users sign in with a password.", "```Planned (ITEM):``` is text about markers.")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_span_line_above_the_layout_headings_does_not_hide_them(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace("A demo.", "```code``` opens this paragraph.").replace(
+            "### Feature Status", "### Status"
+        )
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 1
+        assert "spec-pre-0.7" not in rules_of(printed)
+        assert "goals-status-table" in rules_of(printed)
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            "````\n```\n## Goals\n````",
+            "```text\n~~~\n## Goals\n```",
+            "~~~\n```\n## Goals\n~~~",
+            "```\n## Goals\n``````",
+        ],
+        ids=["four-holds-three", "tilde-inside-backtick", "backtick-inside-tilde", "longer-run-closes"],
+    )
+    def test_a_fence_closes_only_on_its_own_character_and_length(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, block: str
+    ) -> None:
+        spec = CLEAN_SPEC.replace("A demo.", f"A demo.\n\n{block}")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_closing_run_with_text_after_it_does_not_close(self, checker: ModuleType) -> None:
+        text = "a\n```\nb\n``` not a close\nc\n```\nd\n"
+
+        assert [line for _, line in checker.outside_fences(text)] == ["a", "d"]
+
+    def test_an_ordinary_fence_with_an_info_string_still_hides_its_body(self, checker: ModuleType) -> None:
+        text = "a\n```python\n## Goals\n```\nb\n"
+
+        assert [line for _, line in checker.outside_fences(text)] == ["a", "b"]
+
+
+class TestUpcomingLabelAndBullets:
+    """A strict spec's Roadmap names its Upcoming list exactly, and every bullet form under it is an item."""
+
+    @pytest.mark.parametrize("label", ["**Upcoming**:", "**upcoming:**", "### Upcoming"])
+    def test_a_roadmap_with_no_exact_label_fails(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, label: str
+    ) -> None:
+        spec = CLEAN_SPEC.replace("**Upcoming:** none", f"{label}\n- beta: a later thing")
+        roadmap_line = spec.splitlines().index("## Roadmap / phase log") + 1
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["roadmap-upcoming-missing"]
+        assert f":{roadmap_line}: " in printed[0]
+        assert "**Upcoming:**" in printed[0]
+
+    def test_the_legacy_line_turns_it_into_a_warning(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = with_legacy_line(CLEAN_SPEC.replace("**Upcoming:** none", "**Upcoming**:\n- beta: a later thing"))
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 0
+        assert "roadmap-upcoming-missing" in rules_of(printed)
+
+    @pytest.mark.parametrize("bullet", ["*", "+"])
+    def test_a_star_or_plus_bullet_under_the_label_is_an_item(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, bullet: str
+    ) -> None:
+        spec = CLEAN_SPEC.replace("**Upcoming:** none", f"**Upcoming:**\n{bullet} beta: a later thing")
+
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec)])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["upcoming-unplanned"]
+        assert "'beta'" in printed[0]
+
+    def test_a_lone_none_bullet_of_any_form_is_an_empty_list(self, checker: ModuleType) -> None:
+        lines = list(checker.outside_fences("**Upcoming:**\n* none\n"))
+
+        assert checker.upcoming_items(lines) == []

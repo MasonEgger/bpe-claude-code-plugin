@@ -64,7 +64,10 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR = PLUGIN_ROOT / "templates"
 GOAL_CHAR_CAP = 4000
 
-FENCE = re.compile(r"^\s*(```|~~~)")
+# A fence opens on a run of three or more backticks or tildes; a backtick opener's info string holds no backtick.
+FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# It closes on a run of the same character, at least as long, alone on its line.
+FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
 STEP_HEADING = re.compile(r"^### Step (\d+): (\S.*?)(?: \(task\))?\s*$")
 CHECKED_ITEM = re.compile(r"^- \[x\] (?:Step \d+: )?(.*?)\s*$")
 
@@ -95,12 +98,16 @@ def plan_steps(text: str) -> tuple[str, list[tuple[str, int, str]]]:
     title = ""
     heading = ""
     steps: list[tuple[str, int, str]] = []
-    inside_fence = False
+    opener = ""
     for line in text.splitlines():
-        if FENCE.match(line):
-            inside_fence = not inside_fence
-        elif inside_fence:
+        if opener:
+            closing = FENCE_CLOSE.match(line)
+            if closing and closing[1][0] == opener[0] and len(closing[1]) >= len(opener):
+                opener = ""
             continue
+        opening = FENCE_OPEN.match(line)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            opener = opening[1]
         elif line.startswith("# ") and not title:
             title = line.removeprefix("# ").removeprefix("Plan: ").strip()
         elif line.startswith("## "):

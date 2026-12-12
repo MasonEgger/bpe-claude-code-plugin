@@ -74,15 +74,21 @@ The other three are shape checks and are hard.
     planned-unknown-item  Hard. A `Planned (ITEM):` marker in Goals names an item that is not in the Upcoming list.
     upcoming-unplanned    Hard. An Upcoming item has no `Planned (ITEM):` marker in Goals.
                           The fix is to write its Planned sentences or to move the item to `**Deferred:**`.
+    roadmap-upcoming-missing
+                          Hard. `## Roadmap / phase log` has no line that starts with `**Upcoming:**` exactly,
+                          so a list under a near-miss label (`**Upcoming**:`, `### Upcoming`) is never read.
     upcoming-item-name    Hard. An Upcoming item's name holds a backtick, a parenthesis, or a comma, so
                           `Planned (ITEM):` and the Open Work list could not name it.
                           Such an item gets this problem and not upcoming-unplanned.
 Three definitions the two cross-reference rules read by.
-    Upcoming list         The top-level `- ` bullets between the `**Upcoming:**` line and the next line that
-                          starts a `**Label:**` or the next `## ` heading.
+    Upcoming list         The top-level bullets (`- `, `* `, or `+ `) between the `**Upcoming:**` line and the
+                          next line that starts a `**Label:**` or the next `## ` heading.
                           An item's name is the text before its first colon, trimmed, or the whole bullet when it
                           has no colon.
-                          A single `- none` bullet, or no bullets, is an empty list.
+                          A single `none` bullet, or no bullets, is an empty list.
+    Code fence            Opens on a run of three or more backticks or tildes and closes on a run of the same
+                          character, at least as long, alone on its line. A line that starts with a backtick
+                          run and holds another backtick later is an inline code span, not a fence.
     Marker                A `Planned (ITEM):` outside an inline code span, in `## Goals`, outside a code fence.
                           A span opens on a run of backticks and closes on the next run of the same length,
                           so ``a`b`` is one span.
@@ -125,7 +131,11 @@ BATCH_LINE = re.compile(r"^\*\*Batch:\*\*")
 CHECKBOX = re.compile(r"^- \[( |x)\] (.*)$")
 # A spec with either of these H2 headings outside a code fence is in the 0.7 layout; artifact-check.py reads it too.
 LAYOUT_HEADINGS = frozenset({"## Invariants", "## Roadmap / phase log"})
-FENCE = re.compile(r"^\s*(```|~~~)")
+# A fence opens on a run of three or more backticks or tildes; a backtick opener's info string holds no backtick.
+FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# It closes on a run of the same character, at least as long, alone on its line.
+FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
+BULLET = re.compile(r"^[-*+] ")
 PHASE_HEADING = re.compile(r"\d+\.\d+|#\d+|\bphase\b|\brelease\b", re.IGNORECASE)
 PLANNED_START = re.compile(r"Planned\s*\(")
 PLANNED_MARKER = re.compile(r"Planned \(([^()\s][^()]*)\):")
@@ -215,17 +225,27 @@ class PlanSection:
 def outside_fences(text: str) -> Iterator[tuple[int, str]]:
     """Yield each line that is not inside a code fence.
 
+    A fence opens on a run of three or more backticks or tildes and closes on a run of the same character, at
+    least as long, alone on its line. A line that starts with a backtick run and holds another backtick later is
+    an inline code span, not a fence.
+
     Args:
         text: The file contents.
 
     Yields:
         The one-based line number and the line text.
     """
-    inside_fence = False
+    opener = ""
     for line_number, line in enumerate(text.splitlines(), start=1):
-        if FENCE.match(line):
-            inside_fence = not inside_fence
-        elif not inside_fence:
+        if opener:
+            closing = FENCE_CLOSE.match(line)
+            if closing and closing[1][0] == opener[0] and len(closing[1]) >= len(opener):
+                opener = ""
+            continue
+        opening = FENCE_OPEN.match(line)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            opener = opening[1]
+        else:
             yield line_number, line
 
 
@@ -424,7 +444,8 @@ def upcoming_items(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
         lines: The spec's lines from outside_fences, with line numbers.
 
     Returns:
-        The line number and name of each item; a lone `- none` bullet is an empty list.
+        The line number and name of each item, for `- `, `* `, and `+ ` bullets alike; a lone `none` bullet
+        is an empty list.
     """
     items: list[tuple[int, str]] = []
     in_list = False
@@ -433,8 +454,8 @@ def upcoming_items(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
             in_list = False
         elif LABEL_LINE.match(line):
             in_list = line.startswith(UPCOMING_LABEL)
-        elif in_list and line.startswith("- "):
-            name = line.removeprefix("- ").split(":", 1)[0].strip()
+        elif in_list and BULLET.match(line):
+            name = line[2:].split(":", 1)[0].strip()
             items.append((line_number, name))
     if [name for _, name in items] == ["none"]:
         return []
@@ -492,6 +513,17 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
         for heading in SPEC_SECTION_ORDER
         if heading not in present
     )
+
+    roadmap_line = next((number for number, heading in h2_headings if heading == "## Roadmap / phase log"), None)
+    if roadmap_line is not None and not any(line.startswith(UPCOMING_LABEL) for _, line in lines):
+        problems.append(
+            Problem(
+                path,
+                roadmap_line,
+                "roadmap-upcoming-missing",
+                f"the Roadmap has no line that starts with {UPCOMING_LABEL} exactly, so its items are not read",
+            )
+        )
 
     # Goals shape rules; goals-phase-heading is the one warning.
     goals_start = next((line_number for line_number, heading in h2_headings if heading == "## Goals"), None)

@@ -111,6 +111,7 @@ def test_the_reference_holds_the_legacy_line_and_the_new_rules() -> None:
         "planned-unknown-item",
         "upcoming-unplanned",
         "upcoming-item-name",
+        "roadmap-upcoming-missing",
         "status-row-no-entry",
         "entry-no-status-row",
         "status-open-work",

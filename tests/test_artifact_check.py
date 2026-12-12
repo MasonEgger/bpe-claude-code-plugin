@@ -399,12 +399,20 @@ class TestStop:
 class TestReviewFindings:
     """Behavior pinned by the pass 1 findings on the gate hook."""
 
-    def test_mixed_fence_spec_is_07_layout_as_the_checker_reads_it(self, tmp_path: Path) -> None:
-        mixed = "# Old\n\n~~~\n```\n## Invariants\n~~~\n"
-        repo = make_repo(tmp_path / "r", {"spec.md": mixed, "plan.md": BAD_PLAN})
+    def test_the_hook_reads_fences_as_the_checker_does(self, tmp_path: Path) -> None:
+        # A tilde fence holds a backtick line and the heading: both the checker and the hook see no 0.7 layout.
+        fenced = "# Old\n\n~~~\n```\n## Invariants\n~~~\n"
+        repo = make_repo(tmp_path / "fenced", {"spec.md": fenced, "plan.md": BAD_PLAN})
 
-        assert load_hook().is_bpe_repo(repo)
-        assert post(repo, repo / "plan.md")[0] == 2
+        assert not load_hook().is_bpe_repo(repo)
+        assert post(repo, repo / "plan.md") == (0, "", "")
+
+        # The same heading after the fence closes is outside it, and both read the spec as 0.7 layout.
+        outside = "# Old\n\n~~~\n```\n~~~\n\n## Invariants\n"
+        other = make_repo(tmp_path / "outside", {"spec.md": outside, "plan.md": BAD_PLAN})
+
+        assert load_hook().is_bpe_repo(other)
+        assert post(other, other / "plan.md")[0] == 2
 
     def test_copied_plan_that_breaks_an_unchanged_todo_is_caught_at_stop(self, tmp_path: Path) -> None:
         repo = make_repo(tmp_path / "r", {"plan.md": CLEAN_PLAN, "todo.md": CLEAN_TODO})

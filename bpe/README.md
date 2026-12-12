@@ -147,8 +147,8 @@ flowchart TD
 
 Modes:
 
-- `full` (default): converges only when every item in `todo.md` is checked off, tests pass, and the final sweep returned clean. The main use case.
-- `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep returned clean.
+- `full` (default): converges only when every item in `todo.md` is checked off, tests pass, and the final sweep's last pass returned clean. The main use case.
+- `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep's last pass returned clean.
 - `step`: converges after one item, with no final sweep. Rarely useful; for a single interactive step, use `/bpe:execute-plan` instead. `step` is here for the case where you want the autonomous-mode contracts (SHA verification, session-summary-per-commit, push) on one item.
 
 Hard guarantees:

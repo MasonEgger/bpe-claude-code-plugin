@@ -576,7 +576,8 @@ class TestGoalText:
         assert len(goal) < 4000
         assert (
             "Every item in todo.md is checked off; /scratch/test-wrapper.sh exits 0 with no failing tests; "
-            "git status --short is empty; all commits are pushed to origin/loop-eval; the final sweep returned clean."
+            "git status --short is empty; all commits are pushed to origin/loop-eval; "
+            "the final sweep's last pass returned clean."
         ) in goal
         assert "Branch: loop-eval" in goal
         assert str(copy / "references") in goal

@@ -530,3 +530,20 @@ class TestIssue:
         assert code == 1
         assert out == ""
         assert "What Is Wanted" in err
+
+
+def test_todo_reads_past_a_fence_that_holds_a_shorter_run(
+    renderer: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A four-backtick fence holding a three-backtick line hides its whole body, step headings included."""
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        "# Plan: Demo\n\n## Section 1\n\n### Step 1: Real\n\n````text\n```\n### Step 2: Inside the fence\n````\n\n"
+        "### Step 2: Also real\n"
+    )
+
+    code, printed = run_todo(renderer, plan, capsys)
+
+    assert code == 0
+    assert "Step 2: Also real" in printed
+    assert "Inside the fence" not in printed

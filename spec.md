@@ -129,7 +129,7 @@ The decisions behind each release, and the full text of the work package that dr
 | Artifact Checks and Rendering | Released | spec gates | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
 | Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Goal Loop | Released | spec gates | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
 | Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
 | Artifact Gate Hooks | Unreleased | spec gates | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
@@ -354,6 +354,13 @@ The decisions behind each release, and the full text of the work package that dr
   `status-row-no-entry` fires at a table row whose Feature cell matches no entry heading, and `entry-no-status-row` at an entry heading that matches no row.
   `status-open-work` fires at a row whose Open Work cell is not `none` or a comma-separated list in which each part is an Upcoming item's name or `#<n>`, and at a row whose entry holds a `Planned (X):` marker when the cell does not list `X`.
   A table with the wrong columns gets `goals-status-columns` only, and the row rules are skipped for it.
+- Planned (spec gates): `upcoming-item-name` fires at an Upcoming item whose name holds a backtick, a parenthesis, or a comma, because `Planned (ITEM):` and the Open Work list could not name it; such an item gets no `upcoming-unplanned`.
+  `roadmap-upcoming-missing` fires at the `## Roadmap / phase log` heading when no line starts with `**Upcoming:**` exactly, so a list under a near-miss label is never passed over in silence.
+  An Upcoming item is a top-level bullet written with `- `, `* `, or `+ `.
+  Today a name with parentheses is caught only where a marker uses it, and a Roadmap with a misspelled label reads as an empty list.
+- Planned (spec gates): a code fence opens on a run of three or more backticks or tildes and closes on a run of the same character, at least as long, alone on its line; a line that starts with a backtick run and holds another backtick later is an inline code span and not a fence.
+  `render-artifact.py` reads fences the same way.
+  Today any line that starts with three backticks or tildes toggles the fence, so a span at the start of a line, or a longer fence holding a shorter run, hides the rest of the file.
 - Planned (spec gates): `tests/fixtures/` holds a spec with the shape that passed on 2026-11-30 (Goals as numbered phase sections, six Upcoming items, no table, no markers), and a test asserts that it exits 1 and that the same file with the legacy line exits 0 with warnings.
   Another test asserts that this repo's own `spec.md` exits 0 with no hard failure.
 - Planned (spec gates): the callers list gains the hooks in the Artifact Gate Hooks entry, and every skill that edits an artifact keeps its own check on the scratch copy, because the hooks never read a scratch directory.
@@ -416,6 +423,7 @@ The decisions behind each release, and the full text of the work package that dr
   Then, the `**Verification command:**` field under spec.md's `## Available tooling`, used verbatim; then the user's answer.
 - The completion condition requires: the scoped items are checked off, the verification command exits 0, `git status --short` is empty, and the commits are pushed to `origin/<branch>`.
   Full and section modes also require "the final sweep returned clean".
+  Planned (spec gates): the clause reads "the final sweep's last pass returned clean", so a sweep that ends clean after its fix rounds meets it; on 2026-12-11 the `/goal` evaluator read the old wording as a clean first pass, which three sweeps in a row did not give.
   The "with no failing tests" clause is dropped when the command is not a test runner, and no condition names `.ai-sessions/lessons.md`.
 - `/bpe:goal` writes `goal.md` at the repo root and never runs it; the user runs `/goal @goal.md` (Claude Code v2.1.139 or later, auto mode recommended).
   It prints one line with the mode, test command, branch, and length out of 4000, and does not paste the file's contents.
