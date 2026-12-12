@@ -465,7 +465,7 @@ class TestReviewFindings:
 
         assert lines[0].startswith("#!")
         assert lines[1] == "# /// script"
-        assert any(line.startswith("# requires-python") for line in lines[2:6])
+        assert '# requires-python = ">=3.11"' in lines[2:6]
 
     def test_checker_that_fails_to_load_is_silent(self, tmp_path: Path) -> None:
         repo = make_repo(tmp_path / "r", {"spec.md": NO_TABLE_SPEC})

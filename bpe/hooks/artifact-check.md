@@ -21,6 +21,7 @@ A `plan.md` under `.ai-sessions/`, a spec under `tests/fixtures/`, and any file 
 
 When the hook cannot run its check it prints nothing and exits 0.
 That covers input that is not JSON, a missing `cwd` or `tool_input`, an unknown event, a missing git or checker script, a checker that crashes, a timeout, and any other exception.
+A python3 too old to run the checker is one of these cases: on 3.9 the checker crashes, so the hook stays silent and exits 0; 3.11 is the supported floor.
 The hook never changes a file and never denies a write; no `PreToolUse` hook is registered.
 
 ## PostToolUse

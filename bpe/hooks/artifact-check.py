@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.11"
 # dependencies = []
 # ///
 # ABOUTME: PostToolUse and Stop hook that runs check-artifacts.py on the root spec.md, plan.md, and todo.md.
@@ -21,7 +21,7 @@ Output:
                  with a JSON object on stdout carrying `systemMessage`.
 
 Exit contract: when the hook cannot run its check (bad input, no git, no checker, a timeout, any exception) it
-prints nothing and exits 0. Annotations are deferred so the script imports on Python 3.9.
+prints nothing and exits 0. That includes a python3 too old to run the checker (3.9).
 """
 
 from __future__ import annotations
