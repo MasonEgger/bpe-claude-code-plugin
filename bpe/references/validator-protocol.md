@@ -515,8 +515,11 @@ Verdict handling:
   The orchestrator verifies that commit with playbook checks 7a to 7c.
   Check 7d is skipped, because the sweep checks off no todo items.
 - Clean after fix passes that changed no file (every finding was deferred, so `git status --short` is empty): there is nothing to commit as a fix, and the sweep ends by the first bullet, with the last pass's `info` findings deduplicated and recorded under "Record final sweep follow-ups".
+  When that round was the pass-3 round, its still-deferred entries are recorded with them.
 - A `block` at pass 3: Failure with the finding and its evidence, then RESUME.
   A `warn` at pass 3 gets one fix round, then the sweep ends by the same split as the two bullets above: the fixes commit when the round changed the tree, the follow-ups path when it changed nothing.
+  No pass follows that round, so every finding it still defers (the state's `deferred`) is an owner item no pass ruled on, in the shape of Per Turn step 6.
+  Those entries ride in the sweep finalize's `Info findings:` block, in the fixes commit when the round changed the tree and in the follow-ups commit when it did not, and that commit is made for them even when the round changed no file.
 
 The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.
 The orchestrator first builds the `Needs you` list from the sweep's saved blocks ("### The Needs-You List"), then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
@@ -541,6 +544,7 @@ The list is built from the `info` findings of the run's passes, each item once.
 - Full and section modes: the `info` findings of the final sweep's passes.
   Pass 1 re-reports every recorded owner item that still holds, and a later pass may add one.
   The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks in `$(git rev-parse --git-dir)/bpe/` before the sweep-over cleanup removes them, so it builds the list first.
+  The list also takes every finding the sweep's last fix round still defers when no pass followed it (the state's `deferred`), in the owner-item shape of Per Turn step 6, because no saved block holds it.
   A `## Follow-Ups` bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.
   A fresh context after `/clear` finds no `- [ ]` and reruns the sweep, and its pass 1 reports the items again.
 - Step mode has no sweep: the `info` findings of the step's own passes, which are the entries of the finalize dispatch's `Info findings:` block (its `<base>..<head>` pair lines are not findings).
@@ -583,7 +587,9 @@ Severity above `warn` is graded as before.
 A preference is not a finding and is not reported.
 A suspicion the validator has not shown is probed until it is a `warn` or `block` with evidence, or it goes in `notes` and nowhere else.
 
-The rule is symmetrical: a finding whose evidence shows wrong, reachable behavior is never graded below `block`.
+The rule is symmetrical for a defect the run can fix: a finding whose evidence shows wrong, reachable behavior is never graded below `block`.
+The one exception is `pre-existing-large`: a defect in code the diff does not touch whose fix needs the owner is `info` whatever its reach.
+`decision` is no exception: a deferred `block` stays a `block` ("### Re-Check").
 The project supplies the specifics, and the plugin ships no catalog of defect types.
 
 The verdict at the top of a findings block summarizes the worst severity present: `block` if any finding is block, `warn` if any finding is warn and none are block, `clean` if no findings or only info. `scripts/validate-findings.py` enforces this consistency.
@@ -908,6 +914,10 @@ When `Deferred:` is present, rule on each finding it names: read the executor's 
 For a deferred `warn` whose reason holds (the fix would break what the plan step says, or a fence), report the finding once more as `info` with `owner_reason: decision` under the same `rule`, with the conflict in `message`, so it is recorded and no further fix round is spent on it; the owner settles a plan that conflicts with a review.
 A deferred `block` is never regraded, whatever the reason: shown, reachable wrong behavior stays a `block` ("## Severity guidance"), so report it again as `block` with the conflict in `message`, and a `block` still open at pass 3 stops the run for the owner.
 When the reason does not hold, report the finding again at its severity and say in `message` why the deferral is wrong.
+A `Deferred:` entry of the form `<file>: <reason>` names a defect the executor found itself and no earlier finding.
+Read the file and the reason against the plan step and the fences, the same way.
+When the reason holds, report it as `info` with `owner_reason: decision` and `rule: executor-deferred`, with the conflict in `message`.
+When it does not, report it as `warn` (or `block` with evidence) under that rule, and say in `message` why the deferral is wrong.
 Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) in full and review what the fix added or changed with the same care as new work, because a fix can break a rule somewhere else.
 Raise findings only on the delta, on what is still open, or on a reproduced, reachable bug you meet; do not hunt the rest of the diff again.
 A `finalize-test-failure` finding in `Previous findings:` came from the orchestrator after a red finalize test run.

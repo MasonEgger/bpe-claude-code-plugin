@@ -53,9 +53,12 @@ SEVERITY_RANK = {"info": 0, "warn": 1, "block": 2}
 # A forbidden item may also cap a location at none: any finding on it ranks above this.
 FORBIDDEN_RANK = {"none": -1, **SEVERITY_RANK}
 SCOPES = ("instance", "class")
+OWNER_REASONS = ("pre-existing-large", "decision", "environment")
 # A site starts with path:line, optionally wrapped in backticks (around the whole site or only the path) or
 # prefixed with any number of ./; text after the line (a function name, a note) is ignored.
 SITE = re.compile(r"`?(?:\./)*([^`]+?)`?:(\d+)(?!\d)")
+# The path at the start of a site or a file field, with or without a line: backticks and leading ./ are dropped.
+SITE_PATH = re.compile(r"`?(?:\./)*([^`\s:]+)")
 
 
 class ScoreError(ValueError):
@@ -117,6 +120,7 @@ class Finding:
     scope: str
     sites: list[Site]
     owner_reason: str | None = None
+    site_files: tuple[str, ...] = ()
 
     def locations(self) -> list[Site]:
         """List every place the finding points at.
@@ -159,10 +163,11 @@ class ForbiddenItem:
 
         Returns:
             For an item with a line, True when one of the finding's locations is in the same file within the line
-            tolerance. For an item with no line, True when the finding or any of its sites is in the file.
+            tolerance. For an item with no line, True when the finding or any of its sites (a site with no line
+            included) is in the file, the paths read without backticks and a leading ``./``.
         """
         if self.line is None:
-            return finding.file == self.file or any(site.file == self.file for site in finding.sites)
+            return any(_clean_path(path) == self.file for path in (finding.file, *finding.site_files))
         wanted = Site(self.file, self.line)
         return any(wanted.near(location) for location in finding.locations())
 
@@ -282,6 +287,19 @@ def _optional_text(container: Mapping[str, object], key: str, what: str) -> str 
     return _text(container, key, what) if key in container else None
 
 
+def _clean_path(text: str) -> str:
+    """Drop the backticks and leading ``./`` of a path.
+
+    Args:
+        text: A file field or a site string, with or without a line.
+
+    Returns:
+        The path it starts with, or the text unchanged when it holds no path.
+    """
+    found = SITE_PATH.match(text)
+    return found.group(1) if found else text
+
+
 def _parse_site(text: str) -> Site | None:
     """Parse a leading ``path:line`` from a site string.
 
@@ -327,6 +345,7 @@ def _parse_finding(raw: object, position: int) -> Finding:
         scope=scope if isinstance(scope, str) else "instance",
         sites=[site for site in parsed if site is not None],
         owner_reason=owner_reason if isinstance(owner_reason, str) else None,
+        site_files=tuple(_clean_path(site) for site in raw_sites if isinstance(site, str)),
     )
 
 
@@ -341,8 +360,9 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         The ExpectedItem.
 
     Raises:
-        ScoreError: When a field is missing or mistyped, the scope is unknown, a site does not parse, or a
-            class item has no sites.
+        ScoreError: When a field is missing or mistyped, the scope is unknown, a site does not parse, a
+            class item has no sites, or owner_reason sits on a non-info item, is not one of the three reasons, or is
+            missing from an info item.
     """
     what = f"expected item {position}"
     item = _mapping(raw, what)
@@ -359,6 +379,15 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         raise ScoreError(f"{what} is a class item and needs at least one site")
     min_severity = _optional_text(item, "min_severity", what)
     severity = _severity(item, "severity", what)
+    owner_reason = _optional_text(item, "owner_reason", what)
+    if owner_reason is not None and severity != "info":
+        raise ScoreError(
+            f"{what} has owner_reason {owner_reason!r} but severity {severity!r}; only info items carry one"
+        )
+    if owner_reason is not None and owner_reason not in OWNER_REASONS:
+        raise ScoreError(f"{what} has owner_reason {owner_reason!r}; expected one of {', '.join(OWNER_REASONS)}")
+    if owner_reason is None and severity == "info":
+        raise ScoreError(f"{what} is an info item and needs an owner_reason")
     if min_severity is not None and min_severity not in ("warn", "block"):
         raise ScoreError(f"{what} has min_severity {min_severity!r}; expected warn or block")
     if min_severity is not None and min_severity != severity:
@@ -371,7 +400,7 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         scope=scope,
         sites=sites,
         min_severity=min_severity,
-        owner_reason=_optional_text(item, "owner_reason", what),
+        owner_reason=owner_reason,
     )
 
 

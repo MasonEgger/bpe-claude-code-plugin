@@ -330,3 +330,42 @@ def test_the_follow_ups_template_does_not_name_its_bullets_as_the_needs_you_sour
 
     assert "### The Needs-You List" in template
     assert "builds its `Needs you` list from these bullets" not in template
+
+
+def recheck_section() -> str:
+    return PROTOCOL_TEXT.split("\n### Re-Check\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_a_confirm_rules_on_a_deferral_the_executor_found_itself() -> None:
+    recheck = recheck_section()
+
+    assert "`<file>: <reason>`" in recheck
+    assert "`rule: executor-deferred`" in recheck
+    assert "`owner_reason: decision`" in recheck
+    assert "report it as `warn` (or `block` with evidence) under that rule" in recheck
+    assert "Read the file and the reason against the plan step and the fences, the same way." in recheck
+    assert "`<file>: <reason>`" in (AGENTS_DIR / "validator.md").read_text(encoding="utf-8")
+
+
+def test_the_needs_you_list_and_the_sweep_carry_the_last_fix_rounds_deferrals() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+    assert "the state's `deferred`" in needs_you_section()
+    assert "the state's `deferred`" in sweep
+    assert "even when the round changed no file" in sweep
+    assert "When that round was the pass-3 round, its still-deferred entries are recorded with them." in sweep
+
+
+@pytest.mark.parametrize("agent_file", AGENT_FILES, ids=lambda path: path.name)
+def test_one_exception_to_the_block_grade_in_every_severity_statement(agent_file: Path) -> None:
+    severity = PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
+
+    assert (
+        "The rule is symmetrical for a defect the run can fix: a finding whose evidence shows wrong, reachable "
+        "behavior is never graded below `block`."
+    ) in severity
+    assert "The one exception is `pre-existing-large`" in severity
+    assert "`decision` is no exception" in severity
+    assert "`decision` is no exception" in recheck_section() or "never regraded" in recheck_section()
+    if agent_file.name in ("validator.md", "final-validator.md"):
+        assert "`decision` is no exception" in agent_file.read_text(encoding="utf-8")

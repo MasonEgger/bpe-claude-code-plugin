@@ -102,6 +102,10 @@ FRONTMATTER = re.compile(r"---\n.*?\n---\n", re.DOTALL)
 DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
 # A Self-check line that shows a non-zero exit: the Fix-Report is returned once and its pair is not the round's.
 FAILED_SELF_CHECK = re.compile(r"^Self-check:.*→\s*[1-9]\d*\b", re.MULTILINE)
+# A Fix-Report's Known-defects line; the executors of the 0.7.9 plugin write one in every report.
+KNOWN_DEFECTS_NONE = re.compile(r"^Known-defects:\s+none\s*$", re.MULTILINE)
+# gh's options that take a separate value, which may sit between "issue" and its verb.
+GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
 # A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
 FIX_DELTA = re.compile(r"^Delta:\s+(\S+?)\.\.(\S+)\s*$", re.MULTILINE)
 # The orchestrator marks a validator that ended with no report: "goal-state.py set reportless_validator=<iter>", with
@@ -879,6 +883,27 @@ def gh_api_creates_issue(arguments: list[str]) -> bool:
     return effective == "POST" and ISSUES_PATH.search(path) is not None
 
 
+def gh_issue_verb(arguments: list[str]) -> str:
+    """Read the verb of a ``gh issue`` command, stepping past the options before it.
+
+    Args:
+        arguments: The words after ``gh issue``.
+
+    Returns:
+        The first word that is not an option or an option's value, or an empty string.
+    """
+    position = 0
+    while position < len(arguments):
+        word = arguments[position]
+        if word in GH_REPO_OPTIONS:
+            position += 2
+        elif word.startswith("-"):
+            position += 1
+        else:
+            return word
+    return ""
+
+
 def creates_issue(command: str) -> bool:
     """Say whether a Bash command creates a GitHub issue.
 
@@ -886,11 +911,12 @@ def creates_issue(command: str) -> bool:
         command: A Bash command; it may join several commands and hold others in ``$(...)`` substitutions.
 
     Returns:
-        True for ``gh issue create`` and for a ``gh api`` POST to a path that ends at ``issues``, in the command
-        itself, inside ``$(...)`` or backticks, in a ``for`` loop body, and behind ``env`` or an assignment. The
-        reader is ``shlex`` based and yields no call for a wrapper it does not know, so a command behind ``sudo``,
-        ``nohup`` or ``xargs``, a command inside the string given to ``bash -c`` or ``sh -c``, and a ``gh api
-        graphql`` mutation read False. ``tests/eval/loop/note-template.md`` lists them under "Paths the Harness
+        True for ``gh issue create`` (or its alias ``new``, with options before the verb, the program given by
+        any path) and for a ``gh api`` POST to a path that ends at ``issues``, in the command itself, inside
+        ``$(...)`` or backticks, in a ``for`` loop body, and behind ``env`` or an assignment. Only those two forms
+        are read, and only in the parent session's Bash calls. Another client (``curl``), a subagent's command, a
+        wrapper (``sudo``, ``nohup``, ``xargs``, ``bash -c``, ``sh -c``), and a ``gh api graphql`` mutation read
+        False. ``tests/eval/loop/note-template.md`` lists them under "Paths the Harness
         Cannot Reach".
     """
     for command_words in shell_words(command):
@@ -901,7 +927,9 @@ def creates_issue(command: str) -> bool:
         while start < len(words) and (words[start] in PREFIX_WORDS or ASSIGNMENT.fullmatch(words[start])):
             start += 1
         program = wrapped_command(words[start:])
-        if program[:3] == ["gh", "issue", "create"]:
+        if program and Path(program[0]).name == "gh":
+            program = ["gh", *program[1:]]
+        if program[:2] == ["gh", "issue"] and gh_issue_verb(program[2:]) in ("create", "new"):
             return True
         if program[:2] == ["gh", "api"] and gh_api_creates_issue(program[2:]):
             return True
@@ -1302,12 +1330,13 @@ def read_fix_deltas(reports: Sequence[str]) -> tuple[tuple[str, str], ...]:
 
     Returns:
         The pairs, in order; a Fix-Report whose Delta is none gives no pair. A Fix-Report whose Self-check
-        shows a non-zero exit gives no pair either, because the Self-check return that follows it is a second
-        Fix-Report for the same round and carries the round's pair.
+        shows a non-zero exit, or whose ``Known-defects:`` line is absent or reads anything but ``none``, gives
+        no pair either, because the return that follows it is a second Fix-Report for the same round and carries
+        the round's pair. The harness copies the repo's ``bpe/``, whose executors always write the line.
     """
     pairs: list[tuple[str, str]] = []
     for text in reports:
-        if "Fix-Report:" not in text or FAILED_SELF_CHECK.search(text):
+        if "Fix-Report:" not in text or FAILED_SELF_CHECK.search(text) or not KNOWN_DEFECTS_NONE.search(text):
             continue
         match = FIX_DELTA.search(text)
         if match:

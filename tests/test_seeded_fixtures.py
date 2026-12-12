@@ -229,6 +229,9 @@ class TestBuildPatchedRepo:
             lines = (repo / item["file"]).read_text(encoding="utf-8").splitlines()
             assert item["line"] <= len(lines), item["id"]
             assert lines[item["line"] - 1].strip(), item["id"]
+        for item in key["forbidden"]:
+            if "line" not in item:
+                assert (repo / item["file"]).is_file(), item["id"]
         for item in key["expected"]:
             for site in item["sites"]:
                 site_file, _, site_line = site.rpartition(":")

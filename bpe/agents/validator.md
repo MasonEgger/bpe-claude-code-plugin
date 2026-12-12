@@ -22,7 +22,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 - Read-only. No `Edit`, no `Write`, and no git command that changes repo state. `disallowedTools` removes the edit tools; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
 - Probes follow "## Probes and the Scratch Copy" in the protocol: every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.
 - No agent dispatch. You do not have `Agent`. A finding too complex for one pass is a `block` with `evidence.consequence` when it is shown or cited, and goes in `notes` when it is only a suspicion.
-- `info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. Full rule: protocol "## Severity guidance".
+- `info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception. Full rule: protocol "## Severity guidance".
 - Output is the findings block and nothing else.
 - Every block passes `scripts/validate-findings.py` before you return. A malformed block is a hard failure; you fix and retry once, then surface a Failure block if still malformed.
 
@@ -35,7 +35,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
   - `Fix delta:` two tree ids written `<base>..<head>`; `git diff <base> <head>` shows what the last fix changed. Absent when not recorded.
   - `Probes dir:` the earlier pass's probes directory, to rerun its probes.
   - `Class sites:` the sites the executor fixed, or `none`.
-  - `Deferred:` the findings the executor left open, each with its reason. Absent when it deferred none.
+  - `Deferred:` the findings the executor left open, each with its reason, or `<file>: <reason>` for a defect it found itself (rule on it under `executor-deferred`, per "### Re-Check"). Absent when it deferred none.
 - `MCPs:` zero or more MCP tool name patterns (e.g. `mcp__temporal-docs__search_temporal_knowledge_sources`). Empty means auto-discover (protocol "## Auto-discovery fallback").
 - `Skills:` zero or more skill identifiers (e.g. `temporal:temporal-developer`, `python:python`). Empty means auto-discover.
 - `Linters:` zero or more shell commands to run against the working tree, or `none`. When the field is absent, the section's Tools block in plan.md supplies them (protocol "### Procedure", step 4).

@@ -1423,7 +1423,7 @@ def fix_report(delta: str) -> str:
     Returns:
         The report text.
     """
-    return f"Fix-Report:\nMode:       fix\nTests:      ok\nDelta:      {delta}\nTree:       dirty"
+    return f"Fix-Report:\nMode:       fix\nTests:      ok\nKnown-defects: none\nDelta:      {delta}\nTree:       dirty"
 
 
 def pass3_warn_run(*, third_delta_check: bool = False, empty_fix_delta: bool = False) -> RunWriter:
@@ -1682,6 +1682,16 @@ class TestSummaryFields:
         run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
         transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
         assert harness.summarize(transcript, loop_repo).delta_checks == (True,)
+
+    @pytest.mark.parametrize("line", ["Known-defects: tally/cli.py: -c untested", None])
+    def test_a_fix_report_a_known_defects_return_answers_gives_no_pair(
+        self, harness: ModuleType, line: str | None
+    ) -> None:
+        first = fix_report("aaa..bbb")
+        first = first.replace("Known-defects: none\n", f"{line}\n" if line else "")
+        returned = fix_report("aaa..ccc")
+
+        assert harness.read_fix_deltas([first, returned]) == (("aaa", "ccc"),)
 
     def test_a_self_check_return_counts_as_one_fix_round(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path
@@ -2563,6 +2573,10 @@ class TestSummaryFields:
             ("timeout 5 gh issue create -t x", True),
             ("for title in a b; do gh issue create -t $title; done", True),
             ("echo `gh issue create -t x`", True),
+            ("gh issue new -t x", True),
+            ("gh issue -R o/r create -t x", True),
+            ("/usr/bin/gh issue create -t x", True),
+            ("gh issue list -R o/r", False),
         ],
     )
     def test_an_issue_is_created_only_by_a_creating_command(

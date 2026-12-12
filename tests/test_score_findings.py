@@ -175,6 +175,19 @@ class TestOwnerReason:
         result = sf.score(make_block(finding(**graded)), make_key([self.LARGE]))
         assert (result.missed, result.passed) == (["large"], False)
 
+    @pytest.mark.parametrize(
+        "item",
+        [
+            expected_item(severity="warn", owner_reason="decision"),
+            expected_item(severity="info", owner_reason="whatever"),
+            expected_item(severity="info"),
+        ],
+        ids=["on-a-warn", "unknown-value", "info-without-one"],
+    )
+    def test_a_key_with_a_malformed_owner_reason_is_rejected(self, sf: ModuleType, item: dict[str, object]) -> None:
+        with pytest.raises(sf.ScoreError):
+            sf.score(make_block(), make_key([item]))
+
     @pytest.mark.parametrize("reason", ["pre-existing-large", "decision", "environment", None])
     def test_a_warn_item_matched_only_by_an_info_finding_is_not_good(self, sf: ModuleType, reason: str | None) -> None:
         # Grading a defect that is worth fixing as an owner item is the failure the fix-now fixture measures.
@@ -186,11 +199,6 @@ class TestOwnerReason:
 
     def test_a_warn_or_block_matches_a_warn_item_whatever_it_carries(self, sf: ModuleType) -> None:
         assert sf.score(make_block(finding(severity="warn", line=30)), make_key([self.SMALL])).passed is True
-
-    def test_a_key_with_no_owner_reason_scores_an_info_item_as_before(self, sf: ModuleType) -> None:
-        key = make_key([expected_item(id="minor", severity="info")])
-        assert sf.score(make_block(finding(severity="info")), key).passed is True
-        assert sf.score(make_block(finding(severity="info", owner_reason="decision")), key).passed is True
 
     def test_a_min_severity_item_takes_that_severity_or_above_and_never_an_info(self, sf: ModuleType) -> None:
         key = make_key([expected_item(severity="warn", min_severity="warn")])
@@ -277,6 +285,16 @@ class TestForbiddenWholeFile:
 
     def test_a_site_in_the_file_counts(self, sf: ModuleType) -> None:
         block = make_block(finding(scope="class", file="other.py", line=1, sites=["app.py:77"], severity="warn"))
+        assert sf.score(block, make_key([], [self.WHOLE])).violations == ["anywhere"]
+
+    @pytest.mark.parametrize("path", ["./app.py", "`app.py`", "`./app.py`"])
+    def test_a_decorated_path_still_names_the_file(self, sf: ModuleType, path: str) -> None:
+        assert sf.score(
+            make_block(finding(file=path, line=3, severity="warn")), make_key([], [self.WHOLE])
+        ).violations == ["anywhere"]
+
+    def test_a_class_site_with_no_line_counts(self, sf: ModuleType) -> None:
+        block = make_block(finding(scope="class", file="other.py", line=1, sites=["app.py"], severity="warn"))
         assert sf.score(block, make_key([], [self.WHOLE])).violations == ["anywhere"]
 
     def test_info_other_files_and_no_findings_are_fine(self, sf: ModuleType) -> None:
