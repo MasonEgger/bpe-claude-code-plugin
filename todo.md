@@ -15,8 +15,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: The Closing List and the Records
 
-- [ ] Step 1: End a Run With the Needs-You List
-- [ ] Step 2: Say When an Issue Is the Wrong Tool
+- [x] Step 1: End a Run With the Needs-You List
+- [x] Step 2: Say When an Issue Is the Wrong Tool
 
 ## Section 4: Evals, Docs, and Release
 

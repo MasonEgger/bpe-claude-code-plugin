@@ -448,7 +448,7 @@ Some global pre-commit hooks reject any commit without a new `.ai-sessions/sessi
    ALWAYS overwrite any existing `commit-msg.md`: it is gitignored and persists between commits, so a stale message from a prior commit rides along into yours if you skip regenerating it.
    The subject names the batch, and the body lists each step's title on its own line.
    If the dispatch prompt contained an `Info findings:` block, append each info finding's rule and message to the body, one per line.
-   Write the same findings to the summary's `## Follow-Ups` section, one bullet each as `<file>[:<line>] (<rule>): <message>`, and leave the section out when the block is absent.
+   Write the same findings to the summary's `## Follow-Ups` section, one bullet each in the shape `session-management.md` gives it (`<file>[:<line>] (<rule>, <owner_reason>): <message>`), write nothing else under that heading, and leave the section out when the block is absent or holds no finding (`session-management.md` says what counts).
    A `<base>..<head>` pair line in that block (an unconfirmed delta) goes in the commit body only; it is not a finding and gets no bullet.
 6. Commit.
    Stage exactly these files, enumerated; do not use `git add -A`:

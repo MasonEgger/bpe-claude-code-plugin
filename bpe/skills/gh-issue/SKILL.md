@@ -10,6 +10,7 @@ disable-model-invocation: true
 
 Fetches an existing GitHub issue by number, whoever wrote it, and routes it to brainstorm or plan.
 `/bpe:new-issue` is the writing side; it drafts issues in the format this command checks.
+An issue is for work the owner asked to track; `references/issue-format.md` says in "When Not to File an Issue" which defects are fixed in place and never filed.
 
 1. Retrieve issue $ARGUMENTS from GitHub using `gh issue view`.
 2. Review the issue title, body, labels, and any linked discussion.

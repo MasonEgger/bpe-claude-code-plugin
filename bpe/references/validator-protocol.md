@@ -94,7 +94,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
    This never fires mid-batch, because this context's own implement dispatch is what it checks for; a clean tree with no dispatch yet is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
-   None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, echo `git log origin/<branch>..HEAD`, stop.
+   None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, close with the `Needs you` list per "### The Needs-You List", echo `git log origin/<branch>..HEAD`, stop.
    In section mode, "none remain" means no `- [ ]` remains under the named section; later sections may still hold unchecked items.
    This also covers the first turn of a resumed run that starts with nothing unchecked, so the sweep is the first dispatch.
 4. Execute one state-machine step from this file against the current batch (turn 1 implement, optional turns 2..K validator + fix, final turn finalize).
@@ -153,8 +153,9 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    A `warn` round at pass 1 or 2 whose first Fix-Report names a rule in `Reproduced:` is routed like a `block` round, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding, or defers a defect the executor found itself, is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
    A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; an `info` finding is never a deferral.
-   A `Deferred:` entry for a defect the executor found itself counts as a deferral for this routing, in the first report or in a Known-defects return: no delta check, and the next turn dispatches the confirm with the `Deferred:` line; at pass 3 it is carried to finalize as an owner item.
-   When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`), with the executor's reason, into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
+   A `Deferred:` entry for a defect the executor found itself counts as a deferral for this routing, in the first report or in a Known-defects return: no delta check, and the next turn dispatches the confirm with the `Deferred:` line; at pass 3 it is carried to finalize as an owner item, in the shape below.
+   When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`) into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
+   Such a deferral is an owner item no pass ruled on, so its entry has the shape of every other entry: `owner_reason: decision`, `rule` the finding's rule (`executor-deferred` for a defect the executor found itself, whose `Deferred:` entry names only a file and a reason), the finding's file, and the executor's reason as the message.
    When a pass followed the round, carry nothing from `deferred`: that pass reported the finding again, as `info` when it upheld the deferral, and its block is what finalize receives.
    At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
    A pass-3 fix gets none either: its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep; see "### Pass 3, the Last Confirm" and "## Final Sweep").
@@ -178,6 +179,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    A `Tools: none` batch takes one fix round and no confirm: set `iter=3` instead of `<n+1>` (so a second red finalize stops), which is also the pass number the synthesized block takes, then finalize with `Last verdict: none` (step 6).
    A red finalize after pass 3, or a non-test failure => RESUME, STOP.
 8. Echo `git log -1 --format="%h %s"` and `git status --short`.
+   In step mode there is no sweep, so the verified finalize ends the run: close with the `Needs you` list per "### The Needs-You List" before YOUR TURN ENDS.
 9. Checkpoint read: apply "### Checkpoint" to the latest `Context:` reading.
    Under the thresholds, or no reading: YOUR TURN ENDS.
    In a headless run the next turn may begin at once (see "### Hard Rules").
@@ -307,7 +309,7 @@ Every path that ends a batch or a run, and who acts next.
 | The branch is `main` or `master` | none | Switch to a feature branch, then resume. |
 
 Every failure and checkpoint stop ends the message with its CHECKPOINT: or RESUME block, and nothing follows the block.
-Normal completion (no `- [ ]` left, sweep clean) is not a stop in this table: it echoes `git log origin/<branch>..HEAD` and ends.
+Normal completion (no `- [ ]` left, sweep clean) is not a stop in this table: it closes with the `Needs you` list ("### The Needs-You List"), echoes `git log origin/<branch>..HEAD`, and ends.
 
 ## Rounds
 
@@ -401,7 +403,7 @@ The orchestrator carries them into the finalize dispatch prompt as an `Info find
 The block holds the `info` findings of every validator pass of the batch, so one from pass 1 is not lost when pass 2 comes back clean.
 
 An `info` finding needs the owner, so it never starts a fix round and is never applied, even when it rides in a fix dispatch inside the validated findings block.
-A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes with no pass after its last fix round (Per Turn step 6), marked as deferred with the executor's reason, so an open finding is never lost between a report and a commit.
+A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes with no pass after its last fix round, as an owner item in the shape Per Turn step 6 gives, so an open finding is never lost between a report and a commit.
 The `Info findings:` block carries the owner items of every pass of the batch, each with its `owner_reason`; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
 In step mode no sweep runs, so such a bullet stays in the summary as a record.
 The final sweep's `info` findings follow the same rule: no fix round, never applied (see "## Final Sweep").
@@ -517,16 +519,37 @@ Verdict handling:
   A `warn` at pass 3 gets one fix round, then the sweep ends by the same split as the two bullets above: the fixes commit when the round changed the tree, the follow-ups path when it changed nothing.
 
 The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.
-The orchestrator then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
+The orchestrator first builds the `Needs you` list from the sweep's saved blocks ("### The Needs-You List"), then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch, and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.
 A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.
 
 A rerun after either sweep commit landed starts clean and makes no second commit when it finds nothing new; a fix or an info finding not already a bullet still commits, as the verdict handling above says.
-The sweep runs under the batch key `sweep`: the orchestrator runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
+The sweep runs under the batch key `sweep`: the orchestrator first removes any `findings-sweep-*.json` and the probes directories in `probes_dir` that an earlier sweep left (a sweep that stopped on a Failure leaves them, and `start-batch` clears the `probes_dir` list), so the `Needs you` list reads only this sweep's blocks; it then runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
 
 The sweep follows "## Rounds" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm whatever its `Reproduced:` line says, and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).
 
 The first sweep `mode=fix` dispatch starts on a clean tree, because every batch is already committed.
 That is the one exception to the dirty-at-start fix contract; the dispatch still ends dirty, unless the executor deferred every finding, in which case the tree stays clean.
+
+### The Needs-You List
+
+A finished run ends with one list of what only the owner can settle.
+The orchestrator builds it when the run ends, and puts it in the closing message ahead of the `git log origin/<branch>..HEAD` echo.
+The orchestrator files nothing and proposes no issue for any item.
+
+The list is built from the `info` findings of the run's passes, each item once.
+
+- Full and section modes: the `info` findings of the final sweep's passes.
+  Pass 1 re-reports every recorded owner item that still holds, and a later pass may add one.
+  The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks in `$(git rev-parse --git-dir)/bpe/` before the sweep-over cleanup removes them, so it builds the list first.
+  A `## Follow-Ups` bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.
+  A fresh context after `/clear` finds no `- [ ]` and reruns the sweep, and its pass 1 reports the items again.
+- Step mode has no sweep: the `info` findings of the step's own passes, which are the entries of the finalize dispatch's `Info findings:` block (its `<base>..<head>` pair lines are not findings).
+  The committed summary's `## Follow-Ups` section holds the same entries, so a fresh context reads it from the `Commit:` SHA of the Finalize-Report (`git show --name-only --format= <sha>` names the summary).
+
+An item the sweep reported again is the same item as its bullet in an earlier summary (same file, rule, and message, or same file, line, and rule when both carry a line, as in the verdict handling above), so it is listed one time.
+
+A non-empty list opens with the line `Needs you:` and then one numbered item per owner item, as `<owner_reason>  <file>[:<line>]` and then its message on the next line.
+When there are no owner items, the list is the one line `Needs you: nothing.`
 
 ## Severity guidance
 

@@ -53,6 +53,12 @@ What this issue does not cover, so the agent does not wander.
 A checklist of observable results.
 Each item can be checked true or false by running something or reading something.
 
+## When Not to File an Issue
+
+An issue is for work the owner asked to track.
+A defect the current work introduced, or one it could fix in a few lines, is fixed in that work and never filed.
+No skill proposes an issue for such a defect, and nothing files one automatically for an owner item.
+
 ## Example
 
 ```markdown

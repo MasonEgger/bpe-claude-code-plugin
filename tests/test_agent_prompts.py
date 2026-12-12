@@ -245,3 +245,88 @@ def test_the_playbook_has_one_failure_rule_for_a_report_that_answers_a_return() 
 
     assert "A second report with" not in step4
     assert step4.count("is a Failure: echo the line, echo RESUME, STOP") == 1
+
+
+SESSION_MANAGEMENT_TEXT = (REPO_ROOT / "bpe" / "references" / "session-management.md").read_text(encoding="utf-8")
+FOLLOW_UP_BULLET = "(<rule>, <owner_reason>)"
+
+
+def test_playbook_ends_a_run_with_the_needs_you_list() -> None:
+    assert "Needs you" in PROTOCOL_TEXT
+    assert "Needs you: nothing." in PROTOCOL_TEXT
+    assert "### The Needs-You List" in PROTOCOL_TEXT
+
+
+def test_the_needs_you_list_is_built_from_the_sweeps_info_findings() -> None:
+    section = PROTOCOL_TEXT.split("\n### The Needs-You List\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "findings-sweep-<iter>.json" in section
+    assert "is not listed" in section
+    assert "Step mode" in section
+    assert "once" in section
+
+
+@pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, SESSION_MANAGEMENT_TEXT], ids=["executor", "session"])
+def test_follow_ups_bullet_shape_holds_the_owner_reason(text: str) -> None:
+    assert FOLLOW_UP_BULLET in text
+
+
+def needs_you_section() -> str:
+    return PROTOCOL_TEXT.split("\n### The Needs-You List\n", 1)[1].split("\n## ", 1)[0]
+
+
+def per_turn_step(number: str, following: str) -> str:
+    per_turn = PROTOCOL_TEXT.split("\n### Per Turn\n", 1)[1]
+    return per_turn.split(f"\n{number}. ", 1)[1].split(f"\n{following}. ", 1)[0]
+
+
+def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
+    section = needs_you_section()
+
+    assert "Info findings:" in section
+    assert "`## Follow-Ups`" in section
+    assert "git rev-parse --git-dir" in section
+
+
+def test_a_non_empty_needs_you_list_opens_with_its_name() -> None:
+    assert "opens with the line `Needs you:`" in needs_you_section()
+
+
+def test_a_step_mode_run_closes_with_the_needs_you_list_after_its_verified_finalize() -> None:
+    step8 = per_turn_step("8", "9")
+
+    assert "step mode" in step8.lower()
+    assert "### The Needs-You List" in step8
+
+
+def test_an_unruled_deferral_is_carried_as_a_decision_owner_item_stated_once() -> None:
+    step6 = per_turn_step("6", "7")
+
+    assert "`owner_reason: decision`" in step6
+    assert "`executor-deferred`" in step6
+    assert PROTOCOL_TEXT.count("`executor-deferred`") == 1
+    info_section = PROTOCOL_TEXT.split("\n### Finalize-Red and Info Findings\n", 1)[1].split("\n## ", 1)[0]
+    assert "Per Turn step 6" in info_section
+    assert "with the executor's reason, so" not in PROTOCOL_TEXT
+
+
+def test_follow_ups_section_is_left_out_when_the_block_holds_only_a_pair_line() -> None:
+    assert "pair line" in SESSION_MANAGEMENT_TEXT.split("## Follow-Ups", 1)[1].split("\n## ", 1)[0]
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("### Finalize Procedure", 1)[1]
+    assert "holds no finding" in finalize
+
+
+def test_a_sweep_start_removes_the_earlier_sweeps_saved_blocks_before_start_batch() -> None:
+    prefix = "The sweep runs under the batch key `sweep`"
+    line = next(text for text in PROTOCOL_TEXT.splitlines() if text.startswith(prefix))
+
+    assert "findings-sweep-*.json" in line
+    assert "probes_dir" in line
+    assert line.index("findings-sweep-*.json") < line.index("goal-state.py start-batch sweep")
+
+
+def test_the_follow_ups_template_does_not_name_its_bullets_as_the_needs_you_source() -> None:
+    template = SESSION_MANAGEMENT_TEXT.split("\n## Follow-Ups\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "### The Needs-You List" in template
+    assert "builds its `Needs you` list from these bullets" not in template
