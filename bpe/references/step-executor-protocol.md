@@ -37,7 +37,7 @@ Each row is a hard promise between the executor and the orchestrator. Violating 
 | Warm continuation | n/a | yes when sent by SendMessage | yes when sent by SendMessage | n/a |
 | Report format | `Implement-Report` | `Fix-Report` | `Finalize-Report` | bundled |
 
-A Self-check return (see "Per-mode additions") is the one `implement` dispatch that starts dirty, and the one `implement` dispatch sent as a warm continuation.
+A Self-check return or a Known-defects return (see "Per-mode additions") is the one `implement` dispatch that starts dirty, and the one `implement` dispatch sent as a warm continuation.
 
 A continuation that cannot proceed because its context is exhausted returns a `Failure:` block whose `Failure:` line reads `context exhausted`.
 This one Failure triggers the orchestrator's cold fallback (playbook step 4 in `validator-protocol.md`) instead of stopping the loop.
@@ -48,19 +48,27 @@ Per-mode additions:
   For each step, executes whichever template shape plan.md declares (Feature or Task); the numbered sub-steps are followed as written.
   After each step, runs that step's Verify (or the project test command) and the spec-fence self-check, then checks off that step in todo.md, before starting the next step.
   A red Verify or a fence violation on any step is `Failure:` naming the step.
-  Dirty tree at start aborts with `Failure:`, except in a Self-check return (below).
+  Dirty tree at start aborts with `Failure:`, except in a Self-check return or a Known-defects return (below).
   This signals either the prior batch did not finalize, or the orchestrator broke the SEQUENTIAL DISPATCHES rule.
   The spec-fence self-check comes from `skills/execute-plan/SKILL.md` step 8 (Invariants `deps:` and `paths:` mechanically against `git diff HEAD --name-only` plus the untracked paths from `git status --short`, then prose Invariants, Non-goals, and Deferred against the diff; sections absent from spec.md impose nothing).
   A violation is a `Failure:` naming the fence and the files, never a workaround: there is no user to ask in autonomous mode, and the fix is a spec or plan change.
   The validator repeats the same checks independently on sections that declare Tools (see "Spec fences" in `validator-protocol.md`).
 - Tree-check repairs (`validator-protocol.md` Per Turn step 5): a dispatch with a `Delete:` line removes the listed untracked paths before any other work, and a `mode=fix` dispatch with a `Restore:` line runs `git restore --source=<tree id> --worktree -- <paths>` first.
   Neither changes the findings count.
-  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, runs the tests, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone, and `Delta: none`.
+  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, runs the tests, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone, `Known-defects: none`, and `Delta: none`.
+- Known-defects return (`validator-protocol.md` Per Turn step 4): a dispatch with a `Known-defects return:` line, in `implement` or `fix` mode, quotes a report line whose `Known-defects:` was absent or read anything but `none`.
+  It carries no findings block.
+  The executor skips the clean-tree check and the todo check-off, since the tree already holds the work and the steps are already checked.
+  A Known-defects return edits the tree, so unlike a Self-check return it does its work first: it fixes each defect the line named, or defers it as the Hard invariants say, then runs the tests and "### Self-Check" again and returns the same report format.
+  For `implement`, it resumes at the fix work and then at steps 5 and 6 of "### Implement Procedure".
+  For `fix`, it resumes at the fix work of "### Fix Procedure" step 3 and then at step 4, with no findings pipe.
+  Its report takes each field's value from "### Reports From a Return".
+  When one report trips both the Self-check and the Known-defects check, the orchestrator sends one return carrying both a `Self-check return:` line and a `Known-defects return:` line, and the executor answers both in one report.
 - Self-check return (`validator-protocol.md` Per Turn step 4): a dispatch with a `Self-check return:` line, in `implement` or `fix` mode, quotes a report line whose `Self-check:` showed a non-zero exit.
   It carries no findings block.
   The executor skips the clean-tree check, the fix steps, and the todo check-off, since the tree already holds the work and the steps are already checked.
   It clears the failing command, runs the tests and "### Self-Check" again, and returns the same report format.
-  For `fix`, the line also carries the first report's `Delta:`, and the executor reports `Findings: 0 received`, `Applied: 0`, `Sites: none`, `Evidence-reruns: none`, and a `Delta:` that keeps the first report's base id and takes the new head id.
+  Its report takes each field's value from "### Reports From a Return".
 - `fix`: Receives a `findings` JSON block matching the validator-protocol schema. Groups `block` and `warn` as must-fix; `info` is never fixed here, because it needs the owner (the orchestrator hands every `info` finding to `finalize`; see "Finalize-Red and Info Findings" in `validator-protocol.md`). A malformed findings block is a hard `Failure:`.
   It records a tree id before its first edit and after its last, and reports the pair as `Delta: <base>..<head>`, so the next validator pass can read exactly what the fix changed (see "Rounds" in `validator-protocol.md`).
 - `finalize` with `Step: sweep`: commits the final sweep's fixes.
@@ -86,6 +94,11 @@ These hold regardless of mode. Violations abort the dispatch with `Failure:`.
 - **Never `/clear` or `/compact`.** Would break the parent's `/goal` session.
   CHECKPOINT is an orchestrator-only action; the executor never checkpoints, in any mode.
 - **No user questions.** There is no user in autonomous mode. Make the reasonable call, or abort with `Failure:` if a load-bearing decision is truly ambiguous.
+- **Never report Ready over a known defect.** Fix every defect you know of in your own work before you report: an untested path, a hard-coded value the step should have made real, a case the step's text asks for and the code skips.
+  When you cannot (a spec fence, a decision the plan does not settle), defer the finding with the conflict as the reason in `fix` mode, or return a `Failure:` naming the defect in `implement` mode.
+  `Known-defects:` lists only what the executor has neither fixed nor deferred, so a Ready report always reads `none`.
+  A defect the executor cannot fix goes on `Deferred:` in `fix` mode, as `<file>: <reason>` when it is the executor's own find and not a validator finding's `rule`, and in the `Failure:` block in `implement` mode.
+  The orchestrator does not accept a report whose `Known-defects:` line is absent or reads anything else.
 - **Always end with the mode's report block.** The `/goal` evaluator parses only the report from the parent transcript. No prose after the block.
 
 ## Report schemas
@@ -102,6 +115,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Files:` | Comma-separated paths modified. Cap at 120 chars; truncate with `…`. |
 | `Tests:` | Test command + exit code + short result. Exit code must be `0`. |
 | `Self-check:` | The commands the self-check ran, each with its exit code: `<command> → <exit>; <command> → <exit>`. See "### Self-Check" below. |
+| `Known-defects:` | `none`, or each defect the executor knows of in its own work as `<file>: <what>` entries separated by semicolons. Anything but `none` means the report is not Ready, and the orchestrator returns it once (see "Per-mode additions", Known-defects return). |
 | `Tree:` | `dirty (<insertions>+ <deletions>-)`. Must be dirty; implement never commits. |
 | `TodoDelta:` | One `- [x] Step N: <desc>` line per step checked off, each on its own line. |
 | `Ready:` | Fixed string `for validation`. |
@@ -120,8 +134,9 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the summary's Follow-Ups. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
+| `Known-defects:` | `none`, or each defect the executor knows of in its own work as `<file>: <what>` entries separated by semicolons. Anything but `none` means the report is not Ready, and the orchestrator returns it once (see "Per-mode additions", Known-defects return). |
 | `Evidence-reruns:` | One `<rule>: <command> → <exit>` entry per fixed finding whose `evidence` has a `command`, or `none`. See "### Self-Check" below. |
-| `Reproduced:` | The `rule` of each finding you fixed whose asked-for test failed before the round's first edit (see "### Fix Procedure" step 3), separated by `; `, or `none`. A rule here means the finding was a reproduced bug, so before pass 3 the orchestrator sends a confirm whatever the delta. A Self-check return reports `none`. |
+| `Reproduced:` | The `rule` of each finding you fixed whose asked-for test failed before the round's first edit (see "### Fix Procedure" step 3), separated by `; `, or `none`. A rule here means the finding was a reproduced bug, so before pass 3 the orchestrator sends a confirm whatever the delta. A Self-check return or a Known-defects return reports `none`. |
 | `Delta:` | `<base>..<head>`: two tree ids from the tree snapshot command in "### Fix Procedure" below, taken before the first edit and after the last. `none` when the command failed. The orchestrator passes the value to the next validator pass as `Fix delta:`. |
 | `Tree:` | Fixed value: `dirty`. |
 | `Ready:` | Fixed string `for re-validation`. |
@@ -143,6 +158,39 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Lessons:` | `added: <count>` or `none`. |
 | `Info-findings:` | `none` or the count appended to the commit body. |
 | `Blockers:` | Same as implement. |
+
+### Reports From a Return
+
+A Self-check return or a Known-defects return is answered with the same report format as the report it returns.
+The orchestrator stores and routes on the report that passes, so that report must hold the values for the whole round, not for the return alone.
+The return line quotes the first report's values for the fields that cannot be recomputed (`validator-protocol.md` Per Turn step 4), and a cold fallback has no other copy of them.
+
+For `implement`, the return's report holds:
+
+| Field | Value |
+|---|---|
+| `Files:` | The first report's paths, plus any file the return touched. |
+| `Tests:`, `Self-check:`, `Known-defects:` | Fresh from this run; the return fails if any of them still shows a defect (`validator-protocol.md` Per Turn step 4). |
+| `Tree:` | `dirty (<insertions>+ <deletions>-)` from this run. |
+| `TodoDelta:` | The first report's lines, unchanged. |
+| `Ready:`, `Blockers:` | As in the Implement-Report. |
+
+For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`, and holds:
+
+| Field | Value |
+|---|---|
+| `Findings:` | `0 received`. |
+| `Applied:` | `0`. |
+| `Sites:` | The first report's `Sites:`, repeated, because the orchestrator stores it as the round's class sites. |
+| `Deferred:` | The first report's `Deferred:` entries, repeated, plus its own as `<file>: <reason>` for a defect the executor found itself; `none` when both are empty. |
+| `Tests:`, `Self-check:`, `Known-defects:` | Fresh from this run; the return fails if any of them still shows a defect. |
+| `Evidence-reruns:` | `none`. |
+| `Reproduced:` | The first report's `Reproduced:`, repeated, because the orchestrator routes the round on it. |
+| `Delta:` | The first report's base id and the new head id. |
+| `Tree:`, `Ready:`, `Blockers:` | As in the Fix-Report. |
+
+When one return carries both lines, the report follows the same table, and it must clear both checks.
+A report that still fails either check is a Failure, as `validator-protocol.md` Per Turn step 4 says.
 
 ### Backwards-compatible bundled
 
@@ -206,7 +254,7 @@ The checks (a to d) and the stop behavior are listed once, in `references/valida
 
 ## Hard rules (shared with validator-protocol.md)
 
-- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return.
+- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return or Known-defects return.
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Every commit in the loop includes a new `.ai-sessions/session-*.md`.
 - Exactly one commit per finalize dispatch. No amends, no fixups, no `--no-verify`.
@@ -239,7 +287,7 @@ The procedures reference markdown files at `${CLAUDE_PLUGIN_ROOT}/skills/*/SKILL
 Do NOT attempt to invoke the corresponding slash command (e.g. `/bpe:execute-plan`, `/bpe:session-summary`, `/bpe:commit-message`).
 You are a subagent with no user-input channel; slash commands cannot be invoked from here.
 If a procedure step says "use the X tool" or "run command Y", do that directly.
-If it says "ask the user" (execute-plan steps 6, 8, and 11 do this), see the "No user questions" invariant above.
+If it says "ask the user" (execute-plan steps 6, 8, 10, and 12 do this), see the "No user questions" invariant above.
 
 ### Implement Procedure
 
@@ -250,7 +298,7 @@ The dispatch prompt names the batch's steps.
    Run `git status --short`.
    Abort with `Failure:` if non-empty, and echo the offending output.
    A dirty tree at implement start means the prior batch did not finalize, or the orchestrator broke the sequential-dispatch rule.
-   A `Self-check return:` line skips this step, step 3, and step 7; clear the failing command, then rerun steps 5 and 6 (see "Per-mode additions", Self-check return).
+   A `Self-check return:` or `Known-defects return:` line skips this step and step 7, and step 3 as well for a Self-check return; clear the failing command, or fix or defer the named defects (a Known-defects return skips only step 3's todo check-off), then rerun steps 5 and 6 (see "Per-mode additions", Self-check return and Known-defects return).
 2. Branch check.
    Run `git rev-parse --abbrev-ref HEAD`.
    Abort on `main` or `master`.
@@ -284,7 +332,7 @@ Numbered steps, run in order.
 
 1. Pipe the pasted `findings` JSON block (the orchestrator includes it, tagged `findings`) through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
    Any nonzero exit is `Failure: orchestrator passed malformed findings`; stop.
-   A `Self-check return:` or `Restore:`-only dispatch carries no findings: do what "Per-mode additions" says (clear the failing command, or run the restore), then skip to step 4.
+   A `Self-check return:`, a `Known-defects return:`, or a `Restore:`-only dispatch carries no findings: do what "Per-mode additions" says (clear the failing command, fix or defer the named defects, or run the restore), then skip to step 4 (a Known-defects return does its fix work first, as step 3 describes).
    Then run the tree snapshot command (below) before your first edit and keep the id.
 2. Group findings: `block` and `warn` are must-fix.
    `info` is recorded only (the orchestrator hands it to `mode=finalize` for the commit body and the summary's `## Follow-Ups`), and you never apply it, because it needs the owner.

@@ -105,9 +105,15 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    A cold dispatch that returns any `Failure:` follows the normal Failure rules.
    Self-check return: an Implement-Report or Fix-Report whose `Self-check:` line shows a non-zero exit is not accepted yet.
    Before any validator, finalize, or sweep dispatch, send the same mode once to the same agent (SendMessage, cold fallback per above) with a `Self-check return:` line that quotes the `Self-check:` line.
-   For a Fix-Report, add the report's `Delta:` to that line.
+   For a Fix-Report, add the report's `Delta:` to that line; the line also quotes the first report's `Sites:`, `Deferred:`, and `Reproduced:`, and the returned report repeats them (`step-executor-protocol.md`, "### Reports From a Return"), and this step stores and routes on the returned report.
    The return is the next dispatch; `iter` and the agent id do not change.
-   A second report with a non-zero `Self-check:` exit is a Failure: echo the line, echo RESUME, STOP.
+   Known-defects return: an Implement-Report or Fix-Report whose `Known-defects:` line is absent or reads anything but `none` is not accepted either.
+   Before any validator, finalize, or sweep dispatch, send the same mode once to the same agent (SendMessage, cold fallback per above) with a `Known-defects return:` line that quotes the `Known-defects:` line.
+   For a Fix-Report, add the same `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:` quotes.
+   There is one send-back per dispatch, of either kind: a report that trips both checks gets one return carrying both lines.
+   A report that answers a return and still fails either check (the same one or the other) is a Failure: echo the line, echo RESUME, STOP.
+   The Known-defects return is cold in a final sweep fix, like the Self-check return.
+   The return is the next dispatch; `iter` and the agent id do not change.
    A SendMessage return with no report block takes the cold fallback above; a cold return with no report block is an interruption (step 2).
    The report that finally passes supplies the `Delta:` for the next `Fix delta:`; every passing Fix-Report's pair is recorded with `goal-state.py set fix_delta=<base>..<head>` (or `fix_delta=none`), a final sweep fix included.
    Track the batch's `iter` in the state file (`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set iter=<n>`) and the executor's agent id; both reset when a new batch starts.
@@ -142,11 +148,12 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; an `info` finding starts no fix round and is never applied, because it needs the owner ("## Severity guidance").
    Repeated class: at pass 2 or 3, when a `block` or `warn` finding carries the same `rule` as a finding of an earlier pass of the batch (read the earlier saved blocks), the fix dispatch carries a `Repeated class: <rule>` line for each such rule and asks the executor to close the class: find every other instance of the same cause, fix them in this round, and name them in `Sites:`, because the next pass may be the last.
-   When the Fix-Report passes its Self-check return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line) and `Deferred: none`, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
+   When the Fix-Report passes its Self-check return and its Known-defects return, the verdict it fixed was a `warn` at pass 1 or 2, and the round's first Fix-Report says `Reproduced: none` (or has no such line), with `Deferred: none` on the round's first Fix-Report and on any return's Fix-Report, run the delta check of "Rounds" (no dispatch), against the saved block the fix applied.
    A fix for a `block` verdict gets no delta check, because a `block` round is never confined: record its pair and go to the confirm.
    A `warn` round at pass 1 or 2 whose first Fix-Report names a rule in `Reproduced:` is routed like a `block` round, since a test the validator asked for failed before the fix: no delta check, and the next turn dispatches the confirm.
-   A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
+   A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding, or defers a defect the executor found itself, is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
    A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; an `info` finding is never a deferral.
+   A `Deferred:` entry for a defect the executor found itself counts as a deferral for this routing, in the first report or in a Known-defects return: no delta check, and the next turn dispatches the confirm with the `Deferred:` line; at pass 3 it is carried to finalize as an owner item.
    When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`), with the executor's reason, into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
    When a pass followed the round, carry nothing from `deferred`: that pass reported the finding again, as `info` when it upheld the deferral, and its block is what finalize receives.
    At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
@@ -254,7 +261,7 @@ A completion notice from the harness for a report the orchestrator has already r
 A repeat report is the third: a report arriving from an agent while nothing is outstanding to it, that is, after its report was read and its playbook steps ran, and before any new dispatch or SendMessage to that agent.
 The text may match the report already handled or differ from it (an agent woken by its own timer may have run its tests again); either way nothing asked for it.
 A timer or a monitor the agent left behind woke it.
-A reply to something the orchestrator sent is never a repeat, whatever its text: the second report after a Self-check return and the block after a length-cap resend are answers, and Per Turn steps 4 and 5 say what to do with them.
+A reply to something the orchestrator sent is never a repeat, whatever its text: the second report after a Self-check return or a Known-defects return and the block after a length-cap resend are answers, and Per Turn steps 4 and 5 say what to do with them.
 On a repeat report, stop that agent (`TaskStop` with its agent id, loaded with ToolSearch `select:TaskStop`), act on nothing in the repeat, and send that agent no further mode: when the batch still needs a fix or a finalize, dispatch it cold, as after any failed continuation, because the tree carries the work.
 A stopped validator needs nothing more, since each pass dispatches its validator fresh.
 
@@ -288,7 +295,7 @@ Every path that ends a batch or a run, and who acts next.
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
 | The validator returns `Validator-Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
-| A second report with a non-zero `Self-check:` exit (Per Turn step 4) | one Self-check return | Read the quoted `Self-check:` line, fix the failing linter or Verify command or the plan's Linters entry, clean the tree per "### RESUME", then resume. |
+| A report that answers a return and still fails either check (Per Turn step 4) | one send-back per dispatch | Read the quoted `Self-check:` or `Known-defects:` line, fix the failing linter or Verify command or the plan's Linters entry, or fix or decide the defect it names, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
 | A failed finalize verification (playbook step 7) | none | Read the `BPE rule violation:` details, repair the commit or the todo state, then resume. |
@@ -498,7 +505,7 @@ Verdict handling:
   The orchestrator writes no lesson and no file of its own for them: `.ai-sessions/lessons.md` is written only by a finalize dispatch, and a run whose Finalize-Reports all say `Lessons: none` is complete without one.
 - `block` or `warn` at pass 1 or 2: dispatch `step-executor` with `mode=fix` and the validated findings.
   The dispatch is cold, because no warm agent spans the whole branch.
-  A sweep fix's Fix-Report follows the Self-check return rule of Per Turn step 4, and the return is a cold dispatch too.
+  A sweep fix's Fix-Report follows the Self-check return and Known-defects return rules of Per Turn step 4, and either return is a cold dispatch too.
   Then dispatch `bpe:final-validator` again with the iteration incremented and the confirm fields (see "Rounds").
 - Clean after one or more fix passes that changed the tree (`git status --short` is not empty): dispatch one cold `mode=finalize` with `Step: sweep`.
   The subject is "Apply final sweep fixes" and `TodoDelta` is `none`.
@@ -797,7 +804,7 @@ A section whose Tools block is `none` gets no validator dispatch and relies on t
 ## Hard rules
 
 - Validator never edits files, never commits, never dispatches other agents, and never runs a git command that changes repo state; probes follow "## Probes and the Scratch Copy".
-- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return.
+- Executor `mode=fix` is the only mode that may start with a dirty tree (a final sweep fix may also start clean), except for the one `implement` Self-check return or Known-defects return.
 - Executor `mode=finalize` is the only mode that commits or pushes.
 - Orchestrator never commits, never edits, never skips a confirm that "## Rounds" requires.
 - All findings blocks pass through `scripts/validate-findings.py` before being acted on.

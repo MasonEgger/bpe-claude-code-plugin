@@ -83,3 +83,165 @@ def test_protocol_grades_an_upheld_deferral_info_even_when_small_or_run_introduc
 def test_protocol_keeps_a_linter_that_cannot_run_out_of_environment() -> None:
     assert "`environment`: a declared tool could not run (`rule: mcp-unavailable`)" in PROTOCOL_TEXT
     assert "A linter that cannot run stays in `notes`" in PROTOCOL_TEXT
+
+
+EXECUTOR_PROTOCOL_TEXT = (REPO_ROOT / "bpe" / "references" / "step-executor-protocol.md").read_text(encoding="utf-8")
+EXECUTE_PLAN_TEXT = (REPO_ROOT / "bpe" / "skills" / "execute-plan" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_executor_protocol_report_tables_hold_the_known_defects_line() -> None:
+    for heading in ("### Implement-Report", "### Fix-Report"):
+        section = EXECUTOR_PROTOCOL_TEXT.split(heading, 1)[1].split("\n### ", 1)[0]
+        assert "| `Known-defects:` |" in section, heading
+
+
+def test_executor_agent_report_formats_hold_the_known_defects_line() -> None:
+    text = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert text.count("Known-defects: <none") == 2
+    assert "Never report Ready over a defect you know of" in text
+
+
+def test_playbook_returns_a_known_defects_report_once_and_stops_on_a_second() -> None:
+    assert "`Known-defects return:`" in PROTOCOL_TEXT
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    assert "`Known-defects:` line" in stops
+    assert "one carrying both lines" in PROTOCOL_TEXT or "one return carrying both lines" in PROTOCOL_TEXT
+
+
+def test_executor_protocol_holds_no_one_line_info_wording() -> None:
+    info_lines = [line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if "info" in line.lower()]
+
+    assert not [line for line in info_lines if "one-line" in line]
+    assert "Known-defects return" in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_execute_plan_does_not_check_an_item_off_over_a_known_defect() -> None:
+    step = EXECUTE_PLAN_TEXT.split("10. **Do not check the item off over a known defect.**", 1)[1].split("\n11. ", 1)[0]
+
+    assert "known defect" in EXECUTE_PLAN_TEXT
+    assert "leave the item unchecked" in step
+    assert "defect you know of" in step
+
+
+def _return_naming_lines(text: str) -> list[str]:
+    """Lines that name the Self-check return outside its own definition and outside the Stops table."""
+    return [
+        line
+        for line in text.splitlines()
+        if "Self-check return" in line
+        and "that quotes the" not in line
+        and not line.lstrip().startswith(("- Self-check return (", "Self-check return:", "|"))
+    ]
+
+
+@pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, PROTOCOL_TEXT], ids=["executor-protocol", "playbook"])
+def test_every_self_check_return_exemption_names_the_known_defects_return(text: str) -> None:
+    lines = _return_naming_lines(text)
+
+    assert lines
+    for line in lines:
+        assert "Known-defects return" in line, line
+
+
+def test_a_deferred_defect_is_not_left_on_the_known_defects_line() -> None:
+    agent = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "put it on the `Known-defects:` line" not in agent
+    assert "Known-defects:` lists only what you have neither fixed nor deferred" in agent
+    assert "lists only what the executor has neither fixed nor deferred" in EXECUTOR_PROTOCOL_TEXT
+    assert "`<file>: <reason>`" in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_restore_only_fix_report_names_known_defects_none() -> None:
+    line = next(line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if line.lstrip().startswith("A Restore-only"))
+
+    assert "`Known-defects: none`" in line
+
+
+def _reports_from_a_return() -> str:
+    heading = "\n### Reports From a Return\n"
+    assert heading in EXECUTOR_PROTOCOL_TEXT
+    return EXECUTOR_PROTOCOL_TEXT.split(heading, 1)[1].split("\n### ", 1)[0]
+
+
+def test_the_known_defects_return_gives_its_fix_report_values() -> None:
+    start = EXECUTOR_PROTOCOL_TEXT.index("- Known-defects return (")
+    bullet = EXECUTOR_PROTOCOL_TEXT[start : EXECUTOR_PROTOCOL_TEXT.index("\n- ", start + 1)]
+
+    assert "Fix Procedure" in bullet
+    assert "Reports From a Return" in bullet
+    section = _reports_from_a_return()
+    for value in ("`0 received`", "`Evidence-reruns:` | `none`"):
+        assert value in section, value
+    assert "`<file>: <reason>`" in section
+
+
+def test_the_playbook_allows_one_send_back_per_dispatch_and_counts_a_self_found_deferral() -> None:
+    assert "one send-back per dispatch" in PROTOCOL_TEXT
+    assert "A `Deferred:` entry for a defect the executor found itself counts as a deferral" in PROTOCOL_TEXT
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    assert stops.count("one send-back") >= 1
+
+
+FIX_REPORT_FIELDS = (
+    "Findings",
+    "Applied",
+    "Sites",
+    "Deferred",
+    "Tests",
+    "Self-check",
+    "Known-defects",
+    "Evidence-reruns",
+    "Reproduced",
+    "Delta",
+    "Tree",
+    "Ready",
+    "Blockers",
+)
+IMPLEMENT_REPORT_FIELDS = ("Files", "Tests", "Self-check", "Known-defects", "Tree", "TodoDelta", "Ready", "Blockers")
+
+
+def test_reports_from_a_return_give_every_fix_report_field_a_value() -> None:
+    section = _reports_from_a_return()
+
+    for field in FIX_REPORT_FIELDS:
+        assert f"`{field}:`" in section, field
+
+
+def test_reports_from_a_return_give_every_implement_report_field_a_value() -> None:
+    section = _reports_from_a_return()
+
+    for field in IMPLEMENT_REPORT_FIELDS:
+        assert f"`{field}:`" in section, field
+
+
+def test_a_return_repeats_the_first_reports_values_the_orchestrator_stores() -> None:
+    section = _reports_from_a_return()
+
+    assert "repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in section
+    assert "plus its own" in section
+    assert "line also quotes the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
+
+
+def test_the_delta_check_trigger_reads_deferred_on_the_first_report_and_any_return() -> None:
+    line = next(line for line in PROTOCOL_TEXT.splitlines() if "passes its Self-check return" in line)
+
+    assert "`Deferred: none` on the round's first Fix-Report and on any return's Fix-Report" in line
+
+
+def test_one_stops_row_covers_a_report_that_answers_a_return_and_still_fails() -> None:
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    rows = [line for line in stops.splitlines() if "answers a return and still fails either check" in line]
+
+    assert len(rows) == 1
+    assert "one send-back per dispatch" in rows[0]
+    assert "`Self-check:` or `Known-defects:` line" in rows[0]
+    assert "second report with a" not in stops
+
+
+def test_the_playbook_has_one_failure_rule_for_a_report_that_answers_a_return() -> None:
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+
+    assert "A second report with" not in step4
+    assert step4.count("is a Failure: echo the line, echo RESUME, STOP") == 1

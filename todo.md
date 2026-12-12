@@ -10,8 +10,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Executors Do Not Report Ready Over a Known Defect
 
-- [ ] Step 1: Add the Known-Defects Line to the Executor's Reports
-- [ ] Step 2: Hold the Same Rule in Interactive Execution
+- [x] Step 1: Add the Known-Defects Line to the Executor's Reports
+- [x] Step 2: Hold the Same Rule in Interactive Execution
 
 ## Section 3: The Closing List and the Records
 
