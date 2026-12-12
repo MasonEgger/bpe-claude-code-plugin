@@ -12,10 +12,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The Artifact Gate Hook
 
-- [ ] Step 1: Decide Whether the Hook Acts
-- [ ] Step 2: Report Failures After a Write
-- [ ] Step 3: Hold the End of a Turn Once
-- [ ] Step 4: Register the Hook
+- [x] Step 1: Decide Whether the Hook Acts
+- [x] Step 2: Report Failures After a Write
+- [x] Step 3: Hold the End of a Turn Once
+- [x] Step 4: Register the Hook
 
 ## Section 3: Contracts, Docs, and Release
 

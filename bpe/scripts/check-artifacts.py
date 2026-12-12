@@ -7,7 +7,9 @@
 """Check BPE artifacts against the rules the skills write them by.
 
 Usage:
-    check-artifacts.py PATH [PATH ...]
+    check-artifacts.py [--hard-only] PATH [PATH ...]
+
+--hard-only prints only the hard failures, so a caller can tell them from warnings; the exit code does not change.
 
 The artifact type comes from the filename: plan.md, todo.md, or spec.md.
 Any other filename is a hard failure with rule `artifact-type`, and a path that does not exist is a hard failure
@@ -114,6 +116,8 @@ STEP_HEADING = re.compile(r"^### Step (\d+): (\S.*?)(?: \(task\))?\s*$")
 TOOLS_LINE = re.compile(r"^\*\*Tools:\*\*")
 BATCH_LINE = re.compile(r"^\*\*Batch:\*\*")
 CHECKBOX = re.compile(r"^- \[( |x)\] (.*)$")
+# A spec with either of these H2 headings outside a code fence is in the 0.7 layout; artifact-check.py reads it too.
+LAYOUT_HEADINGS = frozenset({"## Invariants", "## Roadmap / phase log"})
 FENCE = re.compile(r"^\s*(```|~~~)")
 PHASE_HEADING = re.compile(r"\d+\.\d+|#\d+|\bphase\b|\brelease\b", re.IGNORECASE)
 PLANNED_START = re.compile(r"Planned\s*\(")
@@ -455,7 +459,7 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
     """
     h2_headings = [(line_number, line) for line_number, line in lines if line.startswith("## ")]
 
-    if not {"## Invariants", "## Roadmap / phase log"} & {heading for _, heading in h2_headings}:
+    if not LAYOUT_HEADINGS & {heading for _, heading in h2_headings}:
         return [Problem(path, 1, "spec-pre-0.7", "pre-0.7 layout; section checks skipped", hard=False)]
 
     problems: list[Problem] = []
@@ -702,6 +706,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "paths", nargs="+", type=Path, metavar="PATH", help="plan.md, todo.md, or spec.md files to check"
     )
+    parser.add_argument(
+        "--hard-only", action="store_true", help="print only hard failures; warnings are left out (exit code unchanged)"
+    )
     args = parser.parse_args(argv)
 
     problems: list[Problem] = []
@@ -733,7 +740,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         problems.extend(check_todo(path, text, plan_cache.get(plan_path)))
 
     for problem in problems:
-        print(problem.render())
+        if problem.hard or not args.hard_only:
+            print(problem.render())
 
     return 1 if any(problem.hard for problem in problems) else 0
 

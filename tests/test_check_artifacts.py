@@ -1249,3 +1249,30 @@ class TestPhaseScopedSpecFixture:
         headings = {line for line in PHASE_SCOPED_FIXTURE.read_text().splitlines() if line.startswith("## ")}
 
         assert set(checker.SPEC_SECTION_ORDER) <= headings
+
+
+class TestHardOnlyFlag:
+    """--hard-only prints the hard lines and leaves the exit code alone."""
+
+    def test_legacy_spec_prints_nothing_and_exits_zero(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, with_legacy_line(NO_TABLE_SPEC))
+
+        exit_code = checker.main(["--hard-only", str(spec)])
+
+        assert exit_code == 0
+        assert capsys.readouterr().out == ""
+        assert checker.main([str(spec)]) == 0
+        assert "spec-legacy" in capsys.readouterr().out
+
+    def test_strict_failing_spec_prints_only_hard_lines_and_exits_one(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, NO_TABLE_SPEC)
+
+        exit_code = checker.main(["--hard-only", str(spec)])
+
+        printed = capsys.readouterr().out.splitlines()
+        assert exit_code == 1
+        assert rules_of(printed) == ["goals-status-table"]
