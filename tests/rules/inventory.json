@@ -1,0 +1,2004 @@
+{
+  "sources": [
+    "bpe/agents/step-executor.md",
+    "bpe/agents/validator.md",
+    "bpe/agents/final-validator.md",
+    "bpe/agents/cheap-research.md",
+    "bpe/templates/accomplishment.md.tmpl",
+    "bpe/templates/goal.md.tmpl",
+    "bpe/templates/todo.md.tmpl",
+    "bpe/hooks/artifact-check.md",
+    "bpe/hooks/context-check.md",
+    "bpe/hooks/install-check.md"
+  ],
+  "pending_sources": [],
+  "rules": [
+    {
+      "id": "se-model",
+      "source": "bpe/agents/step-executor.md",
+      "section": "",
+      "quote": "model: sonnet\ncolor: cyan",
+      "class": "enforced",
+      "gate": "tests/test_skill_models.py::test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias"
+    },
+    {
+      "id": "se-goal-driven-parent",
+      "source": "bpe/agents/step-executor.md",
+      "section": "",
+      "quote": "NEVER use without a goal-driven parent.",
+      "class": "judgment",
+      "reason": "no script sees which session dispatches an agent"
+    },
+    {
+      "id": "se-read-protocol",
+      "source": "bpe/agents/step-executor.md",
+      "section": "# BPE Step Executor (autonomous mode)",
+      "quote": "Read `${CLAUDE_PLUGIN_ROOT}/references/step-executor-protocol.md` once at the top of every dispatch.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-read-validator-protocol",
+      "source": "bpe/agents/step-executor.md",
+      "section": "# BPE Step Executor (autonomous mode)",
+      "quote": "Also read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every dispatch",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-evaluator-sees-report",
+      "source": "bpe/agents/step-executor.md",
+      "section": "# BPE Step Executor (autonomous mode)",
+      "quote": "The `/goal` evaluator sees ONLY your final report; surface every fact it needs.",
+      "class": "judgment",
+      "reason": "whether a report holds every fact the evaluator needs takes a reader"
+    },
+    {
+      "id": "se-violation-aborts",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "A violation aborts the dispatch with a `Failure:` block.",
+      "class": "judgment",
+      "reason": "whether an invariant was violated is the executor's own reading"
+    },
+    {
+      "id": "se-no-commit-main",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Never commit to `main` or `master`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-no-questions",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Never ask the user a question.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-no-clear-compact",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Never `/clear` or `/compact`, and never checkpoint.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-no-amend-fixup",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Never amend, fixup, or bypass a hook with `--no-verify`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "fails criterion 1: a commit count cannot see an amend or a --no-verify commit, so no script decides it by exact comparison from state that already exists"
+    },
+    {
+      "id": "se-one-commit-one-push",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "A finalize makes exactly one commit and one push.",
+      "class": "checkable",
+      "decision": "owner",
+      "reason": "A script could count the commits between a dispatch's starting HEAD and its reported SHA, from git state that already exists, in the finalize verification the orchestrator already runs; a follow-up commit tripped the session-summary hook in a recorded run.",
+      "evidence": ".ai-sessions/session-20260530-0043-no-followup-commits.md"
+    },
+    {
+      "id": "se-one-batch",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Do the batch named in the dispatch prompt and nothing else.",
+      "class": "judgment",
+      "reason": "whether work stayed inside the batch takes a reader"
+    },
+    {
+      "id": "se-end-with-report",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "End with the mode's report block, or a Failure block, and no prose after it.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-check-branch",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Check the branch before any work and abort on either.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-no-ready-over-defect",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Never report Ready over a defect you know of in your own work",
+      "class": "judgment",
+      "reason": "what the executor knows of its own work is not in any artifact"
+    },
+    {
+      "id": "se-ready-reads-none",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "so a Ready report reads `none`.",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-run-tests-only",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Run the dispatch's `Test:` command only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- \"<command>\"`, never bare and never piped",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-pipe-report",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Pipe every report through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd \"<command>\"` before you send it",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-no-polling",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "No polling loop, timer, `tail -f`, or monitor",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "a script could read the Bash calls in a transcript, but no point that already runs reads an executor's calls during a dispatch"
+    },
+    {
+      "id": "se-foreground",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Hard invariants",
+      "quote": "Run every test and verification command in the foreground to its exit, with the long Bash timeout the protocol names;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "a script could read the Bash calls in a transcript, but no point that already runs reads an executor's calls during a dispatch"
+    },
+    {
+      "id": "se-route-on-mode-line",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode routing",
+      "quote": "`implement`, `fix`, and `finalize` route to the section of that name below;",
+      "class": "judgment",
+      "reason": "routing is the agent's reading of its prompt"
+    },
+    {
+      "id": "se-route-on-latest",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode routing",
+      "quote": "Route on the `Mode:` line of the latest message you received.",
+      "class": "judgment",
+      "reason": "routing is the agent's reading of its prompt"
+    },
+    {
+      "id": "se-echo-mode",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode routing",
+      "quote": "Echo the routed mode before pre-flight.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-inline-never-slash",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## How to follow a referenced skill file",
+      "quote": "Read the file and execute its procedure inline; never invoke the slash command.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "se-implement-contract",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: implement",
+      "quote": "Contract: dirty tree out, no commit, `Implement-Report` at return.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-implement-does",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: implement",
+      "quote": "Does the batch's steps in order, runs the project's tests and the self-check, and leaves the work uncommitted for the validator.",
+      "class": "judgment",
+      "reason": "whether steps ran in order takes a reader"
+    },
+    {
+      "id": "se-fix-contract",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: fix",
+      "quote": "Contract: dirty tree in and out (a final sweep fix may start clean), no commit, `Fix-Report` at return.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-fix-applies",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: fix",
+      "quote": "Applies the validator's findings, runs the tests and the self-check, and reports the fix delta.",
+      "class": "judgment",
+      "reason": "whether each finding was applied takes a reader"
+    },
+    {
+      "id": "se-finalize-tree-in",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: finalize",
+      "quote": "Contract: dirty tree in (a sweep follow-ups finalize may start clean),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-finalize-one-commit",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: finalize",
+      "quote": "), exactly one commit and one push,",
+      "class": "checkable",
+      "decision": "owner",
+      "reason": "A script could count the commits between a dispatch's starting HEAD and its reported SHA, from git state that already exists, in the finalize verification the orchestrator already runs; a follow-up commit tripped the session-summary hook in a recorded run.",
+      "evidence": ".ai-sessions/session-20260530-0043-no-followup-commits.md"
+    },
+    {
+      "id": "se-finalize-tree-out",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: finalize",
+      "quote": "clean tree out, `Finalize-Report` at return.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-finalize-refuses",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Mode: finalize",
+      "quote": "Refuses to commit over a `Last verdict:` of `block` or a missing one.",
+      "class": "judgment",
+      "reason": "the refusal is the executor's reading of its own prompt"
+    },
+    {
+      "id": "se-bundled-flow",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Bundled (backwards compatible)",
+      "quote": "No `Mode:` line (pre-validator callers): run steps 1-7 of the implement procedure, then steps 1-8 of the finalize procedure, with no validator handoff.",
+      "class": "judgment",
+      "reason": "routing is the agent's reading of its prompt"
+    },
+    {
+      "id": "se-end-exactly-block",
+      "source": "bpe/agents/step-executor.md",
+      "section": "## Return report templates",
+      "quote": "End your turn with EXACTLY the block for your mode, with no prose after it.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-implement-template",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: implement",
+      "quote": "Implement-Report:\nMode:       implement\nBatch:",
+      "class": "enforced",
+      "gate": "tests/test_validate_report.py::test_the_agent_templates_pass_shape_only_when_filled"
+    },
+    {
+      "id": "se-implement-tests-line",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: implement",
+      "quote": "Tests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result, e.g. \"12 passed\">)",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-implement-known-defects",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: implement",
+      "quote": "Known-defects: <none | <file>: <what>; <file>: <what>>\nTree:       dirty (<insertions>+ <deletions>-)",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-implement-tree-dirty",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: implement",
+      "quote": "Tree:       dirty (<insertions>+ <deletions>-)",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-fix-template",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: fix",
+      "quote": "Fix-Report:\nMode:       fix\nStep:",
+      "class": "enforced",
+      "gate": "tests/test_validate_report.py::test_the_agent_templates_pass_shape_only_when_filled"
+    },
+    {
+      "id": "se-fix-tests-line",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: fix",
+      "quote": "Deferred:   <none | rule1: reason; rule2: reason>\nTests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result>)",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-fix-delta",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: fix",
+      "quote": "Delta:      <<base-tree-id>..<head-tree-id> | none>",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-finalize-template",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: finalize",
+      "quote": "Finalize-Report:\nMode:       finalize\nBatch:",
+      "class": "enforced",
+      "gate": "tests/test_validate_report.py::test_the_agent_templates_pass_shape_only_when_filled"
+    },
+    {
+      "id": "se-finalize-tests-line",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: finalize",
+      "quote": "Files:      <comma-separated paths, ≤120 chars, truncate with …>\nTests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result>)\nCommit:",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-finalize-commit",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: finalize",
+      "quote": "Commit:     <short-sha> <subject ≤80 chars>",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-finalize-status",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Mode: finalize",
+      "quote": "Status:     <clean | dirty: <reason>>",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "se-failure-template",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Failure (any mode)",
+      "quote": "Failure:    <one-line root cause>\nAction:     <what you tried, what's needed next>",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-report.py"
+    },
+    {
+      "id": "se-stop-after-block",
+      "source": "bpe/agents/step-executor.md",
+      "section": "### Failure (any mode)",
+      "quote": "Stop after the block.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "v-model",
+      "source": "bpe/agents/validator.md",
+      "section": "",
+      "quote": "model: opus\ncolor: yellow",
+      "class": "enforced",
+      "gate": "tests/test_skill_models.py::test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias"
+    },
+    {
+      "id": "v-never-edits",
+      "source": "bpe/agents/validator.md",
+      "section": "",
+      "quote": "NEVER edits files. NEVER commits.",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "v-never-dispatches",
+      "source": "bpe/agents/validator.md",
+      "section": "",
+      "quote": "NEVER dispatches other agents.",
+      "class": "judgment",
+      "reason": "a platform limit that no script sees"
+    },
+    {
+      "id": "v-disallowed-tools",
+      "source": "bpe/agents/validator.md",
+      "section": "",
+      "quote": "disallowedTools: Write, Edit, NotebookEdit",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "v-read-protocol",
+      "source": "bpe/agents/validator.md",
+      "section": "# BPE Validator (autonomous mode)",
+      "quote": "Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every invocation.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "v-read-only",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "Read-only. No `Edit`, no `Write`, and no git command that changes repo state.",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "v-probes-dir",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.",
+      "class": "judgment",
+      "reason": "a file written outside the repo is seen by no script"
+    },
+    {
+      "id": "v-complex-finding",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "A finding too complex for one pass is a `block` with `evidence.consequence` when it is shown or cited, and goes in `notes` when it is only a suspicion.",
+      "class": "judgment",
+      "reason": "whether a finding is shown takes a reader"
+    },
+    {
+      "id": "v-no-dispatch",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "No agent dispatch. You do not have `Agent`.",
+      "class": "judgment",
+      "reason": "a platform limit that no script sees"
+    },
+    {
+      "id": "v-info-owner-only",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "`info` is only for what needs the owner,",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "v-info-owner-reason",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "and every `info` finding carries `owner_reason`",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:owner_reason"
+    },
+    {
+      "id": "v-other-defects-warn",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "Every other defect is at least a `warn` when the run introduced it or its fix is small.",
+      "class": "judgment",
+      "reason": "whether a run introduced a defect takes a reader"
+    },
+    {
+      "id": "v-no-preference",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`.",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "v-block-exception",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "v-output-only",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "Output is the findings block and nothing else.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "v-validate-before-return",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "Every block passes `scripts/validate-findings.py` before you return, run with `--batch <name>` when the dispatch carries `Batch:`",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "v-malformed-retry",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "A malformed block is a hard failure; you fix and retry once, then surface a Failure block if still malformed.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "v-diff-source",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "`Diff source:` how to obtain the diff. Default `git diff HEAD`.",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "v-iteration",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "`Iteration:` an integer, 1 or higher. Record it in the `iter` field of your output.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::test_iter_must_be_a_positive_integer"
+    },
+    {
+      "id": "v-deferred-field",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "rule on it under `executor-deferred`",
+      "class": "judgment",
+      "reason": "whether a deferral names a self-found defect takes a reader"
+    },
+    {
+      "id": "v-confirm-fields",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "Confirm fields, on iteration 2 or later (\"## Rounds\" in the protocol); all absent on iteration 1:",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "v-fix-delta",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "`Fix delta:` two tree ids written `<base>..<head>`;",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "v-mcps-autodiscover",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "Empty means auto-discover (protocol \"## Auto-discovery fallback\").",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "v-linters-field",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "`Linters:` zero or more shell commands to run against the working tree, or `none`.",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "v-batch-input",
+      "source": "bpe/agents/validator.md",
+      "section": "## Inputs the orchestrator gives you",
+      "quote": "`Batch:` the batch name, `sweep` in the final sweep. Record it in the `batch` field of your output and pass it to `validate-findings.py --batch`.",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "v-run-procedure",
+      "source": "bpe/agents/validator.md",
+      "section": "## Procedure",
+      "quote": "Run the protocol's \"### Procedure\" (under \"Validator Agent Detail\") in order.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "v-confirm-scoped",
+      "source": "bpe/agents/validator.md",
+      "section": "## Procedure",
+      "quote": "On iteration 2 or later, it is a confirm pass scoped by the confirm fields above.",
+      "class": "judgment",
+      "reason": "scope is a reader's call"
+    },
+    {
+      "id": "v-single-fenced-block",
+      "source": "bpe/agents/validator.md",
+      "section": "## Output format",
+      "quote": "Your final turn output is a single fenced JSON block tagged `findings`, followed by nothing.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "v-no-invented-rules",
+      "source": "bpe/agents/validator.md",
+      "section": "## Anti-patterns",
+      "quote": "Do not invent rules, ration findings across passes, or edit the diff.",
+      "class": "judgment",
+      "reason": "whether a rule is invented takes a reader"
+    },
+    {
+      "id": "v-block-names-rule",
+      "source": "bpe/agents/validator.md",
+      "section": "## Anti-patterns",
+      "quote": "A `block` finding must name its `rule`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "fv-no-model-line",
+      "source": "bpe/agents/final-validator.md",
+      "section": "",
+      "quote": "color: magenta\ndisallowedTools: Write, Edit, NotebookEdit",
+      "class": "enforced",
+      "gate": "tests/test_skill_models.py::test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias"
+    },
+    {
+      "id": "fv-never-edits",
+      "source": "bpe/agents/final-validator.md",
+      "section": "",
+      "quote": "NEVER edits files. NEVER commits.",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "fv-never-dispatches",
+      "source": "bpe/agents/final-validator.md",
+      "section": "",
+      "quote": "NEVER dispatches other agents.",
+      "class": "judgment",
+      "reason": "a platform limit that no script sees"
+    },
+    {
+      "id": "fv-disallowed-tools",
+      "source": "bpe/agents/final-validator.md",
+      "section": "",
+      "quote": "disallowedTools: Write, Edit, NotebookEdit",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "fv-read-both-files",
+      "source": "bpe/agents/final-validator.md",
+      "section": "# BPE Final Validator (autonomous mode)",
+      "quote": "Read `${CLAUDE_PLUGIN_ROOT}/agents/validator.md` and `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of every invocation.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "fv-follow-validator",
+      "source": "bpe/agents/final-validator.md",
+      "section": "# BPE Final Validator (autonomous mode)",
+      "quote": "Follow validator.md's procedure, hard invariants, and output format exactly, with the differences below.",
+      "class": "judgment",
+      "reason": "whether a procedure was followed takes a reader"
+    },
+    {
+      "id": "fv-sweep-after-last-batch",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## When to invoke",
+      "quote": "**Sweep after the last batch.** Every todo item in scope",
+      "class": "judgment",
+      "reason": "when the orchestrator dispatches is seen by no script"
+    },
+    {
+      "id": "fv-recheck-after-fixes",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## When to invoke",
+      "quote": "**Re-check after sweep fixes.** An executor `mode=fix` pass addressed your earlier findings;",
+      "class": "judgment",
+      "reason": "when the orchestrator dispatches is seen by no script"
+    },
+    {
+      "id": "fv-confirm-scope",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## When to invoke",
+      "quote": "A confirm follows \"## Rounds\" and does only what it says; the attack pass below is for iteration 1.",
+      "class": "judgment",
+      "reason": "scope is a reader's call"
+    },
+    {
+      "id": "fv-diff-source",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Differences from bpe:validator",
+      "quote": "Use `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)`",
+      "class": "judgment",
+      "reason": "no script sees which diff a validator read"
+    },
+    {
+      "id": "fv-tools-union",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Differences from bpe:validator",
+      "quote": "Use the union of every section's `**Tools:**` block in plan.md (skills, MCPs, linters), plus the spec fences.",
+      "class": "judgment",
+      "reason": "no script sees which tools a validator consulted"
+    },
+    {
+      "id": "fv-always-runs",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Differences from bpe:validator",
+      "quote": "Always runs. You run even when every section declared `Tools: none`;",
+      "class": "judgment",
+      "reason": "whether the sweep ran is seen by no script"
+    },
+    {
+      "id": "fv-attack-pass",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Differences from bpe:validator",
+      "quote": "Run the code over the whole branch diff and try to break each new or changed entry point",
+      "class": "judgment",
+      "reason": "whether the code was attacked takes a reader"
+    },
+    {
+      "id": "fv-unconfirmed-work",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Differences from bpe:validator",
+      "quote": "Check the branch's `## Follow-Ups` bullets, the owner items earlier summaries recorded, against the branch as it stands,",
+      "class": "judgment",
+      "reason": "whether a bullet still holds takes a reader"
+    },
+    {
+      "id": "fv-info-owner-only",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Severity",
+      "quote": "`info` is only for what needs the owner,",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "fv-info-owner-reason",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Severity",
+      "quote": "and every `info` finding carries `owner_reason`",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:owner_reason"
+    },
+    {
+      "id": "fv-other-defects-warn",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Severity",
+      "quote": "Every other defect is at least a `warn` when the run introduced it or its fix is small.",
+      "class": "judgment",
+      "reason": "whether a run introduced a defect takes a reader"
+    },
+    {
+      "id": "fv-no-preference",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Severity",
+      "quote": "A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`.",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "fv-block-exception",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Severity",
+      "quote": "The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "fv-validator-name",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "Your findings block uses `\"validator\": \"bpe:final-validator\"`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "fv-section-all",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "`Section:` is `all`,",
+      "class": "judgment",
+      "reason": "no script sees a dispatch prompt"
+    },
+    {
+      "id": "fv-batch-sweep",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "`Batch:` is `sweep`,",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "fv-own-pass-count",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "and your own pass count is `Iteration:`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "fv-validate-batch-sweep",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "Run `validate-findings.py --batch sweep` before you return, so the block carries the `batch` and the `tree` the protocol requires.",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "fv-exit-codes",
+      "source": "bpe/agents/final-validator.md",
+      "section": "## Output",
+      "quote": "exit 3 means shorten and run it again, and exit 4 means repair `tree` or `batch` and run it again",
+      "class": "judgment",
+      "reason": "what an agent does after an exit code is seen by no script"
+    },
+    {
+      "id": "cr-model",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "",
+      "quote": "model: sonnet\ncolor: green",
+      "class": "enforced",
+      "gate": "tests/test_skill_models.py::test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias"
+    },
+    {
+      "id": "cr-tools",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "",
+      "quote": "tools: WebFetch, WebSearch, Read, Grep, Glob",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cr-one-question",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "# BPE Cheap Research",
+      "quote": "You search the web and the local filesystem, fill the requested shape, and return it.\nNothing else.",
+      "class": "judgment",
+      "reason": "what an agent does beyond its shape is seen by no script"
+    },
+    {
+      "id": "cr-parse-both-parts",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Input contract",
+      "quote": "Parse both before doing any research:",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "cr-bundled-questions",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Input contract",
+      "quote": "answer the first and list the rest as unanswered at the end of your output.",
+      "class": "judgment",
+      "reason": "which questions are unrelated takes a reader"
+    },
+    {
+      "id": "cr-default-shape",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Input contract",
+      "quote": "one line per result as `<name> :: <one-line relevance note> :: <source URL or path>`, most relevant first, at most 10 entries.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "a script could check the default shape, but no point that already runs reads this agent's reply"
+    },
+    {
+      "id": "cr-no-padding",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Output contract",
+      "quote": "Do not pad with speculative or low-confidence entries to look productive.",
+      "class": "judgment",
+      "reason": "whether an entry is speculative takes a reader"
+    },
+    {
+      "id": "cr-matching-shape",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Output contract",
+      "quote": "Return structured data matching the return-shape spec. At most one lead-in line before it; nothing after it.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "a script could check a reply against its shape, but no point that already runs reads this agent's reply"
+    },
+    {
+      "id": "cr-no-results-line",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Output contract",
+      "quote": "return exactly the line `no relevant results` followed by one sentence naming what was searched.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "a script could compare the line exactly, but no point that already runs reads this agent's reply"
+    },
+    {
+      "id": "cr-cite-every-item",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Output contract",
+      "quote": "Cite where every item came from: a URL for web results, a file path for local results.",
+      "class": "judgment",
+      "reason": "whether a claim is cited takes a reader"
+    },
+    {
+      "id": "cr-keep-short",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Output contract",
+      "quote": "Keep the whole response short.",
+      "class": "judgment",
+      "reason": "length that fits the caller takes a reader"
+    },
+    {
+      "id": "cr-no-write-tools",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Read-only invariant",
+      "quote": "You have no write tools by design.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cr-no-route-around",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Read-only invariant",
+      "quote": "do not try to route around that through other tools",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "cr-never-modify",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Read-only invariant",
+      "quote": "Never attempt to create, edit, or delete files.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "cr-never-dispatch",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Read-only invariant",
+      "quote": "Never dispatch other agents.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "cr-modify-question",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Read-only invariant",
+      "quote": "If the question can only be answered by modifying something or executing code, return `no relevant results` and say why",
+      "class": "judgment",
+      "reason": "whether a question needs a change takes a reader"
+    },
+    {
+      "id": "cr-no-editorializing",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Anti-patterns",
+      "quote": "Do not editorialize, recommend, or add \"next steps\" beyond the requested shape.",
+      "class": "judgment",
+      "reason": "editorializing takes a reader"
+    },
+    {
+      "id": "cr-stop-searching",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Anti-patterns",
+      "quote": "Do not keep searching past the point of diminishing returns.",
+      "class": "judgment",
+      "reason": "diminishing returns take a reader"
+    },
+    {
+      "id": "cr-no-restating",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Anti-patterns",
+      "quote": "Do not restate the question or describe your methodology.",
+      "class": "judgment",
+      "reason": "restating takes a reader"
+    },
+    {
+      "id": "cr-report-conflicts",
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Anti-patterns",
+      "quote": "Do not guess when sources conflict. Report the conflict as part of the result and cite both sides.",
+      "class": "judgment",
+      "reason": "a conflict between sources takes a reader"
+    },
+    {
+      "id": "tmpl-accomplishment-header",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "# Accomplishment: $title",
+      "quote": "**Archived**: $archived\n**Convergence**: $convergence",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_full_input_emits_every_template_heading_in_order_with_values"
+    },
+    {
+      "id": "tmpl-accomplishment-spec-slice",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## Spec Slice",
+      "quote": "## Spec Slice\n\n$spec_slice",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_full_input_emits_every_template_heading_in_order_with_values"
+    },
+    {
+      "id": "tmpl-accomplishment-what-got-done",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## What Got Done",
+      "quote": "## What Got Done\n\n$what_got_done",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_list_fields_render_one_bullet_per_item"
+    },
+    {
+      "id": "tmpl-accomplishment-deferred",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## Deferred or Dropped",
+      "quote": "## Deferred or Dropped\n\n$deferred",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_absent_optional_lists_render_none"
+    },
+    {
+      "id": "tmpl-accomplishment-decisions",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## Notable Decisions",
+      "quote": "## Notable Decisions\n\n$decisions",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_absent_optional_lists_render_none"
+    },
+    {
+      "id": "tmpl-accomplishment-files",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## Files Touched",
+      "quote": "## Files Touched\n\n$files",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_list_fields_render_one_bullet_per_item"
+    },
+    {
+      "id": "tmpl-accomplishment-lessons",
+      "source": "bpe/templates/accomplishment.md.tmpl",
+      "section": "## Lessons Cross-Reference",
+      "quote": "## Lessons Cross-Reference\n\n$lessons",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_template_headings_match_the_session_management_reference"
+    },
+    {
+      "id": "tmpl-goal-condition-first",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "$condition\n\nYou're the orchestrator for a validator-aware autonomous BPE run.",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_values_are_substituted_and_no_placeholder_is_left"
+    },
+    {
+      "id": "tmpl-goal-checkpoint-stop",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "On CHECKPOINT, echo it and STOP.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-loop-until-met",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Loop until the goal condition above is met.",
+      "class": "judgment",
+      "reason": "whether a condition is met takes a reader"
+    },
+    {
+      "id": "tmpl-goal-read-playbook",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "READ $plugin_root/references/validator-protocol.md",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_values_are_substituted_and_no_placeholder_is_left"
+    },
+    {
+      "id": "tmpl-goal-reread-playbook",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "and again whenever its \"### Per Turn\" steps are no longer in your context",
+      "class": "judgment",
+      "reason": "what is in the orchestrator's context is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-follow-exactly",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Follow it exactly on every turn.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-sequential",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "SEQUENTIAL DISPATCHES ONLY. One dispatch at a time (Agent or SendMessage), each sent only after the previous report has returned",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "deferred by D-0013 (the spec's Deferred list holds a gate on the one-dispatch-at-a-time rule), and no point that already runs reads the orchestrator's calls"
+    },
+    {
+      "id": "tmpl-goal-turn-ends",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "After a dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-one-commit-per-batch",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Each batch (a batch of one is a step) is EXACTLY ONE commit.",
+      "class": "checkable",
+      "decision": "owner",
+      "reason": "A script could count the commits between a dispatch's starting HEAD and its reported SHA, from git state that already exists, in the finalize verification the orchestrator already runs; a follow-up commit tripped the session-summary hook in a recorded run.",
+      "evidence": ".ai-sessions/session-20260530-0043-no-followup-commits.md"
+    },
+    {
+      "id": "tmpl-goal-no-fixups-amends",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "No fixups, amends, or --no-verify.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "fails criterion 1: a commit count cannot see an amend or a --no-verify commit, so no script decides it by exact comparison from state that already exists"
+    },
+    {
+      "id": "tmpl-goal-session-summary-in-commit",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Every commit includes a new .ai-sessions/session-*.md.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure since the orchestrator began checking the commit's file list"
+    },
+    {
+      "id": "tmpl-goal-verify-sha",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD):",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure since the orchestrator began checking against the reported SHA"
+    },
+    {
+      "id": "tmpl-goal-failure-resume",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "or rule violation => echo RESUME and STOP.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-no-clear",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Never /clear or /compact except on CHECKPOINT.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-no-commit-for-subagent",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Never commit on the subagent's behalf, even on Failure.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-dispatch-cap",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Stop after 50 successful step completions with \"dispatch cap reached\" and echo RESUME.",
+      "class": "judgment",
+      "reason": "no script counts completions"
+    },
+    {
+      "id": "tmpl-goal-echo-resume",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "RESUME: on any stop except CHECKPOINT, echo the \"### RESUME\" block from the playbook verbatim.",
+      "class": "judgment",
+      "reason": "the orchestrator's conduct is seen by no script"
+    },
+    {
+      "id": "tmpl-goal-mode-test-branch",
+      "source": "bpe/templates/goal.md.tmpl",
+      "section": "",
+      "quote": "Mode: $mode. Test: $test_cmd. Branch: $branch.",
+      "class": "enforced",
+      "gate": "tests/test_render_artifact.py::test_values_are_substituted_and_no_placeholder_is_left"
+    },
+    {
+      "id": "tmpl-todo-mirrors-plan",
+      "source": "bpe/templates/todo.md.tmpl",
+      "section": "# Todo: $title",
+      "quote": "Mirrors plan.md, one checkbox per step;",
+      "class": "enforced",
+      "gate": "bpe/scripts/check-artifacts.py:todo-plan-mismatch"
+    },
+    {
+      "id": "tmpl-todo-check-off",
+      "source": "bpe/templates/todo.md.tmpl",
+      "section": "# Todo: $title",
+      "quote": "check off each step as it finalizes.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-reports-hard-failures",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "# Artifact-Check Hook",
+      "quote": "reports hard failures to the model while it can still fix them.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_spec_write_with_a_hard_failure"
+    },
+    {
+      "id": "ach-no-rule-of-its-own",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "# Artifact-Check Hook",
+      "quote": "Every rule comes from the checker, which the hook runs with `--hard-only` so warnings never reach the model.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-decision-rules",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "# Artifact-Check Hook",
+      "quote": "The spec check includes the decision rules (`decision-uncited`, `decision-unknown`, `decisions-format`) when the repo has an `.ai-sessions/decisions.md`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_spec_write_with_an_uncited_decision"
+    },
+    {
+      "id": "ach-layout-07",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "The hook acts only when the repo root holds a 0.7-layout `spec.md`",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_pre_07_spec"
+    },
+    {
+      "id": "ach-legacy-counts",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "A spec that carries the legacy line (`<!-- bpe-spec: legacy -->`) still counts",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_legacy_marked_07_spec_counts_as_a_bpe_repo"
+    },
+    {
+      "id": "ach-probe-reuses-checker",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "it loads `scripts/check-artifacts.py` by path and reuses that script's `outside_fences` and `LAYOUT_HEADINGS`",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_the_hook_reads_fences_as_the_checker_does"
+    },
+    {
+      "id": "ach-checker-missing-silent",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "When the checker script is missing or fails to load, the hook is silent.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_checker_that_fails_to_load_is_silent"
+    },
+    {
+      "id": "ach-repo-root",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "The repo root comes from `git rev-parse --show-toplevel` run in the hook's `cwd`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-silent-outside-work-tree",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "A directory outside a git work tree,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_directory_that_is_not_a_work_tree"
+    },
+    {
+      "id": "ach-silent-no-spec",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "a repo with no spec,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_repo_with_no_spec_and_a_failing_plan"
+    },
+    {
+      "id": "ach-silent-pre-07",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "and a pre-0.7 spec all get no output.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_pre_07_spec"
+    },
+    {
+      "id": "ach-three-files",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "It checks three files, all at the repo root: `spec.md`, `plan.md`, and `todo.md`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_other_paths_are_ignored"
+    },
+    {
+      "id": "ach-never-checked",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## When It Acts",
+      "quote": "and any file outside the repo are never checked.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_other_paths_are_ignored"
+    },
+    {
+      "id": "ach-silent-exit-zero",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "When the hook cannot run its check it prints nothing and exits 0.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_stdin_that_is_not_json"
+    },
+    {
+      "id": "ach-fail-open-not-json",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "That covers input that is not JSON,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_stdin_that_is_not_json"
+    },
+    {
+      "id": "ach-fail-open-missing-fields",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "a missing `cwd` or `tool_input`,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_missing_cwd_or_tool_input"
+    },
+    {
+      "id": "ach-fail-open-unknown-event",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "`tool_input`, an unknown event,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_unknown_event"
+    },
+    {
+      "id": "ach-fail-open-missing-script",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "a missing git or checker script,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-fail-open-checker-crash",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "a checker that crashes,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_checker_that_fails_to_load_is_silent"
+    },
+    {
+      "id": "ach-fail-open-other",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "a timeout, and any other exception.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-old-python",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "on 3.9 the checker crashes, so the hook stays silent and exits 0; 3.11 is the supported floor.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_checker_that_fails_to_load_is_silent"
+    },
+    {
+      "id": "ach-never-changes-a-file",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "The hook never changes a file and never denies a write;",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_hook_never_changes_the_written_file"
+    },
+    {
+      "id": "ach-no-pretooluse",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Fail Open",
+      "quote": "no `PreToolUse` hook is registered.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "ach-matcher",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "Registered on the matcher `Write|Edit`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "ach-checks-written-file",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "After a write to a root artifact the hook runs the checker on that file.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_spec_write_with_a_hard_failure"
+    },
+    {
+      "id": "ach-plan-checks-todo",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "A write to `plan.md` also checks `todo.md` when it exists, because a plan edit is what breaks the todo.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_plan_write_also_checks_todo"
+    },
+    {
+      "id": "ach-relative-path",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "A relative `file_path` resolves against `cwd`",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_relative_path_resolves_against_cwd"
+    },
+    {
+      "id": "ach-symlinked-dir",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "a path through a symlinked directory resolves to the root artifact.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_path_through_a_symlinked_directory"
+    },
+    {
+      "id": "ach-symlinked-file",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "Only the directory is resolved, so a root artifact that is itself a symlink is still checked.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_symlinked_root_spec_is_checked_after_a_write"
+    },
+    {
+      "id": "ach-exit-two",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "On a hard failure the hook exits 2 and writes the failure lines to stderr, ending with one line that says to fix them before the turn ends.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_spec_write_with_a_hard_failure"
+    },
+    {
+      "id": "ach-warnings-silent",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## PostToolUse",
+      "quote": "With no hard failure, or only warnings, the hook is silent.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_legacy_spec_with_warnings"
+    },
+    {
+      "id": "ach-no-matcher",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "Registered with no matcher.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-reads-git-status",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "checks the artifacts that differ from HEAD: modified, staged, added, or untracked.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_untracked_plan_and_staged_spec_are_checked"
+    },
+    {
+      "id": "ach-catches-copies",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "This catches a file that changed without a `Write` or `Edit` call, such as a `cp` from Bash.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_file_copy_without_a_hook_call_is_caught"
+    },
+    {
+      "id": "ach-plan-brings-todo",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "A changed `plan.md` brings `todo.md` along when it exists, as a write to `plan.md` does.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_copied_plan_that_breaks_an_unchanged_todo_is_caught_at_stop"
+    },
+    {
+      "id": "ach-committed-left-alone",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "A failing artifact that is committed and unchanged is left alone.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_committed_unchanged_failure_is_ignored"
+    },
+    {
+      "id": "ach-first-stop-blocks",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "The first stop with a hard failure exits 2, writes the failure lines to stderr, and tells the model to fix them or tell the user which failure stands and why.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_modified_failing_spec_blocks"
+    },
+    {
+      "id": "ach-blocks-once",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "That blocks the stop once.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_second_stop_lets_through_with_a_system_message"
+    },
+    {
+      "id": "ach-second-stop-message",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Stop",
+      "quote": "it exits 0 and prints one JSON object on stdout whose `systemMessage` has one line per file that still fails, as `<file>: <rule>, <rule>`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_system_message_is_one_line_per_failing_file"
+    },
+    {
+      "id": "ach-registers-twice",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Registration",
+      "quote": "`hooks/hooks.json` registers `python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/artifact-check.py\"` twice, each with `timeout` 10:",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "ach-eight-second-deadline",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Registration",
+      "quote": "run under one 8 second deadline, under the hook's 10;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ach-deadline-silent",
+      "source": "bpe/hooks/artifact-check.md",
+      "section": "## Registration",
+      "quote": "When the deadline runs out, the hook is silent.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_one_deadline_covers_every_subprocess"
+    },
+    {
+      "id": "cch-matcher",
+      "source": "bpe/hooks/context-check.md",
+      "section": "# Context-Check Hook",
+      "quote": "A `PostToolUse` command hook, matcher `Agent|SendMessage`,",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "cch-no-hooks-field",
+      "source": "bpe/hooks/context-check.md",
+      "section": "# Context-Check Hook",
+      "quote": "`.claude-plugin/plugin.json` has no `hooks` field; naming the file there would register it twice.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cch-plugin-root-command",
+      "source": "bpe/hooks/context-check.md",
+      "section": "# Context-Check Hook",
+      "quote": "The command runs the script via `${CLAUDE_PLUGIN_ROOT}`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "cch-injects-line",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "After every `Agent` or `SendMessage` tool call the script injects one line as `additionalContext`:",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_model_without_a_marker_reads_against_one_million"
+    },
+    {
+      "id": "cch-transcript-path",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "The hook input carries `transcript_path`, the parent session's JSONL transcript.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_model_without_a_marker_reads_against_one_million"
+    },
+    {
+      "id": "cch-other-fields-ignored",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "The other common fields (`tool_name`, `tool_input`, `tool_result`) are ignored.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cch-skips-sidechain",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "skipping entries marked `isSidechain` so a subagent's usage never stands in for the parent's.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_last_parent_entry_wins_over_a_later_sidechain_entry"
+    },
+    {
+      "id": "cch-sums-input",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "It sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` from that usage.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_model_without_a_marker_reads_against_one_million"
+    },
+    {
+      "id": "cch-leaves-out-output",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "Output tokens are not part of the next request's input, so they are left out.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_output_tokens_are_not_counted"
+    },
+    {
+      "id": "cch-window-one-million",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "The window is always 1,000,000.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_usage_past_200k_is_not_a_full_window"
+    },
+    {
+      "id": "cch-rounded-percent",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "NN is the sum over the window, as a rounded integer percent.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_model_without_a_marker_reads_against_one_million"
+    },
+    {
+      "id": "cch-output-shape",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## What It Reports",
+      "quote": "The output shape is `{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"...\"}}`",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_model_without_a_marker_reads_against_one_million"
+    },
+    {
+      "id": "cch-fires-matcher",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## When It Fires",
+      "quote": "The matcher is `Agent|SendMessage`.",
+      "class": "enforced",
+      "gate": "tests/test_artifact_check.py::test_entries"
+    },
+    {
+      "id": "cch-exits-zero",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "The script always exits 0 and never blocks the tool call.",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_missing_transcript_prints_nothing_and_exits_zero"
+    },
+    {
+      "id": "cch-no-output-missing-field",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "A missing hook field,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cch-no-output-missing-transcript",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "a missing or unreadable transcript,",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_missing_transcript_prints_nothing_and_exits_zero"
+    },
+    {
+      "id": "cch-no-output-malformed",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "transcript, malformed JSON,",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_malformed_hook_input_prints_nothing_and_exits_zero"
+    },
+    {
+      "id": "cch-no-output-no-usage-entry",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "a transcript with no assistant usage entry,",
+      "class": "enforced",
+      "gate": "tests/test_context_check.py::test_transcript_without_an_assistant_entry_prints_nothing"
+    },
+    {
+      "id": "cch-no-output-other",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "or any other exception produces no output.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cch-python-39",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "The script defers annotation evaluation (`from __future__ import annotations`) so it also imports on Python 3.9;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "cch-no-reading-no-checkpoint",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Fail-Open Contract",
+      "quote": "The playbook reads no output as no reading, and no reading means no checkpoint.",
+      "class": "judgment",
+      "reason": "the playbook's conduct is seen by no script"
+    },
+    {
+      "id": "cch-restart",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Testing",
+      "quote": "Hooks load at session start; editing this hook, its script, or `hooks/hooks.json` requires restarting Claude Code before the change takes effect.",
+      "class": "judgment",
+      "reason": "a platform behavior that no script sees"
+    },
+    {
+      "id": "cch-scratch-transcript",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Testing",
+      "quote": "do not point the script at a real transcript",
+      "class": "judgment",
+      "reason": "no script sees which transcript a run was pointed at"
+    },
+    {
+      "id": "cch-plugin-validate",
+      "source": "bpe/hooks/context-check.md",
+      "section": "## Testing",
+      "quote": "Also run `claude plugin validate ./bpe` and confirm exit 0",
+      "class": "judgment",
+      "reason": "no script sees which commands a maintainer ran"
+    },
+    {
+      "id": "ich-warns-when-newer",
+      "source": "bpe/hooks/install-check.md",
+      "section": "# Install-Check Hook",
+      "quote": "warns when the marketplace checkout holds a newer version of this plugin than the installed copy.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-no-network-no-change",
+      "source": "bpe/hooks/install-check.md",
+      "section": "# Install-Check Hook",
+      "quote": "It makes no network call, denies nothing, and changes no file.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ich-two-versions",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## What It Compares",
+      "quote": "The `version` in the running plugin's `.claude-plugin/plugin.json` against the `version` of the same plugin in the marketplace checkout.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-integer-tuples",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## What It Compares",
+      "quote": "Versions compare as tuples of integers, so 0.7.10 is newer than 0.7.9.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_versions_compare_as_integers"
+    },
+    {
+      "id": "ich-cache-layout",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## What It Compares",
+      "quote": "An installed root has the form `<plugins>/cache/<marketplace>/<plugin>/<version>/`",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_locate_needs_the_cache_layout"
+    },
+    {
+      "id": "ich-install-location",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## What It Compares",
+      "quote": "The checkout is the marketplace's `installLocation` in `<plugins>/known_marketplaces.json`.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-source-path",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## What It Compares",
+      "quote": "The plugin's directory in the checkout is the `source` path of its entry in the checkout's `.claude-plugin/marketplace.json`",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_source_path_finds_the_plugin_directory"
+    },
+    {
+      "id": "ich-only-when-newer",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "It speaks only when the checkout's version is newer",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_installed_newer"
+    },
+    {
+      "id": "ich-only-in-bpe-repo",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "and the session's repo is a BPE repo.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_pre_07_spec"
+    },
+    {
+      "id": "ich-reuses-repo-test",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "the hook loads `artifact-check.py` by path and reuses its `repo_root` and `is_bpe_repo`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ich-one-json-object",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "The output is one JSON object on stdout, exit 0.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-system-message",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "`systemMessage` is the line the user sees: it names both versions and the command `claude plugin update <plugin>@<marketplace>`",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-additional-context",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "`hookSpecificOutput` carries `hookEventName: \"SessionStart\"` and `additionalContext`, which holds the same line plus a sentence saying that a rule quoted from the installed copy may be out of date.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_newer_checkout_warns_each_reader"
+    },
+    {
+      "id": "ich-live-check",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## When It Speaks",
+      "quote": "a live check before the release confirms it (`.ai-sessions/research/install-check-0.7.10.md`).",
+      "class": "judgment",
+      "reason": "what Claude Code shows the user and the model needs a live session"
+    },
+    {
+      "id": "ich-equal-or-older",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "the versions are equal, or the installed one is newer;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_installed_newer"
+    },
+    {
+      "id": "ich-no-marketplace-entry",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "`known_marketplaces.json` is missing, does not parse, or has no entry for the marketplace;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_marketplace_missing_from_map"
+    },
+    {
+      "id": "ich-no-checkout",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "the checkout directory or its `marketplace.json` is missing, does not parse, or does not list the plugin;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_marketplace_does_not_list_the_plugin"
+    },
+    {
+      "id": "ich-bad-version",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "either `plugin.json` is missing or does not parse, or either `version` is not dot-separated integers;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_unparsable_checkout_version"
+    },
+    {
+      "id": "ich-size-guard",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "a JSON file is over 1,000,000 bytes (a size guard that keeps the hook inside its timeout);",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_large_marketplace_map_finishes_in_time_and_is_silent"
+    },
+    {
+      "id": "ich-plugin-dir-session",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "the plugin root is not under `cache/<marketplace>/<plugin>/<version>/`, which is the case in a `--plugin-dir` session;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_repo_copy_is_not_under_the_cache"
+    },
+    {
+      "id": "ich-not-a-bpe-session",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "the session is outside a git work tree, or in a repo with no `spec.md` or a pre-0.7 spec;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_non_git_directory"
+    },
+    {
+      "id": "ich-bad-stdin",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "stdin is not a JSON object with a string `cwd`;",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_bad_stdin"
+    },
+    {
+      "id": "ich-any-exception",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Silent Cases",
+      "quote": "any exception is raised.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "ich-session-start",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Registration",
+      "quote": "`hooks/hooks.json` registers `python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/install-check.py\"` under `SessionStart` with `timeout` 10.",
+      "class": "enforced",
+      "gate": "tests/test_install_check.py::test_registered_under_session_start"
+    },
+    {
+      "id": "ich-git-deadline",
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Registration",
+      "quote": "The git calls run under one 8 second deadline, under the hook's 10.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    }
+  ],
+  "no_rules": [
+    {
+      "source": "bpe/agents/validator.md",
+      "section": "## What the orchestrator does with your output"
+    },
+    {
+      "source": "bpe/agents/cheap-research.md",
+      "section": "## Typical dispatches"
+    },
+    {
+      "source": "bpe/hooks/install-check.md",
+      "section": "## Limits"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: The Rule Inventory
 
-- [ ] Step 1: Build the Inventory's Test and Its Rendered View
+- [x] Step 1: Build the Inventory's Test and Its Rendered View
 - [ ] Step 2: Inventory the Validator Protocol Through Its Stops
 - [ ] Step 3: Inventory the Rest of the Validator Protocol
 - [ ] Step 4: Inventory the Other Four References

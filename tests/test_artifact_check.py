@@ -160,6 +160,9 @@ class TestSilentCases:
         assert_silent(run_hook("not json {", tmp_path))
 
     def test_directory_that_is_not_a_work_tree(self, tmp_path: Path) -> None:
+        # A failing spec in the directory gives a hook that acts outside a work tree something to report.
+        (tmp_path / "spec.md").write_text(NO_TABLE_SPEC)
+
         assert_silent(post(tmp_path, tmp_path / "spec.md"))
         assert_silent(stop(tmp_path))
 
@@ -177,7 +180,8 @@ class TestSilentCases:
         assert_silent(stop(repo))
 
     def test_unknown_event(self, tmp_path: Path) -> None:
-        repo = make_repo(tmp_path / "r")
+        # An uncommitted failing spec gives a hook that acts on any event something to report.
+        repo = make_repo(tmp_path / "r", {"spec.md": NO_TABLE_SPEC}, commit=False)
 
         assert_silent(run_hook(json.dumps({"hook_event_name": "SessionStart", "cwd": str(repo)}), repo))
 
