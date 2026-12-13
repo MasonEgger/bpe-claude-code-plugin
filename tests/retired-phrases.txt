@@ -51,3 +51,5 @@ the final sweep returned clean
 one-line `info` correction
 is `info` at most
 Use `info` sparingly
+Self-check return
+Known-defects return

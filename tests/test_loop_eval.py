@@ -1683,15 +1683,19 @@ class TestSummaryFields:
         transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
         assert harness.summarize(transcript, loop_repo).delta_checks == (True,)
 
-    @pytest.mark.parametrize("line", ["Known-defects: tally/cli.py: -c untested", None])
-    def test_a_fix_report_a_known_defects_return_answers_gives_no_pair(
-        self, harness: ModuleType, line: str | None
+    def test_the_last_fix_report_of_a_round_gives_the_pair_whatever_the_return_was_for(
+        self, harness: ModuleType
     ) -> None:
-        first = fix_report("aaa..bbb")
-        first = first.replace("Known-defects: none\n", f"{line}\n" if line else "")
-        returned = fix_report("aaa..ccc")
+        refused = fix_report("aaa..bbb")
+        accepted = fix_report("aaa..ccc")
 
-        assert harness.read_fix_deltas([first, returned]) == (("aaa", "ccc"),)
+        assert harness.read_fix_deltas([refused, accepted]) == (("aaa", "ccc"),)
+
+    def test_fix_reports_with_different_bases_are_different_rounds(self, harness: ModuleType) -> None:
+        assert harness.read_fix_deltas([fix_report("aaa..bbb"), fix_report("ccc..ddd")]) == (
+            ("aaa", "bbb"),
+            ("ccc", "ddd"),
+        )
 
     def test_a_self_check_return_counts_as_one_fix_round(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path

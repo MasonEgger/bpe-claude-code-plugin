@@ -102,18 +102,21 @@ def test_executor_agent_report_formats_hold_the_known_defects_line() -> None:
     assert "Never report Ready over a defect you know of" in text
 
 
-def test_playbook_returns_a_known_defects_report_once_and_stops_on_a_second() -> None:
-    assert "`Known-defects return:`" in PROTOCOL_TEXT
+def test_playbook_returns_a_failing_report_once_and_stops_on_a_second() -> None:
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+
+    assert "`Report return:`" in step4
+    assert "quotes the script's stderr" in step4
     stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
-    assert "`Known-defects:` line" in stops
-    assert "one carrying both lines" in PROTOCOL_TEXT or "one return carrying both lines" in PROTOCOL_TEXT
+    assert "fails validate-report.py" in stops
+    assert "one send-back per dispatch" in stops
 
 
 def test_executor_protocol_holds_no_one_line_info_wording() -> None:
     info_lines = [line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if "info" in line.lower()]
 
     assert not [line for line in info_lines if "one-line" in line]
-    assert "Known-defects return" in EXECUTOR_PROTOCOL_TEXT
+    assert "Report return" in EXECUTOR_PROTOCOL_TEXT
 
 
 def test_execute_plan_does_not_check_an_item_off_over_a_known_defect() -> None:
@@ -125,23 +128,24 @@ def test_execute_plan_does_not_check_an_item_off_over_a_known_defect() -> None:
 
 
 def _return_naming_lines(text: str) -> list[str]:
-    """Lines that name the Self-check return outside its own definition and outside the Stops table."""
+    """Lines that name the Report return outside its own definition and outside the Stops table."""
     return [
         line
         for line in text.splitlines()
-        if "Self-check return" in line
-        and "that quotes the" not in line
-        and not line.lstrip().startswith(("- Self-check return (", "Self-check return:", "|"))
+        if "Report return" in line
+        and "quotes the" not in line
+        and not line.lstrip().startswith(("- Report return (", "Report return:", "|"))
     ]
 
 
 @pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, PROTOCOL_TEXT], ids=["executor-protocol", "playbook"])
-def test_every_self_check_return_exemption_names_the_known_defects_return(text: str) -> None:
+def test_the_report_return_is_named_only_where_its_definition_and_users_are(text: str) -> None:
     lines = _return_naming_lines(text)
 
     assert lines
     for line in lines:
-        assert "Known-defects return" in line, line
+        assert "Self-check return" not in line, line
+        assert "Known-defects return" not in line, line
 
 
 def test_a_deferred_defect_is_not_left_on_the_known_defects_line() -> None:
@@ -165,11 +169,11 @@ def _reports_from_a_return() -> str:
     return EXECUTOR_PROTOCOL_TEXT.split(heading, 1)[1].split("\n### ", 1)[0]
 
 
-def test_the_known_defects_return_gives_its_fix_report_values() -> None:
-    start = EXECUTOR_PROTOCOL_TEXT.index("- Known-defects return (")
+def test_the_report_return_gives_its_fix_report_values() -> None:
+    start = EXECUTOR_PROTOCOL_TEXT.index("- Report return (")
     bullet = EXECUTOR_PROTOCOL_TEXT[start : EXECUTOR_PROTOCOL_TEXT.index("\n- ", start + 1)]
 
-    assert "Fix Procedure" in bullet
+    assert "`Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in bullet
     assert "Reports From a Return" in bullet
     section = _reports_from_a_return()
     for value in ("`0 received`", "`Evidence-reruns:` | `none`"):
@@ -221,22 +225,22 @@ def test_a_return_repeats_the_first_reports_values_the_orchestrator_stores() -> 
 
     assert "repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in section
     assert "plus its own" in section
-    assert "line also quotes the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
+    assert "also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
 
 
 def test_the_delta_check_trigger_reads_deferred_on_the_first_report_and_any_return() -> None:
-    line = next(line for line in PROTOCOL_TEXT.splitlines() if "passes its Self-check return" in line)
+    line = next(line for line in PROTOCOL_TEXT.splitlines() if "passes validate-report.py" in line)
 
-    assert "`Deferred: none` on the round's first Fix-Report and on any return's Fix-Report" in line
+    assert "`Deferred: none` on the round's first Fix-Report and on any Report return's Fix-Report" in line
 
 
 def test_one_stops_row_covers_a_report_that_answers_a_return_and_still_fails() -> None:
     stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
-    rows = [line for line in stops.splitlines() if "answers a return and still fails either check" in line]
+    rows = [line for line in stops.splitlines() if "fails validate-report.py" in line]
 
     assert len(rows) == 1
     assert "one send-back per dispatch" in rows[0]
-    assert "`Self-check:` or `Known-defects:` line" in rows[0]
+    assert "script's stderr" in rows[0]
     assert "second report with a" not in stops
 
 
@@ -244,7 +248,7 @@ def test_the_playbook_has_one_failure_rule_for_a_report_that_answers_a_return() 
     step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
 
     assert "A second report with" not in step4
-    assert step4.count("is a Failure: echo the line, echo RESUME, STOP") == 1
+    assert step4.count("exits 1 again is a Failure: echo the script's stderr, echo RESUME, STOP") == 1
 
 
 SESSION_MANAGEMENT_TEXT = (REPO_ROOT / "bpe" / "references" / "session-management.md").read_text(encoding="utf-8")
@@ -380,3 +384,58 @@ def test_the_sweep_keeps_a_recorded_owner_item_as_info_while_its_reason_holds() 
     assert "unless it is small or the run introduced it" not in PROTOCOL_TEXT
     assert "a `warn` only when its owner reason no longer applies" in final_validator
     assert "a `warn` when it is small or run-introduced" not in final_validator
+
+
+def test_every_executor_dispatch_form_carries_the_test_line() -> None:
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+
+    assert "Every executor dispatch carries `Test: <command>`" in step4
+    for form in ("a cold fallback", "a return", "a sweep fix", "a sweep finalize", "a finalize-red fix"):
+        assert form in step4, form
+    recovery = PROTOCOL_TEXT.split("\n## Interrupted dispatches", 1)[1].split("\n## Stops", 1)[0]
+    assert "carries the `Test:` line" in recovery
+    red = PROTOCOL_TEXT.split("\n## Finalize-red recovery", 1)[1].split("\n## Final Sweep", 1)[0]
+    assert "`Test:` line" in red
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep", 1)[1].split("\n## Severity guidance", 1)[0]
+    assert "carries the `Test:` line" in sweep
+
+
+def test_playbook_step_4_runs_the_report_script_and_names_its_exit_codes() -> None:
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+
+    assert "validate-report.py" in step4
+    for code in ("Exit 0", "Exit 1", "Exit 2"):
+        assert code in step4, code
+    step7 = PROTOCOL_TEXT.split("\n7. For a finalize dispatch return:", 1)[1].split("\n7b. ", 1)[0]
+    assert "validate-report.py" in step7
+
+
+def test_the_executor_protocol_runs_every_test_through_run_tests_in_all_three_procedures() -> None:
+    for heading, end in (
+        ("### Implement Procedure", "### Fix Procedure"),
+        ("### Fix Procedure", "### Self-Check"),
+        ("### Finalize Procedure", None),
+    ):
+        body = EXECUTOR_PROTOCOL_TEXT.split("\n" + heading + "\n", 1)[1]
+        if end:
+            body = body.split("\n" + end + "\n", 1)[0]
+        assert "goal-state.py run-tests" in body, heading
+        assert "validate-report.py" in body, heading
+    assert 'goal-state.py run-tests -- "<command>"' in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_executor_protocol_and_agent_name_the_report_script() -> None:
+    agent = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "validate-report.py" in EXECUTOR_PROTOCOL_TEXT
+    assert "validate-report.py" in agent
+    assert "goal-state.py run-tests" in agent
+
+
+def test_the_test_command_has_one_run_and_a_failing_finalize_report_gets_no_return() -> None:
+    assert "the recorded `run-tests` run is its single run" in EXECUTOR_PROTOCOL_TEXT
+    assert "is not run here" in EXECUTOR_PROTOCOL_TEXT
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+    assert "for every report that returns" in step4
+    assert "fallback triggers above" in step4
+    assert "A Finalize-Report that exits 1 gets no Report return" in step4

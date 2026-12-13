@@ -11,6 +11,7 @@ disable-model-invocation: true
 Set up a `/goal`-driven autonomous BPE run.
 The parent session orchestrates; each batch is executed by the `bpe:step-executor` subagent in modes (`implement`, optional `fix` loop, `finalize`).
 The executor runs per batch and stays warm across a batch's modes; the orchestrator continues it with `SendMessage`.
+Every executor dispatch carries the run's `Test:` command; the executor runs it through `goal-state.py run-tests` and pipes each report through `validate-report.py`, and the orchestrator branches on that script's exit code alone (`validator-protocol.md`, Per Turn step 4).
 A batch of one is a step.
 When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.

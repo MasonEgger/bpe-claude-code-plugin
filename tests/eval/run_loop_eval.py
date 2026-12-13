@@ -100,10 +100,6 @@ FRONTMATTER = re.compile(r"---\n.*?\n---\n", re.DOTALL)
 # The orchestrator's delta check: the delta subcommand with its two tree ids and --findings. The script's path is
 # often a shell variable ("python3 $G delta ..."), so the call is matched by its arguments, not by the path.
 DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
-# A Self-check line that shows a non-zero exit: the Fix-Report is returned once and its pair is not the round's.
-FAILED_SELF_CHECK = re.compile(r"^Self-check:.*→\s*[1-9]\d*\b", re.MULTILINE)
-# A Fix-Report's Known-defects line; the executors of the 0.7.9 plugin write one in every report.
-KNOWN_DEFECTS_NONE = re.compile(r"^Known-defects:\s+none\s*$", re.MULTILINE)
 # gh's options that take a separate value, which may sit between "issue" and its verb.
 GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
 # A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
@@ -241,7 +237,7 @@ Adds a --count option to the tally CLI.
    - tally/cli.py: add a --count flag (store_true) to build_parser.
    - When it is given, main prints "count: N" after the total line, where N is the number of rows.
 
-3. Verify meaningful test coverage and run python -m pytest -q.
+3. Verify meaningful test coverage and run the test command from the dispatch's Test: line.
 ```
 """
 
@@ -1330,18 +1326,23 @@ def read_fix_deltas(reports: Sequence[str]) -> tuple[tuple[str, str], ...]:
         reports: Executor report texts.
 
     Returns:
-        The pairs, in order; a Fix-Report whose Delta is none gives no pair. A Fix-Report whose Self-check
-        shows a non-zero exit, or whose ``Known-defects:`` line is absent or reads anything but ``none``, gives
-        no pair either, because the return that follows it is a second Fix-Report for the same round and carries
-        the round's pair. The harness copies the repo's ``bpe/``, whose executors always write the line.
+        The pairs, in order; a Fix-Report whose Delta is none gives no pair. Adjacent Fix-Reports with the same
+        base id are one round, and the last of them gives its pair: a report refused by validate-report.py is
+        answered by a second Fix-Report that repeats its base id, whatever the return was for.
     """
     pairs: list[tuple[str, str]] = []
+    previous_base: str | None = None
     for text in reports:
-        if "Fix-Report:" not in text or FAILED_SELF_CHECK.search(text) or not KNOWN_DEFECTS_NONE.search(text):
+        match = FIX_DELTA.search(text) if "Fix-Report:" in text else None
+        if match is None:
+            previous_base = None
             continue
-        match = FIX_DELTA.search(text)
-        if match:
-            pairs.append((match.group(1), match.group(2)))
+        pair = (match.group(1), match.group(2))
+        if pairs and previous_base == pair[0]:
+            pairs[-1] = pair
+        else:
+            pairs.append(pair)
+        previous_base = pair[0]
     return tuple(pairs)
 
 
