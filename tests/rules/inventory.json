@@ -9,11 +9,10 @@
     "bpe/templates/todo.md.tmpl",
     "bpe/hooks/artifact-check.md",
     "bpe/hooks/context-check.md",
-    "bpe/hooks/install-check.md"
-  ],
-  "pending_sources": [
+    "bpe/hooks/install-check.md",
     "bpe/references/validator-protocol.md"
   ],
+  "pending_sources": [],
   "rules": [
     {
       "id": "se-model",
@@ -456,7 +455,7 @@
       "id": "v-read-only",
       "source": "bpe/agents/validator.md",
       "section": "## Hard invariants",
-      "quote": "Read-only. No `Edit`, no `Write`, and no git command that changes repo state.",
+      "quote": "Read-only. No `Edit`, no `Write`,",
       "class": "enforced",
       "gate": "bpe/scripts/goal-state.py:batch-files"
     },
@@ -835,8 +834,9 @@
       "source": "bpe/agents/final-validator.md",
       "section": "## Output",
       "quote": "`Batch:` is `sweep`,",
-      "class": "enforced",
-      "gate": "bpe/scripts/validate-findings.py:--batch"
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
     },
     {
       "id": "fv-own-pass-count",
@@ -3409,8 +3409,9 @@
       "source": "bpe/references/validator-protocol.md",
       "section": "### Per Turn",
       "quote": "its pair goes on `unconfirmed_deltas` unchecked (not in step mode, and not in the final sweep",
-      "class": "judgment",
-      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
     },
     {
       "id": "vp-pt6-record-state",
@@ -3441,7 +3442,7 @@
       "id": "vp-pt6-synthesized-iter3",
       "source": "bpe/references/validator-protocol.md",
       "section": "### Per Turn",
-      "quote": "when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check, appends the pair to `unconfirmed_deltas` (not in step mode), and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.",
+      "quote": "when `iter` is 3 (the red finalize followed pass 2, or the batch is `Tools: none`) it skips the delta check,",
       "class": "judgment",
       "reason": "no script sees the orchestrator's calls, dispatches, or messages"
     },
@@ -4857,6 +4858,3666 @@
       "quote": "In step mode no sweep runs, so such a bullet stays in the summary as a record.",
       "class": "judgment",
       "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "v-read-only-git",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "and no git command that changes repo state.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-pt6-synthesized-iter3-pair",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Per Turn",
+      "quote": "appends the pair to `unconfirmed_deltas` (not in step mode),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-pt6-synthesized-iter3-verdict",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Per Turn",
+      "quote": "and finalizes with `Last verdict: warn`, or `none` in the `Tools: none` batch.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script runs at the point where a finalize dispatch is written"
+    },
+    {
+      "id": "v-read-only-new",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "Read-only. No `Edit`, no `Write`,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "v-read-only-git-ref",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "and no git command that changes repo state.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; refs are on disk at compare, but REPO_STATE_FIELDS holds no ref"
+    },
+    {
+      "id": "vp-validator-never-edits-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Roles",
+      "quote": "Emits a structured findings block. Never edits, never commits, never dispatches other agents.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-final-validator-never-edits-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Roles",
+      "quote": "over the whole branch diff (see \"Final Sweep\"). Never edits, never commits, never dispatches other agents.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "v-probes-dir-repo",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_batch_files_when_a_snapshot_file_changes_or_vanishes"
+    },
+    {
+      "id": "v-probes-dir-new",
+      "source": "bpe/agents/validator.md",
+      "section": "## Hard invariants",
+      "quote": "every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-pr-verification-gate",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "The verification command at finalize stays the executor's gate; a probe adds evidence and does not replace it.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-no-edit-write",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "No `Edit` or `Write`,",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "vp-pr-no-write-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "No `Edit` or `Write`,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-pr-no-dispatch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "and no dispatching agents.",
+      "class": "judgment",
+      "reason": "a platform limit that no script sees"
+    },
+    {
+      "id": "vp-pr-no-git-head",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "No git command that changes HEAD,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-pr-no-git-ref",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "changes HEAD, a ref,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; refs are on disk at compare, but REPO_STATE_FIELDS holds no ref"
+    },
+    {
+      "id": "vp-pr-no-git-index-stash",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "the real index, the stash, or the working tree.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-pr-no-git-tree-files",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "the real index, the stash, or the working tree.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_batch_files_when_a_snapshot_file_changes_or_vanishes"
+    },
+    {
+      "id": "vp-pr-no-git-tree-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "the real index, the stash, or the working tree.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-pr-allowed-git",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Allowed git: any command that changes none of HEAD, refs, the real index, the stash, or the working tree",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-probes-dir-repo",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Every file the validator writes lives in its probes directory, made with `mktemp -d` outside the repo.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_batch_files_when_a_snapshot_file_changes_or_vanishes"
+    },
+    {
+      "id": "vp-pr-probes-dir-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Every file the validator writes lives in its probes directory, made with `mktemp -d` outside the repo.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-pr-probes-dir-outside-repo",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Every file the validator writes lives in its probes directory, made with `mktemp -d` outside the repo.",
+      "class": "judgment",
+      "reason": "a file written outside the repo is seen by no script"
+    },
+    {
+      "id": "vp-pr-cwd",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "The working directory is the repo root only when the code needs it.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-bytecode",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Set `PYTHONDONTWRITEBYTECODE=1` and pass `-p no:cacheprovider` to pytest; use the equivalent for other tools.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-timeout",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Run a long probe with the Bash tool's `timeout` parameter (up to 600000, ten minutes), so it finishes in the foreground.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-background-wait",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "When a command is moved to the background anyway, end the turn with no tool call and let the harness wake you;",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-no-polling",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "start no `sleep` timer, polling loop, `tail -f`, or monitor, and leave nothing running when you return the block.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-no-install",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "Never install into the project environment.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-no-network",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "No network, except what a tool the section's Tools block names needs (an MCP, a skill's lookup, or a Linters command).",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-trial-fix-repo",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "A trial fix is made only in `<probes>/tree/`, exported as above.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_batch_files_when_a_snapshot_file_changes_or_vanishes"
+    },
+    {
+      "id": "vp-pr-trial-fix-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "A trial fix is made only in `<probes>/tree/`, exported as above.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-pr-trial-fix",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "A trial fix is made only in `<probes>/tree/`, exported as above.",
+      "class": "judgment",
+      "reason": "a trial fix outside the repo is seen by no script"
+    },
+    {
+      "id": "vp-pr-no-worktree",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "There is no `git worktree`.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-pr-record-tree",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "At its start the validator records `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree`",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pr-report-tree-present",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "and reports that id as the top-level `tree`",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_tree_exits_four_and_names_tree"
+    },
+    {
+      "id": "vp-pr-report-tree-same",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "and reports that id as the top-level `tree`",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestCheckBlock::test_stale_when_the_tree_differs"
+    },
+    {
+      "id": "vp-pr-report-probes-dir",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Probes and the Scratch Copy",
+      "quote": "and its probes directory as `probes_dir`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-block records probes_dir from the saved block, so an absent one is decidable there"
+    },
+    {
+      "id": "vp-fr-final-test-run",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "A `mode=finalize` dispatch runs the test suite one final time before it commits.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fr-failure-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "the executor returns a `Failure:` block carrying the failing test output instead of a `Finalize-Report`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fr-orchestrator-recovers",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "The orchestrator, not the validator, recovers from it,",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-synth-severity",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "- `severity: block`\n",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; a saved findings block holds the rule, severity, and owner_reason as exact input"
+    },
+    {
+      "id": "vp-fr-synth-rule",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "- `rule: finalize-test-failure`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; a saved findings block holds the rule, severity, and owner_reason as exact input"
+    },
+    {
+      "id": "vp-fr-synth-message",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "- `message`: the failing test output trimmed to the failing assertion and the test name.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-fr-synth-file",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "- `file`: the failing test file when the output names one, else the plan section name.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-fr-iter-first",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "The orchestrator first sets `iter` to the block's pass number (step 7b), so the file name, the state, and the pass number agree.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the state's iter and the saved file's name are both on disk"
+    },
+    {
+      "id": "vp-fr-pipe-validate",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "pipes it through `scripts/validate-findings.py` without `--batch`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fr-exit3-shorten",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "(on exit 3 the orchestrator shortens `message` itself and runs the script again, since no validator exists to resend to)",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fr-save-without-check-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "saves it to `findings-<batch>-<iter>.json` without `check-block`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fr-send-fix",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "sends `step-executor mode=fix` with it and the `Test:` line to the implement agent (SendMessage, cold fallback per playbook step 4)",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fr-continue-path",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "and then continues the normal validator -> finalize path.",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-next-pass-number",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "The synthesized block takes the next pass number, `iter`+1,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-fr-block-never-confined",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "and a `block` is never confined,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestDelta::test_not_confined_with_a_block_finding"
+    },
+    {
+      "id": "vp-fr-fix-then-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "so it gets a fix round and then a confirm while that confirm is pass 3 or lower",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-after-pass1-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "When the finalize followed pass 1, the confirm is pass 3 at most:",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-previous-synth",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "(Previous findings: the synthesized block)",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fr-then-finalize-again",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "then finalize runs again.",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-tools-none-last",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "no validator can confirm, so the one fix round is the last: the synthesized block takes pass 3, the `iter` set for it (so a second red finalize stops),",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-tools-none-unconfirmed",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "(so a second red finalize stops), its delta goes on `unconfirmed_deltas` (not in step mode),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fr-tools-none-verdict",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "and finalize runs again with `Last verdict: none`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script runs at the point where a finalize dispatch is written"
+    },
+    {
+      "id": "vp-fr-pass2-last",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "When the finalize followed pass 2, the fix round is the last:",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-pass2-unconfirmed",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "the fix round is the last: its delta goes on `unconfirmed_deltas` (not in step mode),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fr-pass2-last-verdict-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "and finalize runs again with `Last verdict: warn`, because the executor's own test run is the gate for a test failure.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script runs at the point where a finalize dispatch is written"
+    },
+    {
+      "id": "vp-fr-halt-resume",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "Halt the loop with RESUME when the red finalize comes after pass 3,",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-halt-non-test",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "or when the finalize `Failure:` is not a test failure",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fr-context-exhausted",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Finalize-red recovery",
+      "quote": "A continuation `Failure: context exhausted` is neither case; it takes the playbook step 4 cold fallback.",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fs-when",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "It runs after the last todo item finalizes, in full and section modes, and never in step mode.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-last-item",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "In full mode the last item is the last `- [ ]` in todo.md; in section mode it is the last `- [ ]` under the named section",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-step-mode-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "every fix delta in step mode gets a confirm; the two rounds that have no pass after them finalize unconfirmed",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fs-attack-pass",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The sweep is an attack pass, and it follows \"## Probes and the Scratch Copy\" over the whole branch diff.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-attack-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-read-follow-ups",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "It reads every `## Follow-Ups` section in the summaries added on the branch",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-dropped-bullet",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A bullet that no longer holds is dropped.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-bullet-info",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "One that still holds is reported once as `info` with its `owner_reason`: owner reasons come first here as everywhere",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-bullet-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "One whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other finding.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-bullet-deferred-info",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "is reported as `info` with `owner_reason: decision`, even when it is small or run-introduced: no fix round can settle it, and it stays recorded for the owner.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-read-deltas",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-skip-delta",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the state's unconfirmed_deltas, the git trees, and the branch diff are on disk, and the saved block's notes names a skipped pair"
+    },
+    {
+      "id": "vp-fs-unconfirmed-field-none",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The `Unconfirmed deltas:` field is `none` or absent when nothing is unconfirmed.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-pass23-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Passes 2 and 3 are confirms scoped as \"## Rounds\" says, and the three tasks above run at pass 1 only.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-fs-dispatch-cold",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Dispatch `bpe:final-validator` cold with these fields:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-diff-source",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "`Diff source:` `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)` (branch base against the working tree, so uncommitted fixes from a sweep `mode=fix` pass are visible), plus `git status --short` for untracked files, with `--name-only` for the fence checks.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-iteration",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "`Iteration:` the sweep's own counter, starting at 1.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-fs-batch-sweep",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "- `Batch:` `sweep`.\n",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-section-all",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "- `Section:` `all`.\n",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-unconfirmed-deltas-field",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "`Unconfirmed deltas:` at pass 1, the `unconfirmed_deltas` list from `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show`, or `none`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-list-survives-start-batch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "the list is run-scoped, so it survives `start-batch` and a fresh-context resume.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestStateCommands::test_start_batch_resets_batch_keys_and_keeps_run_keys"
+    },
+    {
+      "id": "vp-fs-test-line",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Every sweep `mode=fix` and sweep `mode=finalize` dispatch carries the `Test:` line (Per Turn step 4),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-validate-report",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and every sweep executor report goes through validate-report.py like any other.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-runs-with-tools-none",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The sweep runs even when every section declared `Tools: none`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-pipe-validate",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Pipe its findings block through `scripts/validate-findings.py --batch sweep`;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-exit1",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "exit 1 is a Failure, as for any validator,",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fs-exit3",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "exit 3 (length caps only)",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCapFailures::test_cap_only_block_writes_nothing_to_stdout"
+    },
+    {
+      "id": "vp-fs-exit3-back",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "goes back to the same sweep validator to shorten, as in Per Turn step 5,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-exit4",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and exit 4 is an untied block,",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "vp-fs-exit4-handled",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "handled as Per Turn step 5 says.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-clean-no-fix",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Clean, or only `info`: no fix pass, and an `info` finding is never applied.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-no-info-no-commit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "With no info findings, there is no sweep commit.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-drop-recorded",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "drop each one that is already a bullet in a `## Follow-Ups` section of a summary the branch added, matching on file, rule, and message (or on file, line, and rule when both carry a line).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-name-dropped",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Name each dropped finding (file, rule, line) in the orchestrator's closing message.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-followups-finalize",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "When any remain, dispatch one cold `mode=finalize` with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, the subject \"Record final sweep follow-ups\", and the remaining findings as an `Info findings:` block.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-followups-commit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The executor commits a session summary that lists them under `## Follow-Ups`, writes no lesson, and changes no other file.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-followups-verify",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The orchestrator verifies that commit with playbook checks 7a to 7c, as for \"Apply final sweep fixes\".",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-orchestrator-writes-no-lesson",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The orchestrator writes no lesson and no file of its own for them:",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-fs-lessons-only-finalize",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "`.ai-sessions/lessons.md` is written only by a finalize dispatch,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-fix-dispatch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "`block` or `warn` at pass 1 or 2: dispatch `step-executor` with `mode=fix` and the validated findings.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-fix-cold",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The dispatch is cold, because no warm agent spans the whole branch.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-fix-report-rules",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A sweep fix's Fix-Report follows the Report check and Report return rules of Per Turn step 4, and the return is a cold dispatch too.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-revalidate",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Then dispatch `bpe:final-validator` again with the iteration incremented and the confirm fields (see \"Rounds\").",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-fixes-finalize",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Clean after one or more fix passes that changed the tree (`git status --short` is not empty): dispatch one cold `mode=finalize` with `Step: sweep`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-fixes-subject",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The subject is \"Apply final sweep fixes\" and `TodoDelta` is `none`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-fixes-info",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Carry any `info` findings into that dispatch as an `Info findings:` block.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-fixes-verify",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The orchestrator verifies that commit with playbook checks 7a to 7c.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-skip-7d",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Check 7d is skipped, because the sweep checks off no todo items.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-all-deferred",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "there is nothing to commit as a fix, and the sweep ends by the first bullet, with the last pass's `info` findings deduplicated and recorded under \"Record final sweep follow-ups\".",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-pass3-deferred-recorded",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "When that round was the pass-3 round, its still-deferred entries are recorded with them.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-pass3-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A `block` at pass 3: Failure with the finding and its evidence, then RESUME.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; state iter 3 plus the saved block with verdict block is exact input, read when validate-report.py checks the next report"
+    },
+    {
+      "id": "vp-fs-pass3-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A `warn` at pass 3 gets one fix round, then the sweep ends by the same split as the two bullets above:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-pass3-deferred-owner",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "every finding it still defers (the state's `deferred`) is an owner item no pass ruled on, in the shape of Per Turn step 6.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-pass3-deferred-ride",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "Those entries ride in the sweep finalize's `Info findings:` block, in the fixes commit when the round changed the tree and in the follow-ups commit when it did not,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-pass3-commit-forced",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and that commit is made for them even when the round changed no file.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-sweep-over",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The sweep is over once it ends clean with no commit to make, or once its commit (fixes or follow-ups) passes those checks.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-needs-first",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The orchestrator first builds the `Needs you` list from the sweep's saved blocks (\"### The Needs-You List\"),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-remove-saved",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "then removes the sweep's probes directories (the paths `check-block` recorded in `probes_dir`) and saved blocks (`findings-sweep-*.json`), as playbook step 7 does for a batch,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure of a skipped cleanup: start-batch loads probes_dir from state before resetting it, so a left-behind directory or findings file is decidable there; the recorded failure (.ai-sessions/research/loop-eval-0.7.6.md deviation 5) is that the removal ran in one Bash command joined to the 7a to 7d checks by ';', an order only the parent transcript shows, so criterion 2 fails for that clause"
+    },
+    {
+      "id": "vp-fs-empty-deltas",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and empties the list with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set 'unconfirmed_deltas=[]'`, so the next run starts from none.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fs-failure-leaves-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A sweep that stops on a Failure leaves the list in place, and the resumed sweep reads it again.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fs-rerun-no-second-commit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "A rerun after either sweep commit landed starts clean and makes no second commit when it finds nothing new;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-rerun-new-commits",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "a fix or an info finding not already a bullet still commits, as the verdict handling above says.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-remove-earlier",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "the orchestrator first removes any `findings-sweep-*.json` and the probes directories in `probes_dir` that an earlier sweep left",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure of a skipped cleanup: start-batch loads probes_dir from state before resetting it, so a left-behind directory or findings file is decidable there"
+    },
+    {
+      "id": "vp-fs-start-batch-sweep",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "it then runs `goal-state.py start-batch sweep` before pass 1",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fs-start-batch-keeps",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "(it keeps `unconfirmed_deltas`)",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestStateCommands::test_start_batch_resets_batch_keys_and_keeps_run_keys"
+    },
+    {
+      "id": "vp-fs-saved-name",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and `findings-sweep-<iter>.json` is where each sweep block is saved.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-fs-fixes-never-confined",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The sweep follows \"## Rounds\" with its own `iter`, and its fixes are never confined: every sweep fix before pass 3 gets a confirm whatever its `Reproduced:` line says,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-fs-pass3-pair",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "and the pass-3 warn fix commits unconfirmed with its `<base>..<head>` pair in the sweep finalize's `Info findings:` block for the commit body (not on `unconfirmed_deltas`, which no later sweep would read).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-fs-first-fix-clean",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "The first sweep `mode=fix` dispatch starts on a clean tree, because every batch is already committed.",
+      "class": "judgment",
+      "reason": "no script sees which mode an executor works in or what it does there"
+    },
+    {
+      "id": "vp-fs-fix-ends-dirty",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Final Sweep",
+      "quote": "the dispatch still ends dirty, unless the executor deferred every finding, in which case the tree stays clean.",
+      "class": "judgment",
+      "reason": "no script sees which mode an executor works in or what it does there"
+    },
+    {
+      "id": "vp-ny-one-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "A finished run ends with one list of what only the owner can settle.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-closing-message",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The orchestrator builds it when the run ends, and puts it in the closing message ahead of the `git log origin/<branch>..HEAD` echo.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-files-nothing",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The orchestrator files nothing and proposes no issue for any item.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-from-info",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The list is built from the `info` findings of the run's passes, each item once.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-full-section",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "Full and section modes: the `info` findings of the final sweep's passes.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-pass1-rereports",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "Pass 1 re-reports every recorded owner item that still holds, and a later pass may add one.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ny-read-saved",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks in `$(git rev-parse --git-dir)/bpe/` before the sweep-over cleanup removes them, so it builds the list first.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-last-fix-deferred",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The list also takes every finding the sweep's last fix round still defers when no pass followed it (the state's `deferred`), in the owner-item shape of Per Turn step 6,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-ny-not-listed",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "A `## Follow-Ups` bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-fresh-context",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "A fresh context after `/clear` finds no `- [ ]` and reruns the sweep, and its pass 1 reports the items again.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-step-mode",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "Step mode has no sweep: the `info` findings of the step's own passes, which are the entries of the finalize dispatch's `Info findings:` block",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-step-mode-summary",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "The committed summary's `## Follow-Ups` section holds the same entries, so a fresh context reads it from the `Commit:` SHA of the Finalize-Report",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the commit body and the summary's Follow-Ups hold the findings, comparable with the saved blocks and the state's deferred and unconfirmed_deltas at the git show on the commit that playbook step 7 already runs"
+    },
+    {
+      "id": "vp-ny-listed-once",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "so it is listed one time.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-format",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "A non-empty list opens with the line `Needs you:` and then one numbered item per owner item, as `<owner_reason>  <file>[:<line>]` and then its message on the next line.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ny-nothing",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### The Needs-You List",
+      "quote": "When there are no owner items, the list is the one line `Needs you: nothing.`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-sg-three-things",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Severity follows three things: the evidence, who can reach the defect, and who consumes the file.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sg-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`block`: behavior is wrong, the validator can show it, and a user or a producer the spec or the plan names can trigger it.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-block-loop",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "can trigger it. Triggers a fix loop.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-sg-warn-loop",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "without a behavior change. Triggers a fix loop.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-sg-showing-it",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Showing it means a command and its output in `evidence`, or static evidence:",
+      "class": "judgment",
+      "reason": "whether evidence shows a defect takes a reader"
+    },
+    {
+      "id": "vp-sg-fence-severity",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "A broken spec fence takes the severity the \"Spec fences\" table gives it:",
+      "class": "judgment",
+      "reason": "the mechanical checks are exact, but a contract violation and a pattern or style rule differ only to a reader"
+    },
+    {
+      "id": "vp-sg-consequence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "A cited rule whose violation changes run-time behavior and cannot be staged in scratch (a race, an injection path) is a `block` with `evidence.consequence` stating the consequence.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`warn`: something written is wrong while behavior is right, or a declared skill, MCP, or linter rule is broken without a behavior change.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-info-owner-only",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`info`: only what needs the owner.",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "vp-sg-info-no-loop",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Does not trigger a fix loop, is never applied,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-sg-info-owner-reason",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "and carries `owner_reason`,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestOwnerReason::test_info_without_owner_reason_exits_one_naming_the_finding"
+    },
+    {
+      "id": "vp-sg-three-values",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`owner_reason`, one of three values:",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestOwnerReason::test_unknown_or_malformed_owner_reason_exits_one"
+    },
+    {
+      "id": "vp-sg-pre-existing-large",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`pre-existing-large`: the defect was there before the run, and its fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "vp-sg-decision",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`decision`: a question the spec does not settle, or a fix that would break the plan step or a fence. A deferral a confirm upheld lands here.",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "vp-sg-environment",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`environment`: a declared tool could not run (`rule: mcp-unavailable`).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; a saved findings block holds the rule, severity, and owner_reason as exact input"
+    },
+    {
+      "id": "vp-sg-linter-notes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "A linter that cannot run stays in `notes` and is not a finding.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-sg-message-why",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "The `message` says why the owner has to act.",
+      "class": "judgment",
+      "reason": "whether a message says why the owner has to act takes a reader"
+    },
+    {
+      "id": "vp-sg-other-defects",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Every other defect is at least a `warn`, however minor, when either of two tests holds, and either is enough:",
+      "class": "judgment",
+      "reason": "whether a run introduced a defect takes a reader"
+    },
+    {
+      "id": "vp-sg-run-introduced",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "The run introduced it: it sits in lines the diff under review adds or changes",
+      "class": "judgment",
+      "reason": "whether a run introduced a defect takes a reader"
+    },
+    {
+      "id": "vp-sg-fix-small",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Its fix is small: it stays inside files the batch already touched, or the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence.",
+      "class": "judgment",
+      "reason": "whether a fix is small takes a reader"
+    },
+    {
+      "id": "vp-sg-above-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "Severity above `warn` is graded as before.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-preference",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "A preference is not a finding and is not reported.",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "vp-sg-suspicion",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "A suspicion the validator has not shown is probed until it is a `warn` or `block` with evidence, or it goes in `notes` and nowhere else.",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "vp-sg-symmetrical",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "a finding whose evidence shows wrong, reachable behavior is never graded below `block`.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-pre-existing-exception",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "The one exception is `pre-existing-large`: a defect in code the diff does not touch whose fix needs the owner is `info` whatever its reach.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-decision-no-exception",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`decision` is no exception: a deferred `block` stays a `block` (\"### Re-Check\").",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-sg-no-catalog",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "the plugin ships no catalog of defect types.",
+      "class": "judgment",
+      "reason": "a catalog's absence takes a reader"
+    },
+    {
+      "id": "vp-sg-verdict-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`block` if any finding is block,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestVerdictConsistency::test_block_finding_with_warn_verdict_exits_one"
+    },
+    {
+      "id": "vp-sg-verdict-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`warn` if any finding is warn and none are block,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestVerdictConsistency::test_warn_finding_with_clean_verdict_exits_one"
+    },
+    {
+      "id": "vp-sg-verdict-clean",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Severity guidance",
+      "quote": "`clean` if no findings or only info.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestVerdictConsistency::test_info_only_with_warn_verdict_exits_one"
+    },
+    {
+      "id": "vp-cf-reviewer-owns",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "The reviewer owns the enumeration of a class; the executor does not sweep for it, except for a repeated class (Per Turn step 6).",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-cf-one-finding",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "When one rule applies at more than one site, the validator reports one finding, not one per site, with `scope: class` and the complete site list:",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-sites-complete",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "`sites`: every site,",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-sites-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "as a list of strings,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_class_sites_must_be_a_non_empty_list_of_strings"
+    },
+    {
+      "id": "vp-cf-sites-command",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "`sites_command`: a command that prints the sites, when a list would be long or the sites move with the fix.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-sites-or-command",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "A class finding carries `sites` or `sites_command`; the schema script enforces it.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_class_finding_needs_sites_or_sites_command"
+    },
+    {
+      "id": "vp-cf-suggested-guard",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "`suggested_fix` names a guard: a test that enumerates the sites, or a linter rule.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-no-guard-fits",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "Where nothing mechanical can enumerate them, as with prose and layout, it says \"no mechanical guard fits\".",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-executor-fixes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "The executor fixes the listed sites, adds the guard when the finding names one, and does not look for sites beyond the list",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-cf-confirm-two-checks",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "The confirm pass (see \"Rounds\") confirms a class finding with two checks:",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-rerun-sites",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "Rerun `sites_command`, or re-check each of `sites`, and compare the result with the executor's `Sites:`.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-site-still-wrong",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "A site that is still wrong, or a new one the rerun prints, is reported under the same `rule`.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-read-guard",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "Read the guard against the sites list.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-guard-fails",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "A guard that does not cover the listed sites fails confirm, and so does one that asserts a constant or compares a value with itself.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-no-guard-skip",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "When the finding said \"no mechanical guard fits\", skip this check.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-cf-fails-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Class Findings",
+      "quote": "A class finding that fails confirm is reported like any other finding at that pass.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sc-one-object",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "The validator emits one JSON object.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_non_object_top_level_exits_one"
+    },
+    {
+      "id": "vp-sc-validator",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "yes | Agent identifier, conventionally",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_each_missing_required_key_exits_one"
+    },
+    {
+      "id": "vp-sc-validator-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `validator` | string |",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-string validator, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-verdict",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`verdict` | string | yes | One of",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_unknown_verdict_exits_one"
+    },
+    {
+      "id": "vp-sc-iter",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`iter` | integer (>=1) | yes |",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_iter_must_be_a_positive_integer"
+    },
+    {
+      "id": "vp-sc-findings",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "yes | Zero or more finding objects.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_each_missing_required_key_exits_one"
+    },
+    {
+      "id": "vp-sc-findings-zero-or-more",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Zero or more finding objects.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestValidBlocks::test_clean_block_with_no_findings"
+    },
+    {
+      "id": "vp-sc-findings-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `findings` | list |",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-list findings, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-notes-cap",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "context. At most 80 words.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCaps::test_notes_over_the_cap_exits_three"
+    },
+    {
+      "id": "vp-sc-notes-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `notes` | string | no |",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-string notes, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-batch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "The batch name from the dispatch prompt (`sweep` in the final sweep).",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_other_batch_exits_four_and_names_both"
+    },
+    {
+      "id": "vp-sc-tree",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A 40 or 64 character",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_tree_accepts_sha256_length"
+    },
+    {
+      "id": "vp-sc-tree-40",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A 40 or 64 character",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_tied_block_exits_zero"
+    },
+    {
+      "id": "vp-sc-tree-lowercase",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "lowercase hex tree id",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses uppercase and non-hex ids, but no test feeds an uppercase id"
+    },
+    {
+      "id": "vp-sc-probes-dir",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`probes_dir` | string | no | Absolute path",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_wrong_dispatch_key_types_exit_one"
+    },
+    {
+      "id": "vp-sc-severity",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`severity` | string | yes | One of",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestFindingFailures::test_unknown_severity_exits_one"
+    },
+    {
+      "id": "vp-sc-message-required",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "yes | One-line description of the finding.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestFindingFailures::test_missing_finding_key_exits_one"
+    },
+    {
+      "id": "vp-sc-message-one-line",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "One-line description of the finding.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script does not check a message for a newline"
+    },
+    {
+      "id": "vp-sc-message-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `message` | string |",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-string message, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-sites-command-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`sites_command` | string",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_class_sites_must_be_a_non_empty_list_of_strings"
+    },
+    {
+      "id": "vp-sc-sites-command-class-only",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "class only | A command that prints the sites.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses sites_command on an instance finding, but no test feeds sites_command to one"
+    },
+    {
+      "id": "vp-sc-owner-reason",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`owner_reason` | string | `info`: yes |",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestOwnerReason::test_info_without_owner_reason_exits_one_naming_the_finding"
+    },
+    {
+      "id": "vp-sc-owner-reason-refused",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Required on an `info` finding and refused on `warn` and `block`",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestOwnerReason::test_warn_or_block_with_owner_reason_exits_one"
+    },
+    {
+      "id": "vp-sc-file",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`file` | string | yes | Repo-relative path",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; validate-findings.py rejects a finding with no file, but no test deletes file"
+    },
+    {
+      "id": "vp-sc-file-section",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A plan section name instead for `mcp-unavailable` findings, and for `finalize-test-failure` findings when the failing output names no test file.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sc-message-cap",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "finding. At most 240 characters.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCaps::test_message_over_the_cap_exits_three"
+    },
+    {
+      "id": "vp-sc-line",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "(>=1) | no | Specific line number",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestFindingFailures::test_line_must_be_a_positive_integer"
+    },
+    {
+      "id": "vp-sc-line-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `line` | integer (>=1) |",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-integer line, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-rule-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`block`: yes | Short rule identifier",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "vp-sc-rule-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "| `rule` | string | `block`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses a non-string rule, but no test feeds one"
+    },
+    {
+      "id": "vp-sc-rule-nonempty",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Short rule identifier like `\"temporal.non-determinism\"`. A non-empty string;",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_empty_rule_exits_one"
+    },
+    {
+      "id": "vp-sc-rule-optional",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "optional on `warn` and `info`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_warn_without_rule_validates"
+    },
+    {
+      "id": "vp-sc-suggested-fix",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`suggested_fix` | string | no | Concrete fix the executor can apply.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; validate-findings.py checks the type, but no test names a non-string suggested_fix"
+    },
+    {
+      "id": "vp-sc-reference",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`reference` | string | no | URL or section pointer the user can follow.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; validate-findings.py checks the type, but no test names a non-string reference"
+    },
+    {
+      "id": "vp-sc-evidence-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`evidence` | object | block: yes (see below) |",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_block_finding_needs_evidence"
+    },
+    {
+      "id": "vp-sc-evidence-forms",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Either `{command, expect, observed}`",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_with_missing_subkey_exits_one"
+    },
+    {
+      "id": "vp-sc-evidence-strings",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`{command, expect, observed}` (all strings,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_with_non_string_value_exits_one"
+    },
+    {
+      "id": "vp-sc-evidence-caps",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "at most 300, 240, and 400 characters)",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_caps_exit_three"
+    },
+    {
+      "id": "vp-sc-consequence-cap",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "or `{consequence}` (a string, at most 240 characters).",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_caps_exit_three"
+    },
+    {
+      "id": "vp-sc-consequence-string",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "or `{consequence}` (a string, at most 240 characters).",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_consequence_must_be_a_string"
+    },
+    {
+      "id": "vp-sc-scope",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`scope` | string | no | `instance` (the default) or `class`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_scope_must_be_instance_or_class"
+    },
+    {
+      "id": "vp-sc-sites-class-only",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "class only | Every site of a class finding",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_instance_finding_with_sites_exits_one"
+    },
+    {
+      "id": "vp-sc-sites-list-type",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`sites` | list of strings",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_class_sites_must_be_a_non_empty_list_of_strings"
+    },
+    {
+      "id": "vp-sc-sites-needs",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A class finding needs `sites` or `sites_command`;",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_class_finding_needs_sites_or_sites_command"
+    },
+    {
+      "id": "vp-sc-instance-neither",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "an instance finding carries neither.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; validate-findings.py refuses an instance finding with sites_command, but no test names it"
+    },
+    {
+      "id": "vp-sc-patch-path",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Absolute path of a trial patch",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_patch_path_must_be_absolute_and_digest_64_hex"
+    },
+    {
+      "id": "vp-sc-patch-in-probes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "trial patch in the probes directory.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script checks the path is absolute but not that it lies in probes_dir, a comparison a script could make"
+    },
+    {
+      "id": "vp-sc-patch-sha",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`patch_sha256` | string | no | 64",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_patch_path_must_be_absolute_and_digest_64_hex"
+    },
+    {
+      "id": "vp-sc-patch-sha-lowercase",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "lowercase hex characters: the digest of the patch file.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the script refuses non-hex and wrong-length digests, but no test feeds an uppercase one"
+    },
+    {
+      "id": "vp-sc-patch-pair-sha",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Comes with `patch_sha256`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_patch_keys_come_together"
+    },
+    {
+      "id": "vp-sc-patch-pair-path",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Comes with `patch_path`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_patch_keys_come_together"
+    },
+    {
+      "id": "vp-sc-block-evidence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A `block` finding carries `evidence`:",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_block_finding_needs_evidence"
+    },
+    {
+      "id": "vp-sc-block-evidence-keys",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "the command that was run, what was expected, and what was observed.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_with_missing_subkey_exits_one"
+    },
+    {
+      "id": "vp-sc-consequence-form",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`{consequence}` is the form for a cited rule whose violation cannot be staged.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sc-linter-evidence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "A linter finding carries evidence like any other: the linter command and the hit.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sc-exempt-rules",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "These rules are exempt: any `rule` starting `spec.` (the fence rules in \"Spec fences\"), `finalize-test-failure`, and `mcp-unavailable`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_exempt_rules_need_no_evidence"
+    },
+    {
+      "id": "vp-sc-iter-no-round",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "there is no separate `round` key.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestTopLevelFailures::test_unknown_top_level_key_exits_one"
+    },
+    {
+      "id": "vp-sc-iter-pass-number",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`iter` is the pass number;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the state key iter and the saved block's iter are both read at check-block"
+    },
+    {
+      "id": "vp-sc-tree-required",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`tree` and `batch` are required in a block a goal run dispatched",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_tree_exits_four_and_names_tree"
+    },
+    {
+      "id": "vp-sc-batch-required",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`tree` and `batch` are required in a block a goal run dispatched",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_batch_exits_four_and_names_batch"
+    },
+    {
+      "id": "vp-sc-tree-batch-optional",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "and optional otherwise,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_without_the_flag_neither_key_is_needed"
+    },
+    {
+      "id": "vp-sc-rule-required-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "and `rule` is required on a `block` finding.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "vp-sc-batch-flag",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`validate-findings.py --batch <name>` checks the first two: the block must carry a `tree` and a `batch` equal to `<name>`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_other_batch_exits_four_and_names_both"
+    },
+    {
+      "id": "vp-sc-batch-flag-tree",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`validate-findings.py --batch <name>` checks the first two: the block must carry a `tree` and a `batch` equal to `<name>`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_tree_exits_four_and_names_tree"
+    },
+    {
+      "id": "vp-sc-caps",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`scripts/validate-findings.py` enforces the caps.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCaps::test_message_over_the_cap_exits_three"
+    },
+    {
+      "id": "vp-sc-caps-notes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`scripts/validate-findings.py` enforces the caps.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCaps::test_notes_over_the_cap_exits_three"
+    },
+    {
+      "id": "vp-sc-caps-evidence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "`scripts/validate-findings.py` enforces the caps.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_evidence_caps_exit_three"
+    },
+    {
+      "id": "vp-sc-detail-beyond-cap",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "Detail beyond a cap belongs in `suggested_fix` or `reference`, not in `message`, `notes`, or `evidence`.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sc-exit0",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "The script exits 0 for a good block,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestValidBlocks::test_valid_block_exits_zero_and_prints_json"
+    },
+    {
+      "id": "vp-sc-exit1",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "1 for a structural problem (a `block` finding with no `rule` included),",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "vp-sc-exit3",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "3 when only length caps are exceeded,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCaps::test_message_over_the_cap_exits_three"
+    },
+    {
+      "id": "vp-sc-exit4",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "and 4 when `--batch <name>` was given and the block has no `tree`,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_tree_exits_four_and_names_tree"
+    },
+    {
+      "id": "vp-sc-exit4-batch-missing",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "has no `batch`, or names another batch.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_missing_batch_exits_four_and_names_batch"
+    },
+    {
+      "id": "vp-sc-exit4-batch-other",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "has no `batch`, or names another batch.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_other_batch_exits_four_and_names_both"
+    },
+    {
+      "id": "vp-sc-exit4-order",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "The dispatch check for exit 4 runs after the structure checks and before the caps, so a block over a cap that also has no `tree` exits 4.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_length_cap_and_missing_tree_exits_four"
+    },
+    {
+      "id": "vp-sc-stderr-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "On exit 3 or 4 it lists every problem on stderr",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCapFailures::test_every_cap_violation_is_listed"
+    },
+    {
+      "id": "vp-sc-stderr-list-4",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "On exit 3 or 4 it lists every problem on stderr",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_both_problems_are_listed"
+    },
+    {
+      "id": "vp-sc-stdout-empty-4",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "and prints nothing to stdout.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBatchDispatch::test_exit_four_prints_nothing_on_stdout"
+    },
+    {
+      "id": "vp-sc-stdout-empty-3",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Findings schema (canonical)",
+      "quote": "and prints nothing to stdout.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestCapFailures::test_cap_only_block_writes_nothing_to_stdout"
+    },
+    {
+      "id": "vp-ex-fenced-findings",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Example",
+      "quote": "The agent returns the block inside a fenced block tagged `findings`, with nothing after it:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-ex-clean-diff",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Example",
+      "quote": "A clean diff returns an empty findings list and `\"verdict\": \"clean\"`:",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-ex-validator-failure",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Example",
+      "quote": "If the validator itself failed (could not obtain the diff, schema check failed twice, MCP and skill loading all failed), it returns this block instead:",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "vp-lf-same-schema",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "there is no linter-specific shape,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestFindingFailures::test_unknown_finding_key_exits_one"
+    },
+    {
+      "id": "vp-lf-same-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "and all sources land in the same findings block.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lf-rule-id",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "The `rule` field carries the linter check ID",
+      "class": "judgment",
+      "reason": "a linter's check id and a repo rule differ only to a reader"
+    },
+    {
+      "id": "vp-lf-severity",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "Severity follows \"Severity guidance\", not the linter's own level:",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-lf-never-info",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "and then it is `block` with the linter command and the hit as `evidence`; it is never `info`.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-lf-linters-field",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "The orchestrator passes them in the dispatch's `Linters:` field,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-lf-plan-only-absent",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "and the validator reads plan.md only when that field is absent.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lf-linter-not-run",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Linter-sourced findings",
+      "quote": "A linter that fails to run (not installed, config missing) is recorded in the block's `notes`, not emitted as a finding.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-mu-emit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## MCP-unavailable findings",
+      "quote": "the validator emits an `info` finding",
+      "class": "judgment",
+      "reason": "no script sees an MCP fail to load, so no script sees the finding missing"
+    },
+    {
+      "id": "vp-mu-emit-fields",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## MCP-unavailable findings",
+      "quote": "with `rule: mcp-unavailable` and `owner_reason: environment`",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; a saved findings block holds the rule, severity, and owner_reason as exact input"
+    },
+    {
+      "id": "vp-mu-message",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## MCP-unavailable findings",
+      "quote": "The `message` names the MCP that could not load and the reason when known;",
+      "class": "judgment",
+      "reason": "whether a message names the MCP takes a reader"
+    },
+    {
+      "id": "vp-mu-file",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## MCP-unavailable findings",
+      "quote": "`file` is the plan section name, or `plan.md` when the section is unknown.",
+      "class": "judgment",
+      "reason": "whether a file names the right section takes a reader"
+    },
+    {
+      "id": "vp-mu-notes-continue",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## MCP-unavailable findings",
+      "quote": "The validator still records the failure in `notes` and continues consulting the rest of the declared tools.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-explicit-lists",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "The orchestrator always passes explicit MCP and skill lists.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-ad-toolsearch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "Use `ToolSearch` to list available MCP servers.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-skills-list",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "Read available skills from the session reminder list.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-pick-three",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "Single judgment pass: given the diff and the candidate tools, pick at most three that apply.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-consult-only",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "4. Consult only those.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-never-linters",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "Auto-discovery never applies to linters; only the declared linters run",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ad-notes-tools",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Auto-discovery fallback",
+      "quote": "The validator's `notes` field should record which tools were consulted, regardless of how they were chosen.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tb-declare",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "Plan sections declare their tooling in a `**Tools:**` block",
+      "class": "enforced",
+      "gate": "bpe/scripts/check-artifacts.py:plan-tools-missing"
+    },
+    {
+      "id": "vp-tb-immediately-under",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "immediately under the section heading:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py accepts a Tools line anywhere in the section before its first step, and checks no sub-field"
+    },
+    {
+      "id": "vp-tb-three-subfields",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "Three sub-fields, each comma-separated:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py checks no sub-field"
+    },
+    {
+      "id": "vp-tb-skills",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "`Skills`: skill identifiers. The executor invokes them while working; the validator consults them when reviewing the diff.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tb-mcps",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "`MCPs`: MCP tool or server names. Same dual use as Skills.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tb-linters-executor",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "The executor runs them in its self-check before each `implement` and `fix` report,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the report's Self-check line lists each command with its exit, and validate-report.py already reads it"
+    },
+    {
+      "id": "vp-tb-linters-validator",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "and the validator runs them verbatim against the working tree in review.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tb-section-shadows",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "A `**Tools:**` block per section shadows the project-wide default (the `## Available tooling` list in spec.md).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-tb-step-immediately",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "placed immediately under the step's `### Step X:` heading,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py reads no per-step Tools line"
+    },
+    {
+      "id": "vp-tb-step-shadows",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "shadows the section default further: that step resolves against its own block alone.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-tb-none-disables",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tools block",
+      "quote": "A literal `**Tools:** none` disables validator dispatch for every step in that section.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script runs at the point where a finalize dispatch is written"
+    },
+    {
+      "id": "vp-lg-goal-refuses",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Transitional read of legacy plans",
+      "quote": "`/bpe:goal` refuses such a plan (`check-artifacts.py` exits 1), so the loop never runs one.",
+      "class": "enforced",
+      "gate": "bpe/scripts/check-artifacts.py:plan-tools-missing"
+    },
+    {
+      "id": "vp-lg-honors",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Transitional read of legacy plans",
+      "quote": "Outside `/bpe:goal`, the validator honors the legacy block name: treat it as a Tools block declaring Skills and MCPs with an empty Linters list.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lg-new-plans",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Transitional read of legacy plans",
+      "quote": "New plans emit `**Tools:**` only.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; plan-tools-missing rejects a plan with only a legacy line, but a plan with both lines passes"
+    },
+    {
+      "id": "vp-bl-declare",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "A plan section declares its batch in a `**Batch:** <name>` line,",
+      "class": "enforced",
+      "gate": "bpe/scripts/check-artifacts.py:plan-batch-missing"
+    },
+    {
+      "id": "vp-bl-after-tools",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "placed after the section's Tools block.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py accepts a Batch line anywhere in the section before its first step"
+    },
+    {
+      "id": "vp-bl-kebab",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "`<name>` is kebab-case and unique in the plan.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py checks neither the shape nor the uniqueness of a Batch name"
+    },
+    {
+      "id": "vp-bl-single",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "The literal `**Batch:** single` keeps the per-step loop for that section.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-bl-definition",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "A batch's steps are the consecutive todo.md steps that share one batch name.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-bl-split-names",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "To split a section into several batches, name them `<name>-a`, `<name>-b`, and so on.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py checks no Batch name's shape"
+    },
+    {
+      "id": "vp-bl-per-step",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "Put each name on a per-step `**Batch:**` line placed under the `### Step` heading.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; check-artifacts.py accepts a per-step line but does not require the names of a split section to sit there"
+    },
+    {
+      "id": "vp-bl-shadows",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "A per-step line shadows the section line.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-bl-refused",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "A plan with no Batch lines is refused by `/bpe:goal` (`check-artifacts.py` exits 1);",
+      "class": "enforced",
+      "gate": "bpe/scripts/check-artifacts.py:plan-batch-missing"
+    },
+    {
+      "id": "vp-bl-add-single",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Batch Line",
+      "quote": "add `**Batch:** single` to each section to keep the per-step loop.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-tp-brainstorm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tool-list propagation",
+      "quote": "`bpe:brainstorm` enumerates available MCPs and skills, asks the user which apply to the project, and writes them to `spec.md` under `## Available tooling`.",
+      "class": "judgment",
+      "reason": "no script sees what a skill's procedure asks or enumerates"
+    },
+    {
+      "id": "vp-tp-plan",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tool-list propagation",
+      "quote": "`bpe:plan` propagates that list per-section under `**Tools:**`",
+      "class": "judgment",
+      "reason": "no script sees what a skill's procedure asks or enumerates"
+    },
+    {
+      "id": "vp-tp-goal-reads",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Tool-list propagation",
+      "quote": "`bpe:goal` reads the per-section block when dispatching the validator for a step in that section.",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-sf-plan-writer",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "The plan writer honors them when drafting",
+      "class": "judgment",
+      "reason": "no script sees what a skill's procedure asks or enumerates"
+    },
+    {
+      "id": "vp-sf-executor-selfchecks",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "The executor self-checks the diff against them before reporting ready",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-sf-validator-checks",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "The validator checks them on every dispatch as an independent second look, reading spec.md itself;",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-sf-orchestrator-passes-nothing",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "the orchestrator passes nothing for this.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-sf-deps-frozen",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "| `- deps: frozen` | The diff touches a dependency manifest or lockfile",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the saved block's rule and severity are exact input, and a script could compare the diff's file list with the manifest names"
+    },
+    {
+      "id": "vp-sf-paths",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "| `- paths: <glob>[, <glob>]` | A changed file matches none of the globs.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the saved block's rule and severity are exact input, and a script could compare the diff's file list with the globs"
+    },
+    {
+      "id": "vp-sf-invariant",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "| Any other Invariants bullet | The diff violates the rule as written. Judged, grounded in the bullet's text. | block for a contract violation, warn for a pattern or style rule |",
+      "class": "judgment",
+      "reason": "whether a diff violates a prose invariant takes a reader"
+    },
+    {
+      "id": "vp-sf-non-goal",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "| A `## Non-goals` entry | The diff implements something listed there. Judged. | block |",
+      "class": "judgment",
+      "reason": "whether a diff implements a non-goal takes a reader"
+    },
+    {
+      "id": "vp-sf-deferred",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "| A `**Deferred:**` entry | The diff implements something listed there. Judged.",
+      "class": "judgment",
+      "reason": "whether a diff implements a deferred item takes a reader"
+    },
+    {
+      "id": "vp-sf-same-schema",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "Fence findings use the same schema as every other finding,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestFindingFailures::test_unknown_finding_key_exits_one"
+    },
+    {
+      "id": "vp-sf-exempt-evidence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "and their rule ids (`spec.*`) are exempt from the evidence rule.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_exempt_rules_need_no_evidence"
+    },
+    {
+      "id": "vp-sf-message-reference",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "`message` names the fence text and the offending file; `reference` points at the spec section.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sf-no-invent",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "A spec that lacks a section has no fence of that kind; do not invent one.",
+      "class": "judgment",
+      "reason": "a reader judges it: no script can decide whether a finding, a site, a guard, or a grade is right"
+    },
+    {
+      "id": "vp-sf-tools-none-no-dispatch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Spec fences",
+      "quote": "A section whose Tools block is `none` gets no validator dispatch and relies on the executor's self-check",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script runs at the point where a finalize dispatch is written"
+    },
+    {
+      "id": "vp-hr-no-edit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "Validator never edits files, never commits,",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "vp-hr-no-commit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "Validator never edits files, never commits,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-hr-no-dispatch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "never dispatches other agents,",
+      "class": "judgment",
+      "reason": "a platform limit that no script sees"
+    },
+    {
+      "id": "vp-hr-no-git-change",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "and never runs a git command that changes repo state;",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-hr-no-git-ref",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "and never runs a git command that changes repo state;",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; refs are on disk at compare, but REPO_STATE_FIELDS holds no ref"
+    },
+    {
+      "id": "vp-hr-fix-dirty",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "Executor `mode=fix` is the only mode that may start with a dirty tree",
+      "class": "judgment",
+      "reason": "no script sees which mode an executor works in or what it does there"
+    },
+    {
+      "id": "vp-hr-finalize-commits",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "Executor `mode=finalize` is the only mode that commits or pushes.",
+      "class": "judgment",
+      "reason": "no script sees which executor mode makes a commit, and the finalize checks run after the commit exists"
+    },
+    {
+      "id": "vp-hr-orchestrator-never",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "Orchestrator never commits, never edits,",
+      "class": "judgment",
+      "reason": "no script sees the orchestrator's calls, dispatches, or messages"
+    },
+    {
+      "id": "vp-hr-never-skips-confirm",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "never skips a confirm that \"## Rounds\" requires.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; the trace is state, a saved block, or a commit that already exists"
+    },
+    {
+      "id": "vp-hr-validate-findings",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Hard rules",
+      "quote": "All findings blocks pass through `scripts/validate-findings.py` before being acted on.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-pc-run-in-order",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Run these steps in order.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "vp-pc-read-once",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Read this file once, at the top of the invocation:",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "vp-pc-echo-fields",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Parse the dispatch prompt fields (the inputs the agent file lists) and echo what you parsed in user-facing text, so the orchestrator transcript captures it.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-obtain-diff",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Run `git diff HEAD` and `git diff HEAD --name-only`, or the source the orchestrator gave in `Diff source:`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-read-changed",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Read the changed files in full with the Read tool;",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-untracked",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "run `git status --short` and read every untracked file in full as part of the diff.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-read-fences",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Read spec.md's fences (`## Invariants`, `## Non-goals`, and the `**Deferred:**` list under `## Roadmap / phase log`), skipping any that is absent;",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-read-notes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Read `.ai-sessions/implementation-notes.md` if it exists.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-accepted-context",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "treat it as accepted context, not a finding",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-mcps",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "For each `MCPs:` entry, use `ToolSearch` with `select:<name>` to load the tool schema.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-mcp-fail",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "A tool that fails to load is recorded in `notes` and emitted as an `mcp-unavailable` finding",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-skills",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Invoke each `Skills:` entry through the Skill tool, framed as \"review this diff for domain rules\"",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-linters-field",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Read the dispatch prompt's `Linters:` field,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-linters-filled",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "which the orchestrator fills from the section's `**Tools:**` block (Per Turn step 5).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-pc-linters-absent",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Only when the field is absent, read the current section's `Linters:` list from the `**Tools:**` block in plan.md, locating the section by the `Section:` field.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-linters-none",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "A literal `none`, a missing sub-field, or a legacy `**Validator consults:**` block means no linters for this step.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-autodiscover",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "When both the `MCPs:` and `Skills:` lists are empty, follow \"## Auto-discovery fallback\" and record the chosen set in `notes`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-run-linters",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Run the declared linters and map their output into findings",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-fences-first",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Review the diff against the spec fences first, then against the loaded guidance.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-mechanical-fences",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "apply the two mechanical checks (`deps: frozen` and `paths:`) against the `--name-only` list from step 3 plus the untracked paths from `git status --short`",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-prose-fences",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Then judge the prose Invariants, Non-goals, and Deferred entries against the diff,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-draft-finding",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "For everything else, draft a finding with severity, file, message, and (when known) line, rule, suggested_fix, reference.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-grounded",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Stay grounded: every finding must trace back to a specific rule from a consulted skill or MCP,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-no-invent",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Do not invent rules.",
+      "class": "judgment",
+      "reason": "whether a rule is invented takes a reader"
+    },
+    {
+      "id": "vp-pc-report-all",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Report every finding in this pass: review the whole diff before assembling the block,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-walk-flows",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Walk each new procedure, state machine, contract, or protocol from trigger to every exit,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-one-class",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "When one rule applies at several sites, report one `scope: class` finding with the complete site list",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-severity-bar",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Hold the severity bar: a preference is not reported, a suspicion is probed until it is a finding or goes in `notes`,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-confirm-pass",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "When `Previous findings:` is present, this is a confirm pass: follow \"### Re-Check\"",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-test-gate",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "the executor's finalize run is the test gate.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-pc-verdict-worst",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Set `verdict` to the worst severity present,",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestVerdictConsistency::test_block_finding_with_warn_verdict_exits_one"
+    },
+    {
+      "id": "vp-pc-grade",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "and grade each finding by \"## Severity guidance\".",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-pc-validate-batch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "with `--batch <that name>` when the dispatch carries `Batch:`",
+      "class": "enforced",
+      "gate": "bpe/scripts/validate-findings.py:--batch"
+    },
+    {
+      "id": "vp-pc-exit0",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Exit 0: use the canonical form it printed.",
+      "class": "judgment",
+      "reason": "what an agent does after an exit code is seen by no script"
+    },
+    {
+      "id": "vp-pc-exit3",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "shorten the fields named on stderr and run the script again until it exits 0.",
+      "class": "judgment",
+      "reason": "what an agent does after an exit code is seen by no script"
+    },
+    {
+      "id": "vp-pc-exit4",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "set `tree` to the id you recorded and `batch` to the dispatch's name, and run the script again.",
+      "class": "judgment",
+      "reason": "what an agent does after an exit code is seen by no script"
+    },
+    {
+      "id": "vp-pc-exit1",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Exit 1: the structure is wrong; read the stderr message, fix the block, and retry once.",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "vp-pc-second-exit1",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "A second exit 1 is a failure report",
+      "class": "judgment",
+      "reason": "no script sees an agent's reads, calls, or questions during a dispatch"
+    },
+    {
+      "id": "vp-pc-block-evidence",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "A `block` needs `evidence` and a `rule`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestNewKeys::test_block_finding_needs_evidence"
+    },
+    {
+      "id": "vp-pc-block-rule",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "A `block` needs `evidence` and a `rule`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "vp-pc-return-last",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Procedure",
+      "quote": "Return the validated canonical findings block as the last content of your turn, with no prose before it, no follow-up offers, and nothing after it.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-lm-run",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "For each `Linters:` entry, run the command as a subprocess via Bash against the working tree.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-severity",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- severity: `warn` unless the hit shows wrong, reachable behavior, then `block` with the linter command and the hit as `evidence`",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-lm-file",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- file: the repo-relative path from the linter's output.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-line",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- line: the line number, if the linter emits one.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-rule",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- rule: the linter check ID",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-message",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- message: the one-line description from the linter.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-reference",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "- reference: the linter config path or a documentation URL, if available.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-same-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "Emit these findings alongside the skill/MCP-sourced findings in the same block.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-lm-not-run",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Linter Output Mapping",
+      "quote": "record the failure in `notes` and continue with the remaining linters; a linter that cannot run is not a hard failure.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-rerun-probes",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "First rerun the probes in `Probes dir:` and confirm that each earlier `block` and `warn` is resolved, and report any that is not under the same `rule`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-class",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "Confirm a class finding by the two checks in \"## Class Findings\", using `Class sites:`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-rule-deferred",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "When `Deferred:` is present, rule on each finding it names: read the executor's reason against the plan step and the spec's fences.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-deferred-warn",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "report the finding once more as `info` with `owner_reason: decision` under the same `rule`, with the conflict in `message`,",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-deferred-block",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "A deferred `block` is never regraded, whatever the reason:",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-rc-deferred-block-open",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "and a `block` still open at pass 3 stops the run for the owner.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-rc-reason-fails",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "When the reason does not hold, report the finding again at its severity and say in `message` why the deferral is wrong.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-self-found",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "A `Deferred:` entry of the form `<file>: <reason>` names a defect the executor found itself and no earlier finding.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-self-found-read",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "Read the file and the reason against the plan step and the fences, the same way.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-self-found-holds",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "report it as `info` with `owner_reason: decision` and `rule: executor-deferred`, with the conflict in `message`.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-self-found-fails",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "report it as `warn` (or `block` with evidence) under that rule, and say in `message` why the deferral is wrong.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-read-delta",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) in full and review what the fix added or changed",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-rc-scope",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "Raise findings only on the delta, on what is still open, or on a reproduced, reachable bug you meet; do not hunt the rest of the diff again.",
+      "class": "judgment",
+      "reason": "scope is a reader's call"
+    },
+    {
+      "id": "vp-rc-finalize-failure",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Re-Check",
+      "quote": "To confirm it resolved, rerun the failing test under the probe rules, then read the fix delta and review the diff as usual.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-report-every",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Report every finding in this pass.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-review-whole",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Review the whole diff, every step of the batch, before you assemble the block, and report each `block` and `warn` you find.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-no-hold-back",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Do not stop at the first finding, and do not hold one back for a later pass:",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-walk-flow",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Walk each new flow end to end.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-trace",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "trace it from its trigger to every exit against the rules it touches elsewhere in the repo.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-two-files",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Report each place where two files now state the same rule differently.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-tp-severity-bar",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "Hold the severity bar while you do.",
+      "class": "judgment",
+      "reason": "grading takes a reader"
+    },
+    {
+      "id": "vp-tp-grounded",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Thorough Passes",
+      "quote": "A thorough pass is still a grounded one: a preference is not reported, and a suspicion you have not shown is probed or goes in `notes`,",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "vp-ap-style-nits",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not report style nits the consulted skill or MCP does not actually call out. Grounded findings only.",
+      "class": "judgment",
+      "reason": "whether a nit is called out takes a reader"
+    },
+    {
+      "id": "vp-ap-probe-rules",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not break the probe rules:",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ap-probes-dir-repo",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "every file you write lives in your probes directory,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_batch_files_when_a_snapshot_file_changes_or_vanishes"
+    },
+    {
+      "id": "vp-ap-probes-dir-new",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "every file you write lives in your probes directory,",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_untracked_only_when_new_files_appear"
+    },
+    {
+      "id": "vp-ap-probes-dir-outside",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "every file you write lives in your probes directory,",
+      "class": "judgment",
+      "reason": "a file written outside the repo is seen by no script"
+    },
+    {
+      "id": "vp-ap-no-git-change",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "and no git command changes repo state.",
+      "class": "enforced",
+      "gate": "tests/test_goal_state.py::TestSnapshotAndCompare::test_repo_state_when_head_index_stash_or_worktrees_move"
+    },
+    {
+      "id": "vp-ap-no-git-ref",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "and no git command changes repo state.",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure; refs are on disk at compare, but REPO_STATE_FIELDS holds no ref"
+    },
+    {
+      "id": "vp-ap-block-rule",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not emit findings without a `rule` for `block` severity.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestBlockRuleRequired::test_missing_rule_exits_one_and_names_the_index"
+    },
+    {
+      "id": "vp-ap-info-owner",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not report `info` for anything but what needs the owner,",
+      "class": "judgment",
+      "reason": "whether a defect needs the owner takes a reader"
+    },
+    {
+      "id": "vp-ap-info-reason",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "and never without an `owner_reason`.",
+      "class": "enforced",
+      "gate": "tests/test_validate_findings.py::TestOwnerReason::test_info_without_owner_reason_exits_one_naming_the_finding"
+    },
+    {
+      "id": "vp-ap-preference",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "A preference or an unshown suspicion is not a finding.",
+      "class": "judgment",
+      "reason": "a preference and a shown defect differ only to a reader"
+    },
+    {
+      "id": "vp-ap-no-ration",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not ration findings across passes.",
+      "class": "judgment",
+      "reason": "no script sees what an executor or validator does during a dispatch"
+    },
+    {
+      "id": "vp-ap-no-edit",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### Anti-patterns",
+      "quote": "Do not edit the diff.",
+      "class": "enforced",
+      "gate": "bpe/scripts/goal-state.py:batch-files"
+    },
+    {
+      "id": "vp-wo-validates",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "The orchestrator validates your block, reads `verdict`, and does one of these:",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "no recorded failure"
+    },
+    {
+      "id": "vp-wo-fix",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "dispatches `step-executor mode=fix` with your findings (verdict `block` or `warn`), then confirms the fix with another pass unless its delta was confined,",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-wo-failure",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "stops with Failure (a `block` at pass 3),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-wo-finalize",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "dispatches `step-executor mode=finalize` (verdict `clean`, or only `info` findings present),",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-wo-redispatch",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "drops your block and dispatches you again with the same `Iteration:` when `validate-findings.py --batch` exits 4 or `check-block` finds it stale or untied (once per pass, Per Turn step 5).",
+      "class": "checkable",
+      "decision": "not-gated",
+      "reason": "criterion 2 fails: no script at a point that already runs reads the parent transcript; goal-run-report.py parses it only after the run"
+    },
+    {
+      "id": "vp-wo-this-file-wins",
+      "source": "bpe/references/validator-protocol.md",
+      "section": "### What the Orchestrator Does with Your Output",
+      "quote": "If your understanding of any step in the agent drifts from this file, this file wins.",
+      "class": "judgment",
+      "reason": "precedence between two documents takes a reader"
     }
   ],
   "no_rules": [
@@ -4871,6 +8532,10 @@
     {
       "source": "bpe/hooks/install-check.md",
       "section": "## Limits"
+    },
+    {
+      "source": "bpe/references/validator-protocol.md",
+      "section": "## Validator Agent Detail"
     }
   ]
 }
