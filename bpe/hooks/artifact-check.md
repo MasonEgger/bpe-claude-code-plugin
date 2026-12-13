@@ -4,6 +4,7 @@ A command hook that runs `scripts/check-artifacts.py` on the BPE artifacts at a 
 The hook body is `hooks/artifact-check.py`; this file documents its behavior.
 The hook holds no rule of its own.
 Every rule comes from the checker, which the hook runs with `--hard-only` so warnings never reach the model.
+The spec check includes the decision rules (`decision-uncited`, `decision-unknown`, `decisions-format`) when the repo has an `.ai-sessions/decisions.md`.
 
 ## When It Acts
 

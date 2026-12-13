@@ -15,8 +15,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Decision Ids
 
-- [ ] Step 1: Fail a Spec That Drops a Decision
-- [ ] Step 2: Record Decisions in the Authoring Skills
+- [x] Step 1: Fail a Spec That Drops a Decision
+- [x] Step 2: Record Decisions in the Authoring Skills
 
 ## Section 4: The Stale Install Warning
 

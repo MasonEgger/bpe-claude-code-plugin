@@ -1,6 +1,6 @@
 ---
 name: brainstorm
-description: Iterative Q&A to develop a thorough project specification (spec.md), or to merge a change into an existing one as feature entries and Planned sentences
+description: Iterative Q&A to develop a thorough project specification (spec.md), or to merge a change into an existing one as feature entries and Planned sentences, recording each answer as a decision the spec cites
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,15 @@ disable-model-invocation: true
 Ask me one question at a time so we can develop a thorough, step-by-step spec for this idea. Each question should build on my previous answers, and our end goal is to have a detailed specification I can hand off to a developer who will implement using good TDD practices.
 
 Let's do this iteratively and dig into every relevant detail. Remember, only one question at a time.
+
+## Recording Decisions
+
+Every answer the user gives is recorded as a decision, in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines under "Decisions File (decisions.md)".
+After each answer (the idea given as the argument, the blindspot answer, each Q&A answer, and each part of the single confirm), append one entry to `.ai-sessions/decisions-pending.md` before asking the next question.
+Number the entry from the highest id in `.ai-sessions/decisions.md` and the pending file, so ids count up by one and are never reused.
+A "you decide" answer is recorded with the choice you made.
+Add `.ai-sessions/decisions-pending.md` to `.gitignore` when the line is missing, and say so.
+At startup, when a pending file exists, show its entries and ask whether to resume from them or discard them.
 
 ## Mode: New Spec or Merge
 
@@ -127,8 +136,19 @@ Before writing spec.md, run a closure pass:
 ## Saving
 
 Once we are done, save the spec as @spec.md.
-In merge mode, write the merged spec to a scratch file, show `diff -u spec.md <scratch>`, and move it over spec.md only after the user confirms (see "Mode: New Spec or Merge").
-Before showing the diff (merge mode) or declaring the spec saved (new-spec mode), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <path>/spec.md` on the spec you wrote.
+In both modes, write the spec to `<scratch-dir>/spec.md`, never straight to the repo root.
+In merge mode, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms (see "Mode: New Spec or Merge").
+Every sentence of the spec that states a decision ends with its tag, `[D-NNNN]` in square brackets, as the reference's decisions section says; a decision that leaves the spec unchanged is cited on the sentence it confirmed.
+In merge mode, a rewrite keeps the tag on each sentence it rewrites.
+A new answer that replaces an earlier decision is recorded with a `Supersedes:` line naming it.
+When a rewrite drops a tagged decision, the diff names the id, and the skill adds an entry with a `Withdraws:` line and the reason to the scratch decisions file, at the next id after the committed file and the pending entries, so the check sees it.
+Build a scratch decisions file at `<scratch-dir>/decisions.md`: the committed `.ai-sessions/decisions.md` (when it exists) plus the pending entries.
+Before showing the diff (merge mode) or declaring the spec saved (new-spec mode), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md --decisions <scratch-dir>/decisions.md` on the spec you wrote.
+Then, in one step, append the entries the scratch decisions file adds beyond the committed file, in id order (the pending entries and any withdrawing entry), to `.ai-sessions/decisions.md` (create it with a `# Decisions` heading when absent), move the scratch spec over spec.md, and remove the pending file, so the root spec.md never cites an id the committed file lacks.
+The entries take the next ids after the committed file and the pending file, so the committed file counts up by one with or without pending entries.
+In merge mode that step runs only after the user confirms the diff.
+New-spec mode shows no diff, so there the step runs as soon as the scratch check passes.
+On a declined diff, leave the pending file where it is.
 The checker reads the artifact type from the filename, so write a scratch spec as `spec.md` inside a scratch directory, never under another name.
 A hard failure is fixed before the diff is shown; warnings are listed alongside the diff.
 Write the sections in the canonical order defined under "Spec Section Order (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`.

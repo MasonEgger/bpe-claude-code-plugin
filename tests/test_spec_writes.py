@@ -250,3 +250,46 @@ def test_the_reference_words_the_pre_0_7_legacy_line_once() -> None:
 
     assert "the legacy line means nothing on it" not in text
     assert "On a pre-0.7 spec the legacy line means nothing:" in text
+
+
+GH_ISSUE = REPO_ROOT / "bpe" / "skills" / "gh-issue" / "SKILL.md"
+APPLY_REVIEW = REPO_ROOT / "bpe" / "skills" / "apply-review" / "SKILL.md"
+DECISIONS_RULES = ("decision-uncited", "decision-unknown", "decisions-format")
+# A checker call on a placeholder path (a scratch directory or the edited file), not on the literal spec.md.
+SCRATCH_CHECK = re.compile(r"check-artifacts\.py (<[^>\s]+>/spec\.md|<edited-file>)([^`]*)`")
+SCRATCH_CHECKS_PER_SKILL = {
+    BRAINSTORM: 1,
+    RETROFIT: 2,
+    PLAN: 2,
+    GH_ISSUE: 1,
+    APPLY_REVIEW: 1,
+    INIT: 1,
+}
+
+
+def test_the_reference_defines_the_decisions_file_and_the_three_rules() -> None:
+    section = slice_from(SESSION_MANAGEMENT, "## Decisions File (decisions.md)", re.compile(r"\n## "))
+
+    for rule in DECISIONS_RULES:
+        assert rule in section, rule
+    assert "`.ai-sessions/decisions-pending.md`" in section
+    assert "Supersedes:" in section
+    assert "Withdraws:" in section
+    assert "- `.ai-sessions/decisions.md`" in SESSION_MANAGEMENT.read_text(encoding="utf-8")
+
+
+def test_brainstorm_and_retrofit_record_answers_and_withdraw_dropped_decisions() -> None:
+    for skill in (BRAINSTORM, RETROFIT):
+        text = skill.read_text(encoding="utf-8")
+        for needle in (".ai-sessions/decisions-pending.md", ".ai-sessions/decisions.md", "Withdraws:"):
+            assert needle in text, (skill.parent.name, needle)
+
+
+def test_every_scratch_spec_check_passes_decisions_after_the_spec_path() -> None:
+    for skill, expected in SCRATCH_CHECKS_PER_SKILL.items():
+        text = skill.read_text(encoding="utf-8")
+        checks = SCRATCH_CHECK.findall(text)
+
+        assert len(checks) == expected, (skill.parent.name, checks)
+        for _, flags in checks:
+            assert flags.lstrip().startswith("--decisions "), (skill.parent.name, flags)

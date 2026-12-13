@@ -1522,3 +1522,340 @@ class TestUpcomingLabelAndBullets:
         lines = list(checker.outside_fences("**Upcoming:**\n* none\n"))
 
         assert checker.upcoming_items(lines) == []
+
+
+DECISIONS_HEADER = "# Decisions\n\nAnswers the owner gave.\nProse before the first entry is free text.\n\n"
+
+
+def decision_entry(number: int, answer: str = "An answer.", extra: str = "") -> str:
+    """Build one decisions-file entry.
+
+    Args:
+        number: The id's number; the id reads `D-` and four digits.
+        answer: The text of the `Answer:` line.
+        extra: Further indented lines, each already ending in a newline.
+
+    Returns:
+        The entry text, ending in a newline.
+    """
+    return f"- D-{number:04d} (2026-12-13): Question {number}?\n  Answer: {answer}\n{extra}"
+
+
+def decisions_file(directory: Path, text: str) -> Path:
+    """Write text as .ai-sessions/decisions.md under a directory.
+
+    Args:
+        directory: The directory that holds spec.md.
+        text: The decisions file contents.
+
+    Returns:
+        The path of the written file.
+    """
+    path = directory / ".ai-sessions" / "decisions.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def spec_citing(*tags: str) -> str:
+    """Build a clean spec whose Login entry carries the given tags.
+
+    Args:
+        *tags: Ids such as `D-0001`, each written as a square-bracket tag on the Login sentence.
+
+    Returns:
+        The spec text.
+    """
+    suffix = "".join(f" [{tag}]" for tag in tags)
+    return CLEAN_SPEC.replace("Users sign in with a password.", f"Users sign in with a password.{suffix}")
+
+
+class TestDecisionRules:
+    """The decision-uncited, decision-unknown, and decisions-format rules."""
+
+    def run_pair(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, spec: str, decisions: str
+    ) -> tuple[int, list[str]]:
+        write_spec(tmp_path, spec)
+        decisions_file(tmp_path, decisions)
+        return run_checker(checker, capsys, [tmp_path / "spec.md"])
+
+    def test_a_spec_citing_every_id_passes(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2)
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001", "D-0002"), decisions)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_an_uncited_id_fires_once_at_line_one_naming_the_id(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2)
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001"), decisions)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["decision-uncited"]
+        assert printed[0].startswith(f"{tmp_path / 'spec.md'}:1: ")
+        assert "D-0002" in printed[0]
+
+    def test_a_superseded_id_needs_no_citation_and_a_list_covers_both(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = (
+            DECISIONS_HEADER
+            + decision_entry(1)
+            + decision_entry(2)
+            + decision_entry(3, extra="  Supersedes: D-0001, D-0002\n")
+        )
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0003"), decisions)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_withdrawn_id_needs_no_citation_and_the_withdrawing_entry_needs_none(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2, extra="  Withdraws: D-0001\n")
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, CLEAN_SPEC, decisions)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_superseding_entry_needs_its_own_citation(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2, extra="  Supersedes: D-0001\n")
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, CLEAN_SPEC, decisions)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["decision-uncited"]
+        assert "D-0002" in printed[0]
+
+    def test_a_multi_line_answer_is_one_entry_and_prose_before_the_first_entry_is_ignored(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        answer = "First line.\n    Second line.\n    Third line.\n    Fourth line.\n"
+        text = f"{DECISIONS_HEADER}- D-0001 (2026-12-13): Q?\n  Answer: {answer}"
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001"), text)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_the_pending_file_is_never_read(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1)
+        (tmp_path / ".ai-sessions" / "decisions-pending.md").parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / ".ai-sessions" / "decisions-pending.md").write_text(decision_entry(2))
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001"), decisions)
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_tag_in_a_code_fence_or_an_inline_span_does_not_count(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = CLEAN_SPEC.replace(
+            "Users sign in with a password.",
+            "Users sign in with a password `[D-0001]`.\n\n```text\n[D-0002]\n```",
+        )
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2)
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec, decisions)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["decision-uncited", "decision-uncited"]
+        assert "D-0001" in printed[0]
+        assert "D-0002" in printed[1]
+
+    def test_one_sentence_with_two_tags_cites_both(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1) + decision_entry(2)
+
+        exit_code, _ = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001", "D-0002"), decisions)
+
+        assert exit_code == 0
+
+    def test_a_tag_naming_an_id_not_in_the_file_fires_at_the_tags_line(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = spec_citing("D-0001", "D-0009")
+        login_line = spec.splitlines().index("Users sign in with a password. [D-0001] [D-0009]") + 1
+        decisions = DECISIONS_HEADER + decision_entry(1)
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec, decisions)
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["decision-unknown"]
+        assert f":{login_line}: " in printed[0]
+        assert "D-0009" in printed[0]
+
+    @pytest.mark.parametrize(
+        ("text", "line_of_entry"),
+        [
+            ("- D-12 (2026-12-13): Q?\n  Answer: A.\n", 1),
+            ("- D-0001 (2026-12-13): Q?\n  Answer: A.\n- D-0001 (2026-12-13): Q?\n  Answer: A.\n", 3),
+            ("- D-0001 (2026-12-13): Q?\n  Answer: A.\n- D-0003 (2026-12-13): Q?\n  Answer: A.\n", 3),
+            ("- D-0001 (2026-12-13): Q?\n", 1),
+            (
+                "- D-0001 (2026-12-13): Q?\n  Answer: A.\n"
+                "- D-0002 (2026-12-13): Q?\n  Answer: A.\n  Supersedes: D-0001\n  Withdraws: D-0001\n",
+                3,
+            ),
+            ("- D-0001 (2026-12-13): Q?\n  Answer: A.\n  Supersedes: D-0007\n", 1),
+            ("- D-0001 (2026-12-13): Q?\n  Answer: A.\n  Withdraws: D-0001\n", 1),
+            (
+                "- D-0001 (2026-12-13): Q?\n  Answer: A.\n  Supersedes: D-0002\n"
+                "- D-0002 (2026-12-13): Q?\n  Answer: A.\n",
+                1,
+            ),
+        ],
+        ids=[
+            "bad-id",
+            "repeated-id",
+            "skipped-number",
+            "no-answer",
+            "both-lines",
+            "absent-target",
+            "self-target",
+            "later-target",
+        ],
+    )
+    def test_decisions_format_fires_at_the_entry_line_of_the_decisions_file(
+        self,
+        checker: ModuleType,
+        capsys: pytest.CaptureFixture[str],
+        tmp_path: Path,
+        text: str,
+        line_of_entry: int,
+    ) -> None:
+        spec = spec_citing("D-0001", "D-0002", "D-0003", "D-0012")
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec, text)
+
+        format_lines = [line for line in printed if ": decisions-format: " in line]
+        assert exit_code == 1
+        assert len(format_lines) == 1
+        assert format_lines[0].startswith(f"{tmp_path / '.ai-sessions' / 'decisions.md'}:{line_of_entry}: ")
+
+    @pytest.mark.parametrize(
+        "appended",
+        [
+            "- D-0002: Q?\n  Answer: A.\n",
+            "- D-0002 (12/13/2026): Q?\n  Answer: A.\n",
+            "- D-0002 (2026-12-13) Q?\n  Answer: A.\n",
+            "* D-0002 (2026-12-13): Q?\n  Answer: A.\n",
+            "```text\n- D-0002 (2026-12-13): Q?\n  Answer: A.\n",
+        ],
+        ids=["no-date", "bad-date", "no-colon", "star-bullet", "unclosed-fence"],
+    )
+    def test_an_appended_entry_that_does_not_parse_is_a_format_error(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, appended: str
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1)
+        appended_line = decisions.count("\n") + 1
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001"), decisions + appended)
+
+        format_lines = [line for line in printed if ": decisions-format: " in line]
+        assert exit_code == 1
+        assert len(format_lines) == 1
+        assert f"decisions.md:{appended_line}: " in format_lines[0]
+
+    def test_a_fenced_example_before_the_first_entry_is_still_free_prose(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        header = "# Decisions\n\n```text\n- D-0099 (2026-12-13): Example\n```\n\n"
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, spec_citing("D-0001"), header + decision_entry(1))
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_no_decisions_file_silences_all_three_rules_tags_included(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        exit_code, printed = run_checker(checker, capsys, [write_spec(tmp_path, spec_citing("D-0001"))])
+
+        assert exit_code == 0
+        assert printed == []
+
+    def test_a_legacy_spec_gets_the_rules_as_warnings(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions = DECISIONS_HEADER + decision_entry(1)
+
+        exit_code, printed = self.run_pair(
+            checker, capsys, tmp_path, with_legacy_line(spec_citing("D-0005")), decisions
+        )
+
+        assert exit_code == 0
+        assert {"decision-uncited", "decision-unknown"} <= set(rules_of(printed))
+
+    def test_a_pre_07_spec_gets_none_of_them(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        old_spec = "# Old\n\n## Goals\n\nSomething. [D-0009]\n"
+
+        exit_code, printed = self.run_pair(checker, capsys, tmp_path, old_spec, DECISIONS_HEADER + decision_entry(1))
+
+        assert exit_code == 0
+        assert rules_of(printed) == ["spec-pre-0.7"]
+
+    def test_the_decisions_option_reads_that_file_and_a_missing_path_is_the_no_file_case(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec_path = write_spec(tmp_path, spec_citing("D-0001"))
+        elsewhere = tmp_path / "scratch" / "decisions.md"
+        elsewhere.parent.mkdir()
+        elsewhere.write_text(DECISIONS_HEADER + decision_entry(1) + decision_entry(2))
+        decisions_file(tmp_path, DECISIONS_HEADER + decision_entry(1))
+
+        exit_code = checker.main([str(spec_path), "--decisions", str(elsewhere)])
+        printed = capsys.readouterr().out.splitlines()
+        assert exit_code == 1
+        assert rules_of(printed) == ["decision-uncited"]
+
+        exit_code = checker.main([str(spec_path), "--decisions", str(tmp_path / "nope.md")])
+        assert exit_code == 0
+        assert capsys.readouterr().out == ""
+
+    def test_hard_only_prints_the_rules_on_a_strict_spec(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        write_spec(tmp_path, CLEAN_SPEC)
+        decisions_file(tmp_path, DECISIONS_HEADER + decision_entry(1))
+
+        exit_code = checker.main(["--hard-only", str(tmp_path / "spec.md")])
+
+        assert exit_code == 1
+        assert rules_of(capsys.readouterr().out.splitlines()) == ["decision-uncited"]
+
+    def test_this_repos_spec_and_decisions_pass_and_dropping_one_tag_fails(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        decisions_path = REPO_ROOT / ".ai-sessions" / "decisions.md"
+        exit_code, printed = run_checker(checker, capsys, [THIS_REPOS_SPEC])
+        assert exit_code == 0
+        assert printed == []
+
+        spec_text = THIS_REPOS_SPEC.read_text()
+        assert spec_text.count("[D-0004]") >= 1
+        decisions_file(tmp_path, decisions_path.read_text())
+        write_spec(tmp_path, spec_text.replace("[D-0004]", "", 1))
+
+        exit_code, printed = run_checker(checker, capsys, [tmp_path / "spec.md"])
+
+        assert exit_code == 1
+        assert "decision-uncited" in rules_of(printed)
+        assert any("D-0004" in line for line in printed)

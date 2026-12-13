@@ -38,8 +38,9 @@ An issue is for work the owner asked to track; `references/issue-format.md` says
      When `spec.md` exists, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md` on it first.
      When it exits 1, print its lines, name `/bpe:retrofit --resync`, and stop.
      When `spec.md` exists and its `## Goals` has a `### Feature Status` table, record the issue's behavior change in the spec, so the archive's fold-in has something to fold.
+     Keep any `[D-NNNN]` tag on a sentence you edit; this route records no decision.
      Write each changed behavior as a `Planned (ITEM):` sentence in the affected feature entry (add an entry and a table row for a new feature), and add the named item to `**Upcoming:**` in `## Roadmap / phase log` only together with at least one Planned sentence.
      Name the item for the change, never for the issue number alone.
-     Write the merged spec to a scratch file, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch>/spec.md`, show `diff -u spec.md <scratch>/spec.md`, and move it over spec.md only after the user confirms.
+     Write the merged spec to a scratch file, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch>/spec.md --decisions .ai-sessions/decisions.md`, show `diff -u spec.md <scratch>/spec.md`, and move it over spec.md only after the user confirms.
      Then plan that item as `/bpe:plan` does, "What to Plan", generating plan.md and todo.md in the standard plan format, using TDD Feature steps or non-TDD Task steps as the work warrants.
      When `spec.md` does not exist, or it has no Feature Status table (a legacy spec or a pre-0.7 spec), skip the spec edit and plan from the issue details as before.

@@ -11,6 +11,8 @@ Track structured session history and accumulated lessons in the project's `.ai-s
 All session artifacts live in `.ai-sessions/` at the project root:
 
 - `.ai-sessions/lessons.md`: accumulated cross-session learnings
+- `.ai-sessions/decisions.md`: the committed, append-only record of every answer the owner gave in a brainstorm or retrofit (see "Decisions File (decisions.md)" below)
+- `.ai-sessions/decisions-pending.md`: gitignored working file that holds a session's answers until the spec is confirmed (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/session-{YYYYMMDD}-{HHMM}-{slug}.md`: individual session summaries (e.g. `session-20260101-0900-plugin-setup.md`)
 - `.ai-sessions/handoffs/handoff-{YYYYMMDD}-{HHMM}-{slug}.md`: short-lived forward-looking documents written by `/bpe:handoff` (see "Handoff files" below)
 - `.ai-sessions/implementation-notes.md`: gitignored mid-step deviations log written by `bpe:step-executor` (see "implementation-notes.md Format" below)
@@ -302,6 +304,67 @@ The `## Spec Slice` is captured before the Archive routine's fold-in rewrites `#
 
 Populate "What Got Done" from todo.md's checked top-level items and the plan's commit subjects (`git log --oneline` over the plan's branch).
 Use "Deferred or Dropped" and "Notable Decisions" sparingly; `render-artifact.py` always writes both headings and renders an absent list as `- none`.
+
+## Decisions File (decisions.md)
+
+`.ai-sessions/decisions.md` records each answer the owner gave while `/bpe:brainstorm` or `/bpe:retrofit` ran, as asked and as answered.
+It is committed, and it is only ever appended to: no entry is edited or deleted.
+A spec sentence that states a decision ends with the decision's id in square brackets, so `check-artifacts.py` can fail a spec that drops one.
+
+**The pending file.**
+`.ai-sessions/decisions-pending.md` is the working file.
+The skill appends each answer to it as the answer arrives, before the next question.
+It is gitignored; the skill adds the line to `.gitignore` when it is missing and says so.
+Its entries move into `decisions.md` in the same step that writes the confirmed spec, and the pending file is then removed.
+A declined diff leaves the pending file where it is, so the next run can resume from it.
+The checker never reads the pending file.
+A pending entry carries the id it will keep.
+
+**The entry format.**
+The line `- D-NNNN (YYYY-MM-DD): <question>` starts the entry, an indented `Answer:` line gives the answer, and at most one indented `Supersedes:` or `Withdraws:` line follows.
+Further indented lines continue the answer.
+Lines before the first entry are free prose.
+
+```markdown
+# Decisions
+
+- D-0001 (2026-12-13): What does the tool store, and where?
+  Answer: Each record as one JSON line in a file under the user's data directory.
+  The file is never rewritten, only appended to.
+- D-0002 (2026-12-14): Should the tool also keep an index?
+  Answer: Yes, rebuilt on start.
+  Supersedes: D-0001
+```
+
+**Ids.**
+An id is `D-` and four digits.
+Ids count up by one from D-0001 and are never reused.
+Every new entry, a withdrawing one included, takes the next id after the highest in `decisions.md` and the pending file, and entries are appended to `decisions.md` in id order, so the committed file always counts up by one.
+A skill that appends to `decisions.md` outside a brainstorm or retrofit run (the plan fold-in) does so only when no pending file exists.
+
+**Superseding and withdrawing.**
+A later entry supersedes an earlier one with a `Supersedes:` line, or withdraws it with a `Withdraws:` line and a reason in its answer.
+Either line lists one or more earlier ids, separated by commas, and an entry carries only one of the two.
+A superseded or withdrawn id needs no citation in the spec.
+A withdrawing entry needs no citation either.
+A superseding entry is a decision of its own and needs one.
+
+**Tags.**
+A spec sentence that states a decision ends with its id in square brackets, written in the spec as `[D-0001]`, and one sentence may carry several.
+A decision that leaves the spec unchanged is cited on the sentence it confirmed.
+A tag inside a code fence or an inline code span does not count.
+When a rewrite drops a tagged decision, the diff shown to the user names the id, and on confirmation the skill appends an entry that withdraws it.
+
+**Checker rules.**
+`check-artifacts.py` reads the file named by `--decisions`, and `.ai-sessions/decisions.md` beside the spec when the flag is absent.
+With no such file all three rules are silent.
+They are hard on a strict spec and warnings on a legacy one, and a pre-0.7 spec gets none.
+
+- `decision-uncited`: an id in the file that no tag cites and no later entry supersedes or withdraws.
+- `decision-unknown`: a tag whose id is not in the file.
+- `decisions-format`: a malformed file, reported at the offending line: a line after the first entry that is neither an entry header nor indented (an entry header with no date, a bad date, no colon, or a `*` bullet, or a code fence), a bad or repeated id, an id that does not count up by one, an entry with no `Answer:`, both link lines or more than one, or a link to an id that is absent or not earlier.
+
+Skills that check a scratch `spec.md` pass `--decisions` after the spec path, naming a scratch copy of the file when the run appends entries to it.
 
 ## Spec Section Order (spec.md)
 

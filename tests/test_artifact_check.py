@@ -223,6 +223,17 @@ class TestPostToolUse:
 
         assert_silent(post(repo, repo / "spec.md"))
 
+    def test_spec_write_with_an_uncited_decision(self, tmp_path: Path) -> None:
+        decisions = "# Decisions\n\n- D-0001 (2026-12-13): Q?\n  Answer: A.\n"
+        repo = make_repo(tmp_path / "r", {".ai-sessions/decisions.md": decisions})
+
+        code, out, err = post(repo, repo / "spec.md")
+
+        assert code == 2
+        assert out == ""
+        assert "decision-uncited" in err
+        assert "D-0001" in err
+
     def test_legacy_spec_with_warnings(self, tmp_path: Path) -> None:
         repo = make_repo(tmp_path / "r", {"spec.md": with_legacy_line(NO_TABLE_SPEC)})
 
