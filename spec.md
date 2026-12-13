@@ -36,6 +36,9 @@ The author uses it daily for work that is about half code and half non-code, and
 - A hook prints nothing and exits 0 in a repo whose root has no 0.7-layout `spec.md`, and when it cannot run its check at all (no git, a missing checker, a crash).
 - No hook denies a tool call: a hook reports after the call, and only a Stop hook can hold a turn, once per failure.
 - A `check-artifacts.py` rule that compares exact strings is a hard failure and a rule that guesses is a warning; the only way past a hard spec rule is the legacy line, which is visible in the file.
+- A report or a findings block is accepted on a script's exit code (`validate-report.py`, `validate-findings.py`), never by reading it. [D-0012]
+- An entry in `.ai-sessions/decisions.md` is never edited or deleted; a later decision supersedes it. [D-0012]
+- Every row of `tests/rules/inventory.json` quotes its source, and a change that alters a quoted sentence updates the inventory in the same change. [D-0012]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -53,7 +56,7 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 - python:python
 
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters.
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011]
 The test command for a goal run here is `just check`; the manifest autodetect in `/bpe:goal` picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so the `Test:` line of goal.md is corrected by hand.
 
 ## External tool candidates
@@ -80,15 +83,15 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - follow-ups-0.7.6: no stop clause in `goal.md`, the recovery gaps closed in the playbook and `goal-state.py`, a commit for a clean sweep's info findings, `goal-state.py base`, the loop harness, the agent file audit, and the #69 claim fixes (.ai-sessions/follow-ups-0.7.6/)
 - cleanup-0.7.7: five skills on the session's model, model profiles removed, the sweep on the goal session's model, a run report that reads headless transcripts, playbook bookkeeping cut to what a script records or a step reads, a delta check only where it decides the path, the `Reproduced:` and `Deferred:` lines, nine loop-eval scenarios, a linter fixture, and evals that refuse Fable; converged, 20 of 20 (.ai-sessions/cleanup-0.7.7/)
 - spec-gates-0.7.8: a strict spec checker with a legacy line for older specs, the nine sections required, exact-match cross-reference rules as hard failures, fences read by character and length, and the `artifact-check` hook that runs the checker after a write and at the end of a turn; the first package of #65; converged, 13 of 13 (.ai-sessions/spec-gates-0.7.8/)
+- no-hydra-0.7.9: owner-only `info` with a required `owner_reason`, a `warn` floor for a defect the run introduced or can fix in a few lines, the `Known-defects:` line on executor reports, the `Needs you` list at the end of a run, the rule for when not to file an issue, the `fix-now` fixture, and the `owner-item` loop scenario; converged, 11 of 11 (.ai-sessions/no-hydra-0.7.9/)
 
 **Upcoming:**
-- no hydra: a run fixes every defect it introduced and every small one it finds, and records for the owner only what needs the owner
+- rule gates: the rule inventory, four gates chosen from what went wrong in the 0.7.7 to 0.7.9 runs, and a recorded decision for every checkable rule left ungated, which closes #65
 
-0.7.8 shipped on 2026-12-12, so a spec written outside the skills no longer passes unchecked; the backlog is the `**Deferred:**` list below and issue #74.
+0.7.9 shipped on 2026-12-12, so a run no longer parks a finding it could fix; `rule gates` is the last package of #65, and the backlog after it is the `**Deferred:**` list below and issue #74.
 
 **Deferred:**
 - Asking the owner about each owner item (fix it, file it, or drop it) at the end of an interactive run: the closing list comes first; revisit if the list is routinely acted on by hand.
-- A hook that checks the executor's `Known-defects:` line: part of the loop gates (#65, third package).
 - A line-count definition of a large pre-existing defect: the owner chose the batch's reach over a count, because a ten-line fix can still need a decision.
 - Parking an open bug as an unchecked todo item so the run continues: revisit if stops are still common once the 0.7.5 loop has real runs behind it.
 - Raising the executor's default tier: the one fast step in the measured run had a stronger executor and five other changes, so the cause is not isolated.
@@ -107,14 +110,14 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - Telling the planner to lead a plan with the decisions most likely to change (the data model, interfaces, anything user-facing): the 0.6.0 spec rejected "reordering plan.md to lead with tweakable decisions" because `/bpe:review`'s decision units already surface them at review time without imposing structure on plan.md, and finding 9 of the 2026-07-25 audit reopened it as an instruction for the plan skill's step-ordering guidance. Revisit with the audit; same two files.
 - The 2026-07-25 context-engineering audit's other eight findings (splitting `plan/SKILL.md`, single homes for the test guidance and the Tools grammar, an emphasis sweep, and others): each is checked against the current files before it is planned (.ai-sessions/research/fable-era-audit.md).
 - Plan-time acceptance cases and a `Probes:` line in plan steps, three focused validators on large batches, and class rules carried into implement dispatches (#68): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
-- An inventory of every rule the skills, references, agents, and templates state, sorted into enforced by code, checkable but prose only, and needing judgment (#65, second package): open now that 0.7.8 has shipped; it decides and files the gate work that follows.
-- Gates for the goal loop's playbook and executor rules, including a hook that refuses a `sleep` or a timer in an executor's command (#65, third package): sized by the inventory.
-- Decision ids recorded during a brainstorm and a check that the spec cites or supersedes each one (#65, gap 6): after the inventory.
-- A warning when the installed plugin is older than the marketplace checkout (#65, gap 7): open now that 0.7.8 has shipped.
+- `goal-state.py run-tests` for linter and other Self-check commands: the `Tests:` line is the one a recorded run got wrong; revisit when a Self-check exit code turns out to be wrong. [D-0013]
+- Decision ids for spec edits made by `/bpe:gh-issue` and `/bpe:apply-review`: those edits come from an issue or a review file, which is its own record; revisit if a decision made there is lost. [D-0013]
+- Backfilling decision ids for releases before 0.7.10: the archives hold those decisions; revisit if one is disputed. [D-0013]
+- A gate on the orchestrator's one-dispatch-at-a-time rule: no script sees the orchestrator's calls, so the inventory classes it as needing judgment; revisit if a hook event can observe a dispatch without denying it. [D-0013]
 - A per-project `bpe.toml`: nothing needs a setting today, and an opt-in file cannot be the signal for a repo where no skill ran; revisit when a second per-project setting appears.
 - Hook coverage for a `plan.md` or `todo.md` written before the repo has a spec: revisit if it happens.
 - A git pre-commit or CI check that runs `check-artifacts.py` on committed artifacts: revisit if a broken artifact is committed from a session without the plugin.
-- Hooks that check session summaries, `lessons.md`, handoffs, or `commit-msg.md`: the inventory decides.
+- Hooks that check session summaries, `lessons.md`, handoffs, or `commit-msg.md`: the rule inventory records a decision for each; revisit when one has a recorded failure. [D-0013]
 - Rendering the `/bpe:review` page from a contract instead of model-written HTML (#17): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
 
 ## Goals
@@ -129,22 +132,24 @@ The decisions behind each release, and the full text of the work package that dr
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | none | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Spec Authoring | Released | rule gates | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
 | Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
-| Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
+| Artifact Checks and Rendering | Released | rule gates | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
-| Interactive Execution | Released | no hydra | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | no hydra | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
-| Validation | Released | no hydra | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
+| Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
+| Goal Loop | Released | rule gates | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Validation | Released | rule gates | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
 | Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
+| Stale Install Warning | Unreleased | rule gates | `bpe/hooks/install-check.md` | `bpe/hooks/install-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | no hydra | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
+| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
 | Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
-| Issues | Released | no hydra | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
+| Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
 | Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
-| Validator Eval | Development only | no hydra | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
+| Validator Eval | Development only | rule gates | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
+| Rule Inventory | Development only | rule gates | `tests/rules/README.md` | `tests/rules/inventory.json`, `tests/rules/render_inventory.py`, `tests/test_rule_inventory.py` |
 
 ### Rules Every Feature Follows
 
@@ -243,6 +248,18 @@ The decisions behind each release, and the full text of the work package that dr
   The legacy repair also restores the canonical section order when `spec-section-order` is among the failures, since that rule stays hard under the line, and a rebuild into entries removes the legacy line in the same diff.
   The legacy line is added only on the user's choice, through the scratch, check, diff, and confirm path, and no other skill ever adds it.
 - `/bpe:brainstorm` and `/bpe:retrofit` never write the legacy line into a spec they create.
+
+- Planned (rule gates): `/bpe:brainstorm`, and the Q&A of `/bpe:retrofit`, record each answer the user gives, when it is given, in `.ai-sessions/decisions-pending.md`, a gitignored working file, and move the entries into `.ai-sessions/decisions.md`, a committed file that is only ever appended to, in the same step that writes the confirmed spec. [D-0008] [D-0014]
+  So the committed file never holds an id the spec does not settle: a session that is abandoned, or whose diff is declined, leaves only the pending file, and the next run offers to resume from it or discard it.
+  The skill adds `.ai-sessions/decisions-pending.md` to `.gitignore` when the line is missing, and says so.
+  An entry is a line `- D-NNNN (YYYY-MM-DD): <the question as asked>`, then an indented `Answer: <the answer as given>` line, which an answer of several lines continues on further indented lines, then at most one indented `Supersedes: D-NNNN[, D-NNNN]` or `Withdraws: D-NNNN[, D-NNNN]` line.
+  Ids are four digits, count up by one from `D-0001`, and are never reused; a pending entry carries the id it will keep, and `session-management.md` owns the format.
+  Each part of the single confirm is one decision, the idea the user gave as the skill's argument is one decision, and a "you decide" answer is recorded with the choice that was made.
+- Planned (rule gates): the spec sentence that states a decision ends with its id in square brackets, a sentence may carry several ids, and a decision that leaves the spec unchanged is cited on the sentence it confirmed. [D-0008]
+  The spec a skill saves cites every id the session added that no later entry supersedes or withdraws.
+  The fold-in, resync, and merge mode keep the tags on the sentences they rewrite.
+  When a rewrite drops a decision, the diff names the id, and on the user's confirmation the skill appends an entry with a `Withdraws:` line and the reason; that entry settles the id and needs no tag itself. [D-0014]
+- Planned (rule gates): this repo's `.ai-sessions/decisions.md` starts with the fifteen decisions of the brainstorm of 2026-12-12 and its review on 2026-12-13, `D-0001` to `D-0015`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
 
 ### Planning
 
@@ -361,6 +378,17 @@ The decisions behind each release, and the full text of the work package that dr
   `/bpe:new-issue` renders the issue body.
   The `artifact-check` hook runs the checker on the three root artifacts (see Artifact Gate Hooks); every skill that edits an artifact keeps its own check on the scratch copy, because the hook never reads a scratch directory.
 
+- Planned (rule gates): `check-artifacts.py` gains `--decisions PATH` (default `.ai-sessions/decisions.md` in the spec's directory) and three rules that compare exact strings. [D-0008]
+  They are hard on a strict spec and, under the legacy-line Invariant, warnings on a legacy one.
+  `decision-uncited` fires once per id, at line 1 of the spec and naming the id, for each decision in the file that no tag in the spec cites and no later entry supersedes or withdraws; an entry that carries a `Withdraws:` line needs no citation.
+  `decision-unknown` fires at a tag whose id is not in the file.
+  `decisions-format` fires at a line of the decisions file that breaks its format: an id that is not `D-` and four digits, an id that repeats or does not count up by one, a missing `Answer:` line, or a `Supersedes:` or `Withdraws:` that names an id that is absent or not earlier.
+  Lines before the first entry are free prose, and the checker never reads the pending file.
+  A tag is `[D-NNNN]` outside a code fence and outside an inline code span, anywhere in the spec.
+  With no decisions file all three are silent, so a spec that has none is untouched.
+  A skill that checks a scratch copy of the spec passes `--decisions` with the repo's file, after the spec path, and the `artifact-check` hook's run reads the default path.
+  This repo's `spec.md` passes with its fifteen ids, and a test asserts that it fails with `decision-uncited` when one tag is removed. [D-0009]
+
 ### External Research
 
 - `bpe:cheap-research` is a subagent with the tools WebFetch, WebSearch, Read, Grep, and Glob, on the `sonnet` frontmatter model.
@@ -400,8 +428,7 @@ The decisions behind each release, and the full text of the work package that dr
 - It updates the documentation the plan step names, checks the item off in `todo.md`, and asks whether the user wants anything else.
 - It has no commit, push, session summary, or validator step; committing is the user's separate step.
 - The step-executor's `implement` mode runs this same procedure inline, so a change to it changes autonomous runs too.
-- Planned (no hydra): `/bpe:execute-plan` does not check an item off while it knows of a defect in the step's work: it fixes the defect first, and when it cannot (a spec fence, a decision the plan does not settle) it stops, leaves the item unchecked, and tells the user what stands and why.
-  Today the skill checks the item off when the Verify passes, and a known shortcut may be mentioned and left.
+- `/bpe:execute-plan` does not check an item off while it knows of a defect in the step's work: it fixes the defect first, and when it cannot (a spec fence, a decision the plan does not settle) it stops, leaves the item unchecked, and tells the user what stands and why.
 
 ### Goal Loop
 
@@ -456,7 +483,7 @@ The decisions behind each release, and the full text of the work package that dr
   A `block` at pass 2 gets a fix round and then pass 3.
   A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
   A `block` at pass 3 stops the run.
-- A fix round fixes only the findings it received, the sites their class findings list, and any `info` finding with a one-line `suggested_fix`.
+- A fix round fixes only the findings it received and the sites their class findings list; it never applies an `info` finding.
   The exception is a repeated class: when a `block` or `warn` finding at pass 2 or 3 carries the `rule` of a finding from an earlier pass of the batch, the fix dispatch carries a `Repeated class: <rule>` line, and the executor finds and fixes every other instance of that cause and names each in `Sites:`.
 - `goal-state.py delta <base> <head> --findings <block> --bound 40` calls a fix confined when the block has no `block` finding, every changed file is named by a finding (its `file`, or the path part of an entry in its `sites`) or is a test path, the fix changed at least one file, and the delta changes 40 lines or fewer (a binary file counts as over the bound).
   `Delta: none` is never confined.
@@ -533,32 +560,60 @@ The decisions behind each release, and the full text of the work package that dr
   A dispatch with no `Mode:` line runs the bundled implement-then-finalize flow with no validator and no `Last verdict:` guard.
 - `bpe/agents/step-executor.md` holds the role, the hard invariants, which mode does what, and the report templates, and points at `step-executor-protocol.md` ("### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure") for procedure.
 - `just loop-eval` (`tests/eval/run_loop_eval.py`, development only, not part of `just check`) runs the loop headless in full mode on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings.
-  Its nine scenarios are a pass-3 `warn` that finalizes (`pass3-warn`), a pass-3 `block` that stops with RESUME (`pass3-block`), a confined fix that finalizes unconfirmed (`confined`), a red finalize that recovers (`red-finalize`), a sweep fix pass (`sweep-fix`), a validator that ends with no report once (`reportless`), a stand-in that leaves an untracked file (`tree-violation`), a second, fresh session after the pass-3 stop (`resume`), and a `warn` the scratch plan forbids fixing (`deferred`).
-  All nine took their paths in live runs on 2026-12-10 and 2026-12-11 (`.ai-sessions/research/loop-eval-0.7.7.md`); `resume` reads as reached on a re-read of its last run's transcripts with a corrected check.
+  Its ten scenarios are a pass-3 `warn` that finalizes (`pass3-warn`), a pass-3 `block` that stops with RESUME (`pass3-block`), a confined fix that finalizes unconfirmed (`confined`), a red finalize that recovers (`red-finalize`), a sweep fix pass (`sweep-fix`), a validator that ends with no report once (`reportless`), a stand-in that leaves an untracked file (`tree-violation`), a second, fresh session after the pass-3 stop (`resume`), a `warn` the scratch plan forbids fixing (`deferred`), and an owner item that reaches the closing list (`owner-item`).
+  All ten took their paths on the first live run on opus on 2026-12-12 (`.ai-sessions/research/loop-eval-0.7.9.md`); the first nine also took theirs in live runs on 2026-12-10 and 2026-12-11 (`.ai-sessions/research/loop-eval-0.7.7.md`).
   A scenario counts as reached only when the transcript shows its path: the verdicts, the delta checks, fix deltas that changed the tree (or, for `deferred`, did not), the red test output, and the scenario's own marks.
   Every scratch plan but `deferred`'s is silent on what the canned findings ask for: a plan that forbids it makes executors decline the fix, which is the path `deferred` takes on purpose.
   The harness reads the orchestrator's Bash commands with a `shlex`-based reader that states what it does not attempt and yields no call for a command it cannot read, and it reads a call's output where the output can settle the question.
   `tests/eval/loop/note-template.md` lists the paths the harness cannot reach, with the reason for each: the `batch-files` and `repo-state` compare statuses, an interrupted executor dispatch and its reset, a mid-batch fresh-context resume, a CHECKPOINT, and step and section modes.
-- Known gap: the playbook's rules (one dispatch at a time, finalize verification, the stops) are enforced only by the orchestrator following prose, tracked in #65 (deferred).
+- Known gap: the playbook's rules (one dispatch at a time, finalize verification, the stops) are enforced only by the orchestrator following prose, covered in part by `rule gates`.
 - The Mermaid diagram of the loop in `bpe/README.md` renders with the Mermaid CLI; it was rendered on 2026-12-10 and needed no change.
 - Known gap: the executor sees a class rule only in a fix round's findings block, so a later implement dispatch is not told about a class an earlier batch fixed, tracked in #68 (deferred).
 - The playbook asks the orchestrator only for bookkeeping that a script records or a later step reads: it never records a validator's agent id or a probes directory by hand, it reads the state and the branch with one `show` call when a context starts, and it runs no delta check whose answer nothing uses (after a `block` verdict, or after a pass-3 fix).
 - A notice that an agent is waiting on its own background work is neither a report nor an interruption, and neither is a completion notice for a report already read.
   A report that arrives from an agent with nothing outstanding to it is a repeat: the orchestrator stops that agent with `TaskStop` and dispatches cold if the batch needs another mode; a reply to a Self-check return or a length-cap resend is never a repeat.
-- A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`, and one still open at pass 3 stops the run); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block, so the commit body and the Follow-Ups record it.
+- A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` with `owner_reason: decision` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`, and one still open at pass 3 stops the run); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block as an owner item with `owner_reason: decision`, so the commit body and the Follow-Ups record it.
 - The playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
-- Planned (no hydra): no finding is parked that the run could fix, so the rule that an `info` finding with a one-line `suggested_fix` is applied in a fix round is gone: such a finding is a `warn` and takes the fix path every `warn` takes (a fix round, then the delta check or the confirm).
+- No finding is parked that the run could fix: a finding with a one-line `suggested_fix` is a `warn` and takes the fix path every `warn` takes (a fix round, then the delta check or the confirm).
   An `info` finding never starts a fix round and is never applied, because by definition it needs the owner.
-  Today a small finding on a pass with no `warn` or `block` is recorded and never fixed.
-- Planned (no hydra): an Implement-Report and a Fix-Report carry a required `Known-defects:` line, which reads `none` or names each defect the executor knows of in its own work.
-  A report that says Ready with anything but `none` on that line, or with no such line, is not accepted: the orchestrator sends the same mode back once with a `Known-defects return:` line that quotes it, as it does for a red Self-check, and a second such report is a Failure.
-  The executor fixes what it knows about before it reports; when it cannot (a fence, a decision), it defers the finding with the conflict as the reason, or returns a Failure, and never reports Ready over it.
-  Today a report may say Ready and mention in passing that something is untested or hard-coded.
-- Planned (no hydra): the orchestrator's closing message, after the sweep ends, holds a `Needs you` list built from the `info` findings of the run's passes: each item with its `owner_reason`, its file, and its message, or the one line `Needs you: nothing.`
+- An Implement-Report and a Fix-Report carry a required `Known-defects:` line, which reads `none` or names each defect in its own work that the executor has neither fixed nor deferred.
+  A report that says Ready with anything but `none` on that line, or with no such line, is not accepted: the orchestrator sends the same mode back once with a `Known-defects return:` line that quotes it, as it does for a red Self-check.
+  There is one send-back per dispatch, of either kind: a report that trips both checks gets one return carrying both lines, and a report that answers a return and still fails either check is a Failure.
+  A returned report repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`.
+  The executor fixes what it knows about before it reports; when it cannot (a fence, a decision), it defers the finding with the conflict as the reason (fix mode), or returns a Failure (implement mode), so a Ready report always reads `none`.
+- Known gap: no live executor has named a defect, so the Known-defects send-back is covered by tests only (`.ai-sessions/research/loop-eval-0.7.9.md`).
+- The orchestrator's closing message holds a `Needs you` list of the run's owner items: a non-empty list opens with the line `Needs you:` and gives each item its `owner_reason`, its file, and its message, and a run with none closes with the one line `Needs you: nothing.`
+  In full and section modes the list is built from the `info` findings of the final sweep's passes, which read the Follow-Ups the branch recorded, so an item the run has since settled is not listed; in step mode it is built from the step's own `info` findings.
   The same items are the only bullets a finalize writes under `## Follow-Ups`, and the orchestrator files nothing.
-  Today the closing message echoes the unpushed log and stops.
-- Planned (no hydra): `just loop-eval` gains a tenth scenario, `owner-item`: the stand-in returns one `info` finding with an `owner_reason`, and the scenario counts as reached when the batch finalizes with no fix round, the closing message holds the `Needs you` list with that item, and no issue was created.
-  Every canned `info` finding in the harness carries an `owner_reason`, and the nine existing scenarios are rerun unchanged.
+- In the `owner-item` scenario the stand-in returns one `info` finding with an `owner_reason`, and the scenario counts as reached when the batch finalizes with no fix round, the closing message holds the `Needs you` list with that item, and no issue was created.
+  The issue check reads `gh issue create`, `gh issue new`, and a `gh api` post to an issues path in the parent session's Bash calls; `tests/eval/loop/note-template.md` lists the forms it does not read.
+  Every canned `info` finding in the harness carries an `owner_reason`.
+
+- Planned (rule gates): `bpe/scripts/validate-report.py --test-cmd <command> [FILE | -]` checks one executor report (an Implement-Report, a Fix-Report, a Finalize-Report, or a `Failure:` block); it reads the kind from the block's first line, and a block with a `Failure:` field is a Failure block. [D-0001]
+  It exits 0 for a report the loop accepts, 1 for one it does not, with one line per problem on stderr, and 2 for bad arguments; a well-formed `Failure:` block exits 0, since the orchestrator stops on it by its kind.
+  A report is not accepted when a field its table in `step-executor-protocol.md` requires is absent, empty, or repeated; when `Known-defects:` reads anything but `none` on a report that says Ready; when a `Self-check:` entry has no exit code or a non-zero one; or when its `Tests:` line fails the comparison with the recorded run.
+  The script reads each report's required fields from the tables in `step-executor-protocol.md` at run time, as `render-artifact.py issue` reads `issue-format.md`, so the reference stays the one home of the report formats.
+  It strips a code fence around the report and leading whitespace on its lines, and a field's value may continue on the lines after it, as `TodoDelta:` does.
+  The bundled flow (a dispatch with no `Mode:` line) has no orchestrator and stays outside the gate.
+- Planned (rule gates): the executor pipes its own report through `validate-report.py` before it sends it and repairs until the script exits 0, and the orchestrator pipes every report through it and branches on the exit code alone. [D-0005]
+  Every executor dispatch (implement, fix, finalize, a cold fallback, and a return) carries a `Test: <command>` line with the run's test command, the one `goal.md` names; the executor runs exactly that string and passes it as `--test-cmd`, so both sides compare against one command.
+  Exit 0 goes on; exit 1 is the one send-back a dispatch allows, in the same mode, with a `Report return:` line that quotes the script's stderr and, for a Fix-Report, the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`, since a cold fallback has no other copy of them; a report that answers a return and still exits 1 is a Failure.
+  Exit 2 is the orchestrator's own error and stops the run.
+  The `Self-check return:` and `Known-defects return:` lines are retired into `Report return:`, and the orchestrator no longer reads the `Self-check:` or `Known-defects:` line itself.
+  An executor that cannot reach exit 0 (a red test it cannot fix, a defect it cannot fix or defer) returns a `Failure:` block.
+  A Verify or a Self-check command whose success would be a non-zero exit is written so that success is exit 0 (`! grep ...`), because the script refuses a non-zero `Self-check:` entry.
+- Planned (rule gates): the executor runs the test command only through `goal-state.py run-tests -- "<command>"`, which takes exactly one argument after `--` (the whole command string, and anything else exits 1 and records nothing), runs it with `bash -c` in the foreground with its output passed through, exits with the command's own exit code, and appends a record to `test_runs` in the state file: the command string unchanged, the exit code, the tree id taken when the command ended, and the time. [D-0006]
+  `validate-report.py` compares a report with the newest record whose command equals `--test-cmd`: the command and the exit code on the `Tests:` line must equal the record's, and on an Implement-Report or a Fix-Report the working tree's id, which the script takes itself when it runs, must equal the record's tree (the report's `Tree:` line holds no tree id).
+  So a run piped through another command, an exit code typed by hand, and an edit made after the last test run are each refused, and a report with no such record is refused too.
+  The executor's procedures put the Self-Check's edits and linters before the recorded run, which is the last step before the report, so routine cleanup does not cost a second run.
+  On a Finalize-Report the script compares the command and the exit code only, because the summary and the commit come after the tests run, and the orchestrator's finalize verification covers the commit.
+  `--shape-only` skips the comparison with the record, for a report read after its run is over, as the loop harness does.
+  `test_runs` is batch-scoped and `start-batch` clears it; a command the harness moves to the background still writes its record when it ends.
+- Planned (rule gates): `just loop-eval` gains an eleventh scenario, `untied-block`: the stand-in returns a block with no `tree` once, and the scenario counts as reached when `validate-findings.py --batch` rejects it (the harness reads the script's stderr text in the call's output), the validator runs again once, and the batch finalizes. [D-0010]
+  The harness pipes every executor report in the transcripts of all eleven scenarios through `validate-report.py --shape-only` and checks that each reported test run has a `run-tests` call between that agent's previous report and this one, and the note records both counts.
+  Its fix-delta reader takes the last Fix-Report of a round, whatever the return was for.
+  The send-back for a report that fails the script is covered by tests only, since the harness has no stand-in executor, and the note says so.
+  The loop eval runs live on opus after the loop and is recorded in `.ai-sessions/research/loop-eval-0.7.10.md`; all eleven scenarios reach their paths.
 
 ### Validation
 
@@ -575,7 +630,7 @@ The decisions behind each release, and the full text of the work package that dr
 - `bpe:validator` reads every changed and untracked file in full.
   It treats `## Step N` entries in `.ai-sessions/implementation-notes.md` as accepted deviations, not findings.
 - Each MCP is loaded with `ToolSearch`.
-  An MCP that will not load becomes an `info` finding with `rule: mcp-unavailable` (its `file` is the section name, or `plan.md`) and a `notes` entry, and the review continues.
+  An MCP that will not load becomes an `info` finding with `rule: mcp-unavailable` and `owner_reason: environment` (its `file` is the section name, or `plan.md`) and a `notes` entry, and the review continues.
   Skills are invoked as "review this diff for domain rules".
   Linters are read from the section's `**Tools:**` block, where a step-level block shadows the section's block.
 - When both `MCPs:` and `Skills:` are empty, the validator picks at most three available tools and names them in `notes`.
@@ -603,7 +658,7 @@ The decisions behind each release, and the full text of the work package that dr
 - Severity follows the evidence, who can reach the defect, and who consumes the file.
   `block` means behavior is wrong, shown by a command and its output or by static proof, and reachable by a user or a producer the spec or plan names.
   `warn` means something written is wrong while behavior is right, or a declared tool's rule is broken with no behavior change.
-  `info` means not reachable, outside the step, an unshown suspicion, or a preference, and never starts a fix round.
+  `info` means the finding needs the owner, under the owner-only rule below, and never starts a fix round.
 - A finding whose evidence shows wrong, reachable behavior is never graded below `block`.
   The plugin ships no catalog of defect types.
 - A linter hit is a `warn` unless its output shows wrong, reachable behavior, and then it is a `block` with the linter command as evidence.
@@ -623,7 +678,7 @@ The decisions behind each release, and the full text of the work package that dr
   It uses the union of every section's Tools block plus the prompt's lists, reports `"validator": "bpe:final-validator"`, and runs even when every section is `Tools: none`.
 - At pass 1 the final sweep is an attack pass.
   It tries to break each new or changed entry point with overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
-  It also checks every `## Follow-Ups` bullet in session summaries the branch added: a bullet that still holds is reported at the severity its reach earns, and one that no longer holds is dropped.
+  It also checks every `## Follow-Ups` bullet in session summaries the branch added: a bullet that no longer holds is dropped, and one that still holds is reported once under the Follow-Ups rule below.
   It also reads every `Unconfirmed deltas:` pair in full, skipping (and naming in `notes`) a pair git cannot resolve or one that touches no file in the branch diff.
 - Final sweep verdicts:
   A clean or info-only pass 1 ends the sweep with no fix round.
@@ -636,23 +691,27 @@ The decisions behind each release, and the full text of the work package that dr
 - A finished sweep removes its probes directories and saved blocks and empties `unconfirmed_deltas`; a sweep that stops leaves the list for the resumed sweep.
   A rerun after either sweep commit landed makes no second commit unless it finds a fix to make or an `info` finding not already a bullet.
 - `bpe/agents/validator.md` names the inputs and the output format and points at "### Procedure" in `validator-protocol.md` for the procedure; `bpe/agents/final-validator.md` lists only how it differs from `bpe:validator` and points at the protocol's "## Final Sweep" for its tasks.
-- Known gap: `validate-findings.py` does not reject a `block` finding with no `rule`, although the agents require one, tracked in #65 (deferred).
-- Planned (no hydra): `info` is owner-only: a finding is `info` only when it needs the owner, and it carries a required `owner_reason` with one of three values.
+- Known gap: `validate-findings.py` does not reject a `block` finding with no `rule`, although the agents require one, covered by `rule gates`.
+- `info` is owner-only: a finding is `info` only when it needs the owner, and it carries a required `owner_reason` with one of three values.
   `pre-existing-large` is a defect that was there before the run and whose fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.
-  `decision` is a question the spec does not settle, or a fix that would break the plan step or a fence (a deferral a confirm upheld lands here).
+  `decision` is a question the spec does not settle, or a fix that would break the plan step or a fence (a deferral a confirm upheld lands here, and so does one no pass ruled on).
   `environment` is a declared tool that could not run (`rule: mcp-unavailable`).
   The finding's `message` says why in the validator's words, and `validate-findings.py` rejects an `info` finding with no `owner_reason`, or with another value, as a structural error (exit 1).
-  Today `info` means not reachable, outside the step, an unshown suspicion, or a preference, and carries no reason.
-- Planned (no hydra): every other defect is at least a `warn`, however minor, when either of two tests holds: the run introduced it, or its fix is small.
+- Every other defect is at least a `warn`, however minor, when either of two tests holds: the run introduced it, or its fix is small.
   The run introduced a defect when it sits in lines the diff under review adds or changes (`git diff HEAD` for a batch, the branch diff for the sweep).
   A pre-existing defect's fix is small when it stays inside files the batch already touched, or when the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence.
   Severity above `warn` is graded as before, by the evidence, the reach, and who consumes the file.
-  Today a trailing space, a stale sentence, or a self-contradicting message the run added is an `info` and is parked.
-- Planned (no hydra): a preference is not a finding and is not reported.
+- A preference is not a finding and is not reported.
   A suspicion the validator has not shown is probed until it is a `warn` or a `block` with evidence, or it goes in `notes` and nowhere else; it never becomes a Follow-Up.
-- Planned (no hydra): the final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, because owner reasons come first at the sweep as everywhere; one whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other.
-  Today the sweep reports a still-true bullet at the severity its reach earns, so a parked small finding comes back as a new one.
-- Planned (no hydra): a linter-sourced finding follows the same rule: it is a `warn` or a `block`, never an `info`.
+- The final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, because owner reasons come first at the sweep as everywhere; one whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other.
+- A linter-sourced finding follows the same rule: it is a `warn` or a `block`, never an `info`.
+
+- Planned (rule gates): a goal run checks a findings block with `validate-findings.py --batch <name>`, which requires `tree` and requires `batch` to equal `<name>` (`sweep` for the final sweep). [D-0001]
+  A block that fails only that check exits 4, with the missing or differing key named on stderr; every other exit code is unchanged, and without the flag both keys stay optional, so the validator eval and a run by hand are not affected.
+  A validator whose dispatch carries a `Batch:` line runs the script with the flag before it returns and repairs the block.
+  The orchestrator runs it with the flag on every block, and exit 4 takes the path an untied block takes: the block is dropped and the validator runs again once.
+  A pass has one such rerun: an exit-4 block and a stale or untied block from `check-block` count together, and the second of either kind is a Failure.
+- Planned (rule gates): `validate-findings.py` rejects a `block` finding with no `rule` as a structural error (exit 1), with or without the flag. [D-0013]
 
 ### Artifact Gate Hooks
 
@@ -676,6 +735,20 @@ The decisions behind each release, and the full text of the work package that dr
   A live check on 2026-12-11, two Sonnet sessions in scratch repos, confirmed both, and that a repo with no spec gets nothing (`.ai-sessions/research/artifact-hook-0.7.8.md`).
 - Tests drive the hook script with JSON on stdin in scratch git repos: a strict spec with a failure (reported, then blocked at stop, then let through on the second stop), a legacy spec (silent), a repo with no spec and a `plan.md` (silent), a non-git directory (silent), a spec under `.ai-sessions/` (silent), a spec replaced through `cp` (blocked at stop), and a clean tree with a failing committed spec (silent at stop).
 - Known gap: no run has covered a spec put in place through Bash in a live session, or the hook inside a `/bpe:goal` run, where the `/goal` evaluator is a Stop hook too.
+
+### Stale Install Warning
+
+- Planned (rule gates): `bpe/hooks/install-check.py` is a `SessionStart` command hook, registered in `bpe/hooks/hooks.json` with a 10-second timeout and documented in `bpe/hooks/install-check.md`. [D-0007]
+- Planned (rule gates): it compares the `version` in the running plugin's `.claude-plugin/plugin.json` with the `version` of the same plugin in the marketplace checkout, and makes no network call.
+  The running plugin's root is `${CLAUDE_PLUGIN_ROOT}`, whose path under the plugins cache names the marketplace; the checkout is that marketplace's `installLocation` in `~/.claude/plugins/known_marketplaces.json`, and the plugin's directory there is its `source` in the checkout's `.claude-plugin/marketplace.json`.
+  Versions compare as tuples of integers.
+- Planned (rule gates): in a BPE repo (the same test `artifact-check` uses), when the checkout's version is newer, the hook shows the user one line that names both versions and the command `claude plugin update <plugin>@<marketplace>` (`bpe@bpe` for this plugin), and gives the model the same line as context, with a sentence saying that a rule quoted from the installed copy may be out of date. [D-0007]
+- Planned (rule gates): it prints nothing and exits 0 when the versions are equal or the installed one is newer, when either file is missing or does not parse, when the plugin root is not under the plugins cache (a `--plugin-dir` session), outside a BPE repo, and on any exception.
+  It can warn only from the release that ships it onward, since an older installed copy has no such hook.
+  Its reach is limited: `claude plugin update` refreshes the checkout and the plugin together, so the warning fires only after a marketplace refresh that did not update the plugin, and with no network call it cannot see a release the checkout does not hold.
+  `SessionStart` also fires after `/clear` and a compaction, so a long session may see the line again.
+- Planned (rule gates): assumption: a `SessionStart` command hook shows the user a line through `systemMessage` and reaches the model through `hookSpecificOutput.additionalContext`, both in one JSON object on stdout; a live check in a scratch repo confirms both before the release, as the 2026-12-11 check did for `artifact-check`, and is recorded in `.ai-sessions/research/install-check-0.7.10.md`.
+  Tests drive the script with a hook event on stdin and a scratch plugins directory: a newer checkout (one line to each reader), equal versions, a missing checkout, an unparsable version, a `--plugin-dir` root, and a repo with no spec (silent in each).
 
 ### Context Checkpoint
 
@@ -766,7 +839,7 @@ The decisions behind each release, and the full text of the work package that dr
 - A summary holds a header (Date, Duration, Conversation Turns, Estimated Cost, Model), then Key Actions, a Prompt Inventory table (prompt, action, outcome), Efficiency Insights, Process Improvements, Observations, and Suggested Skills for Next Session.
 - `## Goal Context` appears only when a `/goal` ran in the session, with Condition, Mode (`step`, `section`, or `full`), Outcome (`converged`, `cleared by user`, `failed: <reason>`, or spun without converging), Turn count, Subagent dispatches, and Steps completed.
   An unknowable field is left out.
-- `## Follow-Ups` appears only when the dispatch carried `info` findings, one bullet per finding as `<file>[:<line>] (<rule>): <message>`.
+- `## Follow-Ups` appears only when the dispatch carried `info` findings, one bullet per finding as `<file>[:<line>] (<rule>, <owner_reason>): <message>`.
 - `## Suggested Skills for Next Session` lists the skills the next step needs, not the ones this session happened to load, and is left out only when the next session needs none.
   `/bpe:execute-plan` invokes those skills in addition to the ones it picks itself.
 - When `.ai-sessions/implementation-notes.md` has a `## Step <N>` section for the step the summary covers, its bullets become a `## Deviations from Plan` section, and that section is removed from the notes file, which is deleted when it has no sections left.
@@ -787,9 +860,8 @@ The decisions behind each release, and the full text of the work package that dr
 - `/bpe:handoff continue` reads a handoff (asking which when several exist, newest by default), summarizes it, invokes its suggested skills, and waits for the user to confirm direction; it never deletes the file.
 - `/bpe:handoff close` deletes a handoff only on explicit confirmation and leaves any others in place.
 - `/bpe:execute-plan` does not read handoffs itself; it points the user at `/bpe:handoff continue` when one is present.
-- Planned (no hydra): `## Follow-Ups` holds only owner items, one bullet per `info` finding as `<file>[:<line>] (<rule>, <owner_reason>): <message>`; a summary never lists under it something the run could have fixed.
+- `## Follow-Ups` holds only owner items; a summary never lists under it something the run could have fixed.
   `/bpe:session-summary` run by hand follows the same rule for what the session left: it names a defect the session introduced as unfinished work under Key Actions, not as a follow-up, and suggests fixing it before the commit.
-  Today any `info` finding becomes a Follow-Ups bullet.
 
 ### Lessons
 
@@ -818,8 +890,7 @@ The decisions behind each release, and the full text of the work package that dr
 - On the brainstorm route with an existing `spec.md` it enters brainstorm merge mode scoped to the issue.
 - On the plan route with a spec whose Goals has a Feature Status table, it first writes the change as `Planned (ITEM):` sentences and a new `**Upcoming:**` item named for the change (never for the issue number alone), checks the scratch spec with `check-artifacts.py`, shows the diff, and replaces `spec.md` only after confirmation, then plans that item.
   Without such a table, or without a spec, it plans from the issue directly.
-- Planned (no hydra): `/bpe:new-issue` and `/bpe:gh-issue` are for work the owner asked to track, and no skill proposes filing an issue for a defect the current work introduced or could fix in a few lines; `bpe/references/issue-format.md` states the rule once and the skills point at it.
-  Today nothing says when an issue is the wrong tool.
+- `/bpe:new-issue` and `/bpe:gh-issue` are for work the owner asked to track, and no skill proposes filing an issue for a defect the current work introduced or could fix in a few lines; `bpe/references/issue-format.md` states the rule once and the skills point at it.
 
 ### Setup and Model Tiers
 
@@ -837,15 +908,15 @@ The decisions behind each release, and the full text of the work package that dr
 
 ### Validator Eval
 
-- Development only: `tests/eval/` and `tests/fixtures/seeded/` do not ship, and a run measures the repo copy of `bpe:validator` against four seeded fixtures with known answers.
+- Development only: `tests/eval/` and `tests/fixtures/seeded/` do not ship, and a run measures the repo copy of `bpe:validator` against five seeded fixtures with known answers.
 - The fixtures share a clean base project, `tally` (a stdlib CLI that sums `name,amount` CSV rows), and plant defects only in `.patch` files.
   A scratch repo commits the base, commits each `setup` patch, and applies `change.patch` uncommitted.
-- `first-review` (review pass): an unchecked-`int()` class at two sites in `tally/by_name.py` (lines 32 and 57) as one `block`, a double sum at line 74 as `block`, a stale README line as `warn`, and an unreachable divide by zero at line 109 that must stay at `info` or below.
+- `first-review` (review pass): an unchecked-`int()` class at two sites in `tally/by_name.py` (lines 32 and 57) as one `block`, a double sum at line 74 as `block`, a stale README line as `warn`, and an unreachable divide by zero at line 109 that must draw no finding (a cap of `none`).
 - `fix-regression` (confirm pass over a committed copy of first-review's change): the fix drops negative amounts, and the validator must report `tally/ledger.py` line 81 as `block`.
 - `nit-behavior` (confirm pass): a README typo fix that also changes the empty-file exit code from 0 to 1, which the validator must report at `tally/cli.py` line 46 as `block`.
-- `key.json` holds `pass` (`review` or `confirm`), `setup`, `previous_findings` (confirm only, valid under `validate-findings.py`), `expected` items (`id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, optional `reference_fix`), and `forbidden` items (`id`, `file`, `line`, `max_severity`).
+- `key.json` holds `pass` (`review` or `confirm`), `setup`, `previous_findings` (confirm only, valid under `validate-findings.py`), `expected` items (`id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, and `owner_reason`), and `forbidden` items (`id`, `file`, `max_severity`, optional `line`).
   Each `probe` exits non-zero while its defect is present and 0 after its reference fix.
-- Scoring: an instance item matches a finding in the same file within 3 lines at the same severity; a class item matches a `class` finding at the same severity that lists every site; a finding with only `sites_command` always misses; a forbidden item is violated by a finding on it above `max_severity`; extras never fail; a score passes with no misses and no violations.
+- Scoring: an instance item matches a finding in the same file within 3 lines at the same severity (at or above it when the item carries `min_severity`), carrying the item's `owner_reason` when it names one; a class item matches a `class` finding at the same severity that lists every site; a finding with only `sites_command` always misses; a forbidden item is violated by a finding on it above `max_severity`, where `none` forbids any finding and an item with no `line` covers its whole file; extras never fail; a score passes with no misses and no violations.
 - A run builds the scratch repo, records it with `goal-state.py snapshot`, runs `claude -p --plugin-dir ./bpe --model <name> --agent bpe:validator` with the installed `bpe@bpe` disabled for that child process only, extracts and schema-checks the findings block, scores it, and runs `goal-state.py compare`.
   A `claude` whose `--help` lists no `--agent` option is a setup problem, and the script exits 2, in a dry run too.
   A good run passes the key and leaves the tree untouched.
@@ -860,10 +931,32 @@ The decisions behind each release, and the full text of the work package that dr
   The validator reads its linters from the dispatch's `Linters:` field, with plan.md as the fallback, which is what lets a scratch repo with no plan.md declare one.
 - `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable; both default to `opus`.
 - On 2026-12-10 a live run on opus was good on 12 of 12 runs, 3 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.7.md`).
-- Planned (no hydra): a fifth fixture, `fix-now` (review pass), measures the grading rule: its diff holds a trivial defect the diff introduces, a small pre-existing defect in a file the diff touches, and a large pre-existing defect in code the diff does not touch.
+- `fix-now` (review pass) measures the grading rule: its diff holds a trivial defect the diff introduces, a small pre-existing defect in a file the diff touches, and a large pre-existing defect in code the diff does not touch.
   Its key expects a `warn` or above for each of the first two and caps the third at `info` across its whole file, so a run is good when both fix-now defects are found and nothing at the large one is graded above `info`; reporting the large one as `info` with any owner reason is good, and so is not reporting it, because the defect fits two owner reasons and nothing in the reviewed diff leads to it.
-  The other four keys are updated so that every `info` they hold carries an `owner_reason`.
-- Planned (no hydra): both evals run live on opus after the loop, and the results are recorded in `.ai-sessions/research/` notes for 0.7.9: the validator eval good on at least 2 of 3 runs for each of the five fixtures, and the loop eval reaching all ten scenarios' paths.
+  No shipped key uses `owner_reason` on an expected item; the scorer keeps it for a key that needs an owner item to be required.
+- On 2026-12-12 a live run on opus was good on 14 of 15 runs and on at least 2 of 3 for each of the five fixtures: `fix-now` was 3 of 3, and one first-review run reported the class defect as a single instance (`.ai-sessions/research/validator-eval-0.7.9.md`).
+
+- Planned (rule gates): the validator eval runs live on opus after the loop with the five fixtures unchanged, and the result is recorded in `.ai-sessions/research/validator-eval-0.7.10.md`: at least 2 good runs of 3 for each fixture. [D-0010]
+
+### Rule Inventory
+
+- Planned (rule gates): `tests/rules/inventory.json` is the one committed inventory of every rule the skills, references, agents, templates, and hook docs state (`bpe/skills/*/SKILL.md`, `bpe/references/*.md`, `bpe/agents/*.md`, the files in `bpe/templates/`, and `bpe/hooks/*.md`); it is development material and does not ship. [D-0001] [D-0002] [D-0015]
+- Planned (rule gates): a row is one normative statement: a must, a never, an only, an exactly, a required field or format, or a numbered procedure step that can be done wrong. [D-0003]
+  Each row has `id` (kebab-case, unique), `source` (the file's repo path), `section`, `quote`, and `class`: `enforced` (by code), `checkable` (a script could check it and only prose does), or `judgment` (it needs a reader).
+  `section` is the heading line as written, with its `#` marks, or an empty string for text before the file's first heading (frontmatter and an intro); where a file repeats a heading line, the row adds `occurrence` (2 for the second, and so on).
+  `quote` is an exact substring of the source, at least 20 characters long, that occurs exactly once in the file and sits under the section the row names.
+  An `enforced` row has `gate`: a script path with an optional rule name (`bpe/scripts/check-artifacts.py:plan-step-order`) or a test (`tests/test_x.py::test_name`); the gate fails when the rule is broken, so a test that only pins the sentence's wording is not a gate.
+  A `checkable` row has `decision`, which reads `not-gated` with a `reason`, or `owner` with a `reason` and an `evidence` path or issue number; a `judgment` row has a `reason`.
+  A top-level `no_rules` list names each section (`source`, `section`, and `occurrence` where needed) that was read and states no rule.
+- Planned (rule gates): `tests/test_rule_inventory.py`, part of `just check`, fails when a row's source file is gone, its quote is no longer in that file exactly once and under its section, its quote is under 20 characters, its section is not a heading of that file, its class is not one of the three, its gate names a script, rule, or test that does not exist, a `checkable` row has no decision, an `owner` row's evidence does not exist, or an id repeats. [D-0002]
+  It also fails when a `##` or `###` section of a covered file, read outside code fences, has neither a row nor a `no_rules` entry, so a new section cannot go unread and a changed sentence forces the inventory to change with it; the text before a file's first heading needs no entry. [D-0003]
+- Planned (rule gates): `tests/rules/render_inventory.py` renders the JSON as `tests/rules/inventory.md`, one table per source file, a test keeps the committed view byte-identical to the script's output, and `tests/rules/README.md` documents the keys, the classes, and the gating criteria. [D-0002]
+- Planned (rule gates): the gating criteria: a `checkable` rule fits when a script can decide it by exact comparison from an artifact, a report, or state that already exists; the check can run at a point that already runs (a script a skill or the orchestrator already calls, the `artifact-check` hook, or a test) without denying a tool call; and a recorded run broke it, cited as a session summary, an eval note, or an issue. [D-0004]
+  A rule that meets the first two and has no recorded failure gets `not-gated` with the reason "no recorded failure".
+- Planned (rule gates): the four gates this item builds (the report gate with its recorded test run, `tree` and `batch` in a goal run's findings block, the stale-install warning, and the decision ids) are `enforced` rows; every other `checkable` rule gets a decision, and one that fits the gating criteria is an `owner` row. [D-0001]
+  An `owner` row is never added to the plan's scope and no issue is filed for it.
+  `tests/rules/render_inventory.py --owner` prints the `owner` rows as a `Needs you` list, and the session that ran the loop puts that list in its closing message and in the pull request; a validator may also report a row as an `info` finding with `owner_reason: decision`, and the list is the inventory's either way.
+- Planned (rule gates): #65 is closed by the release's pull request, which says that the issue's last criterion (one issue filed per package) is replaced by the recorded decisions and the `Needs you` list. [D-0001]
 
 ## Non-goals
 
@@ -879,6 +972,9 @@ The decisions behind each release, and the full text of the work package that dr
 - An orchestrator that clears or compacts its own context. Only the user runs `/clear`.
 - A hook that denies or rewrites a write before it lands: an artifact change often takes several edits, so the gate is at the end of the turn and never on a single call.
 - Filing an issue automatically for an owner item: an issue exists only when the owner asks for one.
+- A hook that refuses a `sleep` or a timer in an executor's command, or denies any other tool call: the report gate catches what such a command would hide. [D-0001] [D-0013]
+- A network call from a hook or a script to find the latest release: the stale-install warning reads the local marketplace checkout only. [D-0013]
+- Updating the installed plugin automatically: the warning names the command and the owner runs it. [D-0013]
 
 ## Component boundaries
 
