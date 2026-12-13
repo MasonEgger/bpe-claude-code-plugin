@@ -44,5 +44,9 @@ disable-model-invocation: true
 
    A violation is not something to patch around. Stop, report exactly which fence and which files, leave @todo.md unchecked, and ask the user; the fix is a spec change (promote the Deferred item, amend the Invariant) or a plan change, and it is theirs to make.
 9. **Update documentation as specified** in the @plan.md prompts for this step
-10. Update @todo.md and mark off the item that was completed
-11. Ask the user if there is anything else they want you to do or review for this session.
+10. **Do not check the item off over a known defect.**
+    Before you update @todo.md, name to yourself any defect you know of in the step's work: an untested path, a hard-coded value the step should have made real, a case the step's text asks for and the code skips.
+    Fix each one first.
+    When one cannot be fixed (a spec fence, a decision the plan does not settle), stop, leave the item unchecked, and tell the user what stands and why.
+11. Update @todo.md and mark off the item that was completed
+12. Ask the user if there is anything else they want you to do or review for this session.

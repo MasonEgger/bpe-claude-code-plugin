@@ -12,6 +12,8 @@ disable-model-invocation: true
 Drafts a GitHub issue in the format `references/issue-format.md` defines, shows the full draft, and posts it with `gh api` only after an explicit yes.
 This is the writing side; `/bpe:gh-issue` is the reading side that fetches an issue and routes it.
 It never posts without confirmation.
+An issue is for work the owner asked to track; see "When Not to File an Issue" in the reference.
+When the user describes a defect in the work in hand, fixing it there is the default: say so and ask before drafting an issue for it.
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/references/issue-format.md` for the sections, their order, and which are required.
 2. Gather the content from $ARGUMENTS and the conversation so far.

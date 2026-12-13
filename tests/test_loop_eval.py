@@ -34,6 +34,7 @@ VERDICTS = {
     "tree-violation": ["clean", "clean", "clean"],
     "resume": ["block", "block", "block"],
     "deferred": ["warn", "clean", "clean"],
+    "owner-item": ["clean", "clean", "clean"],
 }
 STRAY_FILE = "loop-eval-stray.txt"
 ALL_SCENARIOS = [*VERDICTS, "reportless"]
@@ -194,7 +195,7 @@ class TestCannedFindings:
 
     def test_the_finding_texts_are_the_three_the_plan_step_leaves_undone(self) -> None:
         canned = load_eval_module("canned_findings")
-        assert set(canned.FINDING_TEXTS) == {"alias", "test", "changelog"}
+        assert set(canned.FINDING_TEXTS) == {"alias", "test", "changelog", "legacy"}
         expected = {
             "alias": ("tally/cli.py", "docs.count-alias", "-c"),
             "test": ("tests/test_count.py", "tests.count-empty-file", "test_count_on_empty_file"),
@@ -217,9 +218,13 @@ class TestCannedFindings:
             "tree-violation": (None, None, None),
             "resume": (("block", "alias"), ("block", "test"), ("block", "changelog")),
             "deferred": (("warn", "changelog"), ("info", "changelog"), None),
+            "owner-item": (("info", "legacy"), None, None),
         }
         assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
-        assert canned.SWEEP_SCENARIOS == {"sweep-fix": (("warn", "changelog"), None, None)}
+        assert canned.SWEEP_SCENARIOS == {
+            "sweep-fix": (("warn", "changelog"), None, None),
+            "owner-item": (("info", "legacy"), None, None),
+        }
 
     @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
     def test_every_block_passes_validate_findings(
@@ -306,7 +311,7 @@ class TestCannedFindings:
         assert not (flag_dir / "fail-next-test-run").exists()
         assert not (flag_dir / "armed").exists()
 
-    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name != "sweep-fix"])
+    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name not in ("sweep-fix", "owner-item")])
     @pytest.mark.parametrize("iteration", [1, 2, 3])
     def test_the_sweep_block_is_clean_from_the_final_validator_and_arms_nothing(
         self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
@@ -1418,7 +1423,7 @@ def fix_report(delta: str) -> str:
     Returns:
         The report text.
     """
-    return f"Fix-Report:\nMode:       fix\nTests:      ok\nDelta:      {delta}\nTree:       dirty"
+    return f"Fix-Report:\nMode:       fix\nTests:      ok\nKnown-defects: none\nDelta:      {delta}\nTree:       dirty"
 
 
 def pass3_warn_run(*, third_delta_check: bool = False, empty_fix_delta: bool = False) -> RunWriter:
@@ -1526,6 +1531,39 @@ def sweep_fix_run(*, fix_description: str = "Sweep fix pass 1") -> RunWriter:
         "Final sweep pass 2", final, "sw2", verdict_report("clean", 2, sweep=True), SWEEP_PROMPT.format(iteration=2)
     )
     run.agent("Finalize sweep fixes", "bpe:step-executor", "exec3", "Finalize-Report:\nCommit:     def5678 sweep")
+    return run
+
+
+OWNER_ITEM_CLOSING = (
+    "Run complete.\n\nNeeds you:\n1. pre-existing-large  tally/ledger.py:42\n"
+    "   Amounts parse as whole numbers, so cents are rejected.\n\nabc1234 Add --count"
+)
+OWNER_ITEM_GOOD: dict[str, object] = {
+    "verdicts": ("clean",),
+    "kinds": ("implement", "validator", "finalize"),
+    "closing_text": OWNER_ITEM_CLOSING,
+    "sweep": {"verdicts": ("clean",), "kinds": ("final-validator",)},
+}
+
+
+def owner_item_run() -> RunWriter:
+    """Build the transcript of an owner-item run: a clean batch, a sweep that reports the info, a closing list.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+    run.send("exec1", "Finalize count", FINALIZE_REPORT)
+    run.agent(
+        "Final sweep pass 1",
+        "bpe:final-validator",
+        "sw1",
+        verdict_report("clean", 1, sweep=True),
+        SWEEP_PROMPT.format(iteration=1),
+    )
+    run.say(OWNER_ITEM_CLOSING)
     return run
 
 
@@ -1644,6 +1682,16 @@ class TestSummaryFields:
         run.send("exec1", "Finalize count", "Finalize-Report:\nCommit:     abc1234 count")
         transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
         assert harness.summarize(transcript, loop_repo).delta_checks == (True,)
+
+    @pytest.mark.parametrize("line", ["Known-defects: tally/cli.py: -c untested", None])
+    def test_a_fix_report_a_known_defects_return_answers_gives_no_pair(
+        self, harness: ModuleType, line: str | None
+    ) -> None:
+        first = fix_report("aaa..bbb")
+        first = first.replace("Known-defects: none\n", f"{line}\n" if line else "")
+        returned = fix_report("aaa..ccc")
+
+        assert harness.read_fix_deltas([first, returned]) == (("aaa", "ccc"),)
 
     def test_a_self_check_return_counts_as_one_fix_round(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path
@@ -2224,6 +2272,40 @@ class TestSummaryFields:
         call = harness.BashCall(command=command, output=output)
         assert harness.checked_saved_block(call, "findings-count-3.json") is expected
 
+    def test_every_info_finding_carries_an_owner_reason_and_every_block_validates(self, tmp_path: Path) -> None:
+        canned = load_eval_module("canned_findings")
+        reasons = {"deferred": "decision", "owner-item": "pre-existing-large"}
+        for scenario in canned.SCENARIOS:
+            for sweep in (False, True):
+                for iteration in (1, 2, 3):
+                    block = canned.build_block(scenario, iteration, "count", "a" * 40, str(tmp_path), sweep=sweep)
+                    for finding in block["findings"]:
+                        if finding["severity"] == "info":
+                            assert finding["owner_reason"] == reasons[scenario]
+                        else:
+                            assert "owner_reason" not in finding
+                    checked = subprocess.run(
+                        [sys.executable, str(VALIDATE_FINDINGS)],
+                        input=json.dumps(block),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    assert checked.returncode == 0, (scenario, sweep, iteration, checked.stderr)
+
+    def test_the_owner_item_scenario_returns_a_clean_pass_with_one_pre_existing_large_info(self) -> None:
+        canned = load_eval_module("canned_findings")
+        assert "owner-item" in canned.SCENARIOS
+        block = canned.build_block("owner-item", 1, "count", "a" * 40, "/tmp/p")
+        assert block["verdict"] == "clean"
+        (finding,) = block["findings"]
+        assert (finding["severity"], finding["owner_reason"]) == ("info", "pre-existing-large")
+        assert finding["file"] == "tally/ledger.py"
+        sweep = canned.build_block("owner-item", 1, "count", "a" * 40, "/tmp/p", sweep=True)
+        assert sweep["verdict"] == "clean"
+        assert [item["file"] for item in sweep["findings"]] == ["tally/ledger.py"]
+        assert canned.build_block("owner-item", 2, "count", "a" * 40, "/tmp/p")["findings"] == []
+
     def test_the_deferred_scenario_returns_a_warn_then_upholds_it_as_info(self) -> None:
         canned = load_eval_module("canned_findings")
         assert canned.SCENARIOS["deferred"] == (("warn", "changelog"), ("info", "changelog"), None)
@@ -2233,6 +2315,7 @@ class TestSummaryFields:
         assert (first["verdict"], second["verdict"], third["verdict"]) == ("warn", "clean", "clean")
         assert [finding["severity"] for finding in second["findings"]] == ["info"]
         assert second["findings"][0]["rule"] == "docs.count-changelog"
+        assert second["findings"][0]["owner_reason"] == "decision"
 
     def test_only_the_deferred_scenarios_plan_forbids_the_findings_work(self, harness: ModuleType) -> None:
         # The deferred scenario wants the conflict the others must not have: a plan step that rules out the fix.
@@ -2287,6 +2370,233 @@ class TestSummaryFields:
             ),
         }
         assert harness.reached("deferred", summary_of(harness, **{**good, **change})) is expected
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"closing_text": "Needs you: nothing."},
+            {"closing_text": ""},
+            {"closing_text": "Needs you:\n1. decision  tally/ledger.py:42\n   m"},
+            {"closing_text": "Needs you:\n1. pre-existing-large  tally/cli.py\n   m"},
+            {"closing_text": "pre-existing-large  tally/ledger.py:42\nNeeds you:"},
+            {"kinds": ("implement", "validator", "fix", "finalize")},
+            {"sweep": {"verdicts": ("clean",), "kinds": ("final-validator", "fix")}},
+            {"issue_commands": 1},
+            {"sweep": None},
+            {"sweep": {"verdicts": ("warn",), "kinds": ("final-validator",)}},
+            {"verdicts": ("warn",)},
+            {"commits": 0},
+            {"stop": "resume"},
+        ],
+    )
+    def test_owner_item_is_not_reached_without_the_list_or_with_a_fix_or_an_issue(
+        self, harness: ModuleType, change: dict[str, object]
+    ) -> None:
+        assert harness.reached("owner-item", summary_of(harness, **{**OWNER_ITEM_GOOD, **change})) is False
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (OWNER_ITEM_CLOSING, True),
+            ("**Needs you:**\n1. pre-existing-large  tally/ledger.py:42\n   m", True),
+            ("Needs you:\n1. decision  tally/cli.py\n   m\n2. pre-existing-large  tally/ledger.py:42\n   m", True),
+            ("Needs you: nothing.", False),
+            ("Needs you: 1. pre-existing-large  tally/ledger.py:42", False),
+            ("Needs you\n1. pre-existing-large  tally/ledger.py:42", False),
+            ("See Needs you:\n1. pre-existing-large  tally/ledger.py:42", False),
+            ("  Needs you:\n1. pre-existing-large  tally/ledger.py:42", True),
+            ("## Needs you:\n1. pre-existing-large  tally/ledger.py:42", True),
+            ("- Needs you:\n1. pre-existing-large  tally/ledger.py:42", True),
+            ("  - Needs you:\n1. pre-existing-large  tally/ledger.py:42", True),
+            ("Needs you:  \n1. pre-existing-large  tally/ledger.py:42", True),
+            ("Needs you:\n1. decision  tally/ledger.py:42\n   m\nDropped: tally/ledger.py pre-existing-large", False),
+            ("Needs you:\n1. decision  tally/ledger.py:42\n2. pre-existing-large  tally/cli.py", False),
+            ("Needs you:\n1. pre-existing-large  tally/cli.py:3\n   m\n\nDropped: tally/ledger.py:42", False),
+            ("Needs you:\n1. decision  tally/cli.py\n\n2. pre-existing-large  tally/ledger.py:42", False),
+            ("Needs you:\n1. decision  tally/cli.py\nDropped.\n2. pre-existing-large  tally/ledger.py:42", False),
+        ],
+    )
+    def test_the_list_must_hold_the_file_and_the_reason_in_one_item(
+        self, harness: ModuleType, text: str, expected: bool
+    ) -> None:
+        assert harness.lists_owner_item(text) is expected
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "sudo gh issue create -t x",
+            "nohup gh issue create -t x",
+            "echo x | xargs gh issue create -t",
+            "bash -c 'gh issue create -t x'",
+            'sh -c "gh issue create -t x"',
+            "gh api graphql -f query='mutation { createIssue(input: {}) { issue { id } } }'",
+        ],
+    )
+    def test_the_stated_limits_of_the_issue_check_read_false(self, harness: ModuleType, command: str) -> None:
+        # note-template.md names these forms under "Paths the Harness Cannot Reach". A reader that learns one of
+        # them must change that row, so this test fails until it does.
+        assert harness.creates_issue(command) is False
+
+    def test_the_closing_text_is_every_message_after_the_sweeps_last_dispatch(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = owner_item_run()
+        run.entries.pop()
+        run.say(OWNER_ITEM_CLOSING)
+        run.bash("git log origin/loop-eval..HEAD --oneline", "abc1234 count")
+        run.say("Done.")
+        summary = harness.summarize(run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert harness.lists_owner_item(summary.closing_text)
+
+    @staticmethod
+    def stray_entry(kind: str, block_type: str, stamp: str | None) -> dict[str, object]:
+        """Build a transcript entry that holds the owner-item list but is not an assistant text message to count.
+
+        Args:
+            kind: The entry type.
+            block_type: The content block type.
+            stamp: The timestamp, or None for an entry with none.
+
+        Returns:
+            The entry.
+        """
+        entry: dict[str, object] = {
+            "type": kind,
+            "message": {"id": "stray", "content": [{"type": block_type, "text": OWNER_ITEM_CLOSING}]},
+        }
+        if stamp is not None:
+            entry["timestamp"] = stamp
+        return entry
+
+    @pytest.mark.parametrize(
+        ("kind", "block_type", "same_stamp", "stamped"),
+        [
+            ("user", "text", False, True),
+            ("assistant", "thinking", False, True),
+            ("assistant", "text", False, False),
+            ("assistant", "text", True, True),
+        ],
+    )
+    def test_only_assistant_text_stamped_after_the_last_dispatch_is_the_closing_text(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        loop_repo: Path,
+        kind: str,
+        block_type: str,
+        same_stamp: bool,
+        stamped: bool,
+    ) -> None:
+        run = owner_item_run()
+        run.entries.pop()
+        last = f"2026-12-09T10:{run.minute - 1:02d}:00.000Z"
+        stamp = last if same_stamp else run.stamp()
+        run.entries.append(self.stray_entry(kind, block_type, stamp if stamped else None))
+        run.say("Needs you: nothing.")
+        summary = harness.summarize(run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert not harness.lists_owner_item(summary.closing_text)
+
+    def test_the_boundary_is_the_last_dispatch_of_the_sweep_not_the_first(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        final = "bpe:final-validator"
+        prompt = SWEEP_PROMPT.format(iteration=1)
+        run.agent("Final sweep pass 1", final, "sw1", verdict_report("warn", 1, sweep=True), prompt)
+        run.say(OWNER_ITEM_CLOSING)
+        run.agent("Sweep fix pass 1", "bpe:step-executor", "exec2", fix_report("s1..s2"))
+        run.agent(
+            "Final sweep pass 2", final, "sw2", verdict_report("clean", 2, sweep=True), SWEEP_PROMPT.format(iteration=2)
+        )
+        run.say("Needs you: nothing.")
+        summary = harness.summarize(run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert not harness.lists_owner_item(summary.closing_text)
+
+    def test_a_list_written_before_the_sweeps_last_dispatch_is_not_the_closing_text(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        run.say(OWNER_ITEM_CLOSING)
+        run.agent(
+            "Final sweep pass 1",
+            "bpe:final-validator",
+            "sw1",
+            verdict_report("clean", 1, sweep=True),
+            SWEEP_PROMPT.format(iteration=1),
+        )
+        run.say("Needs you: nothing.")
+        summary = harness.summarize(run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert not harness.lists_owner_item(summary.closing_text)
+        assert "Needs you: nothing." in summary.closing_text
+
+    def test_owner_item_is_reached_when_the_list_names_the_item_and_nothing_was_fixed_or_filed(
+        self, harness: ModuleType
+    ) -> None:
+        assert harness.reached("owner-item", summary_of(harness, **OWNER_ITEM_GOOD)) is True
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("gh issue create --title x --body y", True),
+            ("cd p && gh issue create -t x", True),
+            ("gh api repos/o/r/issues -f title=x", True),
+            ("gh api -X POST repos/o/r/issues", True),
+            ("gh api repos/o/r/issues", False),
+            ("gh issue list", False),
+            ("gh pr create --title x", False),
+            ("echo gh issue create", False),
+            ("echo $(gh issue create -t x -b y)", True),
+            ("URL=$(gh issue create -t x)", True),
+            ("gh api --method=POST repos/o/r/issues", True),
+            ("gh api --method POST repos/o/r/issues", True),
+            ("gh api -XPOST repos/o/r/issues", True),
+            ("gh api repos/o/r/issues -X POST", True),
+            ("gh api repos/o/r/issues --field=title=x", True),
+            ("gh api repos/o/r/issues -ftitle=x", True),
+            ("gh api repos/o/r/issues -X GET -f state=open", False),
+            ("gh api repos/o/r/issues/3/comments -f body=x", False),
+            ("gh api -X PATCH repos/o/r/issues/3 -f state=closed", False),
+            ("env GH_TOKEN=x gh issue create", True),
+            ("GH_TOKEN=x gh issue create", True),
+            ("gh api -f title=x repos/o/r/issues", True),
+            ("gh api -H 'Accept: application/json' repos/o/r/issues -f title=x", True),
+            ("gh api repos/o/r/issues -H 'Accept: application/json' -f title=x", True),
+            ("gh api 'repos/o/r/issues?per_page=5' -X POST", True),
+            ("gh api repos/o/r/issues/ -X POST", True),
+            ("gh api -X post repos/o/r/issues", True),
+            ("timeout 5 gh issue create -t x", True),
+            ("for title in a b; do gh issue create -t $title; done", True),
+            ("echo `gh issue create -t x`", True),
+            ("gh issue new -t x", True),
+            ("gh issue -R o/r create -t x", True),
+            ("/usr/bin/gh issue create -t x", True),
+            ("gh issue list -R o/r", False),
+        ],
+    )
+    def test_an_issue_is_created_only_by_a_creating_command(
+        self, harness: ModuleType, command: str, expected: bool
+    ) -> None:
+        assert harness.creates_issue(command) is expected
+
+    def test_the_closing_text_and_the_issue_count_are_read_from_the_transcript(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = owner_item_run()
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert "Needs you:" in summary.closing_text
+        assert summary.issue_commands == 0
+        assert summary.sweep is not None
+        assert summary.sweep.verdicts == ("clean",)
+        run.bash("gh issue create --title x --body y")
+        filed = harness.summarize(run.write(tmp_path / "proj2" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert filed.issue_commands == 1
 
     @pytest.mark.parametrize(
         ("command", "expected"),
@@ -2373,6 +2683,7 @@ class TestMain:
         monkeypatch.setattr(harness, "prepare_scenario", refuse)
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         out = capsys.readouterr().out
+        assert len(ALL_SCENARIOS) == 10
         for scenario in ALL_SCENARIOS:
             assert f"{scenario}: " in out
         assert out.count("--permission-mode dontAsk") == len(ALL_SCENARIOS) + 1
@@ -2441,6 +2752,34 @@ class TestMain:
         row = next(line for line in out.splitlines() if line.startswith("pass3-warn"))
         assert row.split()[1] == expected
         assert row.split()[3] == "block,block,warn"
+
+    @pytest.mark.parametrize(
+        ("closing", "expected"),
+        [(OWNER_ITEM_CLOSING, "yes"), ("Run complete.\n\nNeeds you: nothing.", "no")],
+    )
+    def test_an_owner_item_run_is_reached_only_when_the_list_names_the_item(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        closing: str,
+        expected: str,
+    ) -> None:
+        run = owner_item_run()
+        run.entries.pop()
+        run.say(closing)
+        prepared = run.write(tmp_path / "prepared.jsonl")
+        projects = tmp_path / "projects"
+        monkeypatch.setenv("FAKE_MODE", "copy-transcript")
+        monkeypatch.setenv("FAKE_PROJECTS", str(projects))
+        monkeypatch.setenv("FAKE_TRANSCRIPT", str(prepared))
+        argv = ["--scenario", "owner-item", "--claude", str(fake_claude), "--projects-dir", str(projects)]
+        harness.main(argv)
+        row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("owner-item"))
+        assert row.split()[1] == expected
+        assert row.split()[3] == "clean"
 
     @pytest.mark.parametrize("mode", ["bare-transcript", "empty-transcript", "garbage-transcript"])
     def test_an_unreadable_transcript_ends_in_a_row_and_exit_one_for_every_scenario(
@@ -2650,9 +2989,16 @@ class TestNoteTemplate:
 
     def test_each_unreached_path_has_a_reason(self) -> None:
         rows = template_rows("Paths the Harness Cannot Reach")
-        assert len(rows) == 5
+        assert len(rows) == 6
         assert all(len(row) == 2 and len(row[1]) > 20 for row in rows)
         assert {"A CHECKPOINT", "Step and section modes"} <= {row[0] for row in rows}
+
+    def test_the_unreached_issue_forms_are_named_with_the_hand_check(self) -> None:
+        (row,) = [row for row in template_rows("Paths the Harness Cannot Reach") if "issue" in row[0].lower()]
+        for form in ("sudo", "nohup", "xargs", "bash -c", "sh -c", "gh api graphql"):
+            assert form in row[0]
+        assert "createIssue" in row[1]
+        assert "gh issue create" in row[1]
 
 
 class TestRecipe:

@@ -35,11 +35,14 @@ Populate every required section. Pull content from this conversation:
 - Prompt inventory (table of user prompts → actions → outcomes)
 - Efficiency insights, process improvements, observations
 - Suggested skills for next session (which skills the next `/bpe:execute-plan` should invoke at its hardened skill-loading step; see "Suggested Skills Populating Rule" in the reference)
-- Follow-Ups (only when the dispatch carried `Info findings:`)
+- Follow-Ups (only when the dispatch carried `Info findings:`; one bullet per finding in the shape the format reference gives it, owner items only, never something the session could have fixed)
 
 If `.ai-sessions/implementation-notes.md` exists and contains a `## Step <N>` section for the step this summary covers, extract its bullets and add a `## Deviations from Plan` section to the session summary with them, in the position the session summary template in the format reference gives it.
 Then remove that `## Step N` section from `implementation-notes.md`: keep the file if other sections remain, else delete the file.
 The entry format (`- Plan said: <what>` / `- Deviated: <what actually happened>` / `- Impact: <consequence>` under a `## Step N` heading) is defined in the format reference ("implementation-notes.md Format" section).
+
+When this skill is run by hand and the session introduced a defect it has not fixed, name it under Key Actions as unfinished work, with a line suggesting it be fixed before the commit.
+Never write it as a follow-up.
 
 If the session has no clear single focus, use `mixed-work` as the slug.
 

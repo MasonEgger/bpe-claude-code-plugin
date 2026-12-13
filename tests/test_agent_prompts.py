@@ -28,3 +28,355 @@ def test_agent_prompt_stays_under_the_tripwire(agent_file: Path) -> None:
         "If the growth is role, invariants, modes, or report formats, raise the tripwire on purpose; "
         "do not shorten wording to fit it."
     )
+
+
+VALIDATOR_FILES = [AGENTS_DIR / "validator.md", AGENTS_DIR / "final-validator.md"]
+PROTOCOL_TEXT = (REPO_ROOT / "bpe" / "references" / "validator-protocol.md").read_text(encoding="utf-8")
+OWNER_REASONS = ("pre-existing-large", "decision", "environment")
+
+
+@pytest.mark.parametrize("agent_file", VALIDATOR_FILES, ids=lambda path: path.name)
+def test_validator_agent_states_the_owner_only_rule(agent_file: Path) -> None:
+    text = agent_file.read_text(encoding="utf-8")
+
+    assert "owner_reason" in text
+    assert "at most" not in text
+
+
+def test_protocol_names_the_three_owner_reasons() -> None:
+    for reason in OWNER_REASONS:
+        assert f"`{reason}`" in PROTOCOL_TEXT, reason
+
+
+def test_protocol_states_both_fix_now_tests() -> None:
+    assert "The run introduced it" in PROTOCOL_TEXT
+    assert "Its fix is small" in PROTOCOL_TEXT
+
+
+def test_protocol_applies_no_info_finding_in_a_fix_round() -> None:
+    sentences = [line for line in PROTOCOL_TEXT.splitlines() if "`info`" in line and "fix round" in line]
+
+    assert sentences
+    for sentence in sentences:
+        assert "applied" not in sentence or "never applied" in sentence or "not applied" in sentence, sentence
+    assert "one-line" not in " ".join(line for line in PROTOCOL_TEXT.splitlines() if "info" in line)
+
+
+def test_protocol_applies_the_fix_now_tests_to_every_other_defect() -> None:
+    assert "Every other defect is at least a `warn`" in PROTOCOL_TEXT
+    assert "passes neither test" not in PROTOCOL_TEXT
+
+
+@pytest.mark.parametrize("agent_file", VALIDATOR_FILES, ids=lambda path: path.name)
+def test_validator_agent_sets_owner_items_apart_before_the_fix_now_tests(agent_file: Path) -> None:
+    text = agent_file.read_text(encoding="utf-8")
+
+    assert "Every other defect is at least a `warn`" in text
+    assert "A defect the run introduced, or one whose fix is small, is at least a `warn`" not in text
+
+
+def test_protocol_grades_an_upheld_deferral_info_even_when_small_or_run_introduced() -> None:
+    assert "not at its reach" not in PROTOCOL_TEXT
+    assert "even when it is small or run-introduced" in PROTOCOL_TEXT
+
+
+def test_protocol_keeps_a_linter_that_cannot_run_out_of_environment() -> None:
+    assert "`environment`: a declared tool could not run (`rule: mcp-unavailable`)" in PROTOCOL_TEXT
+    assert "A linter that cannot run stays in `notes`" in PROTOCOL_TEXT
+
+
+EXECUTOR_PROTOCOL_TEXT = (REPO_ROOT / "bpe" / "references" / "step-executor-protocol.md").read_text(encoding="utf-8")
+EXECUTE_PLAN_TEXT = (REPO_ROOT / "bpe" / "skills" / "execute-plan" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_executor_protocol_report_tables_hold_the_known_defects_line() -> None:
+    for heading in ("### Implement-Report", "### Fix-Report"):
+        section = EXECUTOR_PROTOCOL_TEXT.split(heading, 1)[1].split("\n### ", 1)[0]
+        assert "| `Known-defects:` |" in section, heading
+
+
+def test_executor_agent_report_formats_hold_the_known_defects_line() -> None:
+    text = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert text.count("Known-defects: <none") == 2
+    assert "Never report Ready over a defect you know of" in text
+
+
+def test_playbook_returns_a_known_defects_report_once_and_stops_on_a_second() -> None:
+    assert "`Known-defects return:`" in PROTOCOL_TEXT
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    assert "`Known-defects:` line" in stops
+    assert "one carrying both lines" in PROTOCOL_TEXT or "one return carrying both lines" in PROTOCOL_TEXT
+
+
+def test_executor_protocol_holds_no_one_line_info_wording() -> None:
+    info_lines = [line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if "info" in line.lower()]
+
+    assert not [line for line in info_lines if "one-line" in line]
+    assert "Known-defects return" in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_execute_plan_does_not_check_an_item_off_over_a_known_defect() -> None:
+    step = EXECUTE_PLAN_TEXT.split("10. **Do not check the item off over a known defect.**", 1)[1].split("\n11. ", 1)[0]
+
+    assert "known defect" in EXECUTE_PLAN_TEXT
+    assert "leave the item unchecked" in step
+    assert "defect you know of" in step
+
+
+def _return_naming_lines(text: str) -> list[str]:
+    """Lines that name the Self-check return outside its own definition and outside the Stops table."""
+    return [
+        line
+        for line in text.splitlines()
+        if "Self-check return" in line
+        and "that quotes the" not in line
+        and not line.lstrip().startswith(("- Self-check return (", "Self-check return:", "|"))
+    ]
+
+
+@pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, PROTOCOL_TEXT], ids=["executor-protocol", "playbook"])
+def test_every_self_check_return_exemption_names_the_known_defects_return(text: str) -> None:
+    lines = _return_naming_lines(text)
+
+    assert lines
+    for line in lines:
+        assert "Known-defects return" in line, line
+
+
+def test_a_deferred_defect_is_not_left_on_the_known_defects_line() -> None:
+    agent = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "put it on the `Known-defects:` line" not in agent
+    assert "Known-defects:` lists only what you have neither fixed nor deferred" in agent
+    assert "lists only what the executor has neither fixed nor deferred" in EXECUTOR_PROTOCOL_TEXT
+    assert "`<file>: <reason>`" in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_restore_only_fix_report_names_known_defects_none() -> None:
+    line = next(line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if line.lstrip().startswith("A Restore-only"))
+
+    assert "`Known-defects: none`" in line
+
+
+def _reports_from_a_return() -> str:
+    heading = "\n### Reports From a Return\n"
+    assert heading in EXECUTOR_PROTOCOL_TEXT
+    return EXECUTOR_PROTOCOL_TEXT.split(heading, 1)[1].split("\n### ", 1)[0]
+
+
+def test_the_known_defects_return_gives_its_fix_report_values() -> None:
+    start = EXECUTOR_PROTOCOL_TEXT.index("- Known-defects return (")
+    bullet = EXECUTOR_PROTOCOL_TEXT[start : EXECUTOR_PROTOCOL_TEXT.index("\n- ", start + 1)]
+
+    assert "Fix Procedure" in bullet
+    assert "Reports From a Return" in bullet
+    section = _reports_from_a_return()
+    for value in ("`0 received`", "`Evidence-reruns:` | `none`"):
+        assert value in section, value
+    assert "`<file>: <reason>`" in section
+
+
+def test_the_playbook_allows_one_send_back_per_dispatch_and_counts_a_self_found_deferral() -> None:
+    assert "one send-back per dispatch" in PROTOCOL_TEXT
+    assert "A `Deferred:` entry for a defect the executor found itself counts as a deferral" in PROTOCOL_TEXT
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    assert stops.count("one send-back") >= 1
+
+
+FIX_REPORT_FIELDS = (
+    "Findings",
+    "Applied",
+    "Sites",
+    "Deferred",
+    "Tests",
+    "Self-check",
+    "Known-defects",
+    "Evidence-reruns",
+    "Reproduced",
+    "Delta",
+    "Tree",
+    "Ready",
+    "Blockers",
+)
+IMPLEMENT_REPORT_FIELDS = ("Files", "Tests", "Self-check", "Known-defects", "Tree", "TodoDelta", "Ready", "Blockers")
+
+
+def test_reports_from_a_return_give_every_fix_report_field_a_value() -> None:
+    section = _reports_from_a_return()
+
+    for field in FIX_REPORT_FIELDS:
+        assert f"`{field}:`" in section, field
+
+
+def test_reports_from_a_return_give_every_implement_report_field_a_value() -> None:
+    section = _reports_from_a_return()
+
+    for field in IMPLEMENT_REPORT_FIELDS:
+        assert f"`{field}:`" in section, field
+
+
+def test_a_return_repeats_the_first_reports_values_the_orchestrator_stores() -> None:
+    section = _reports_from_a_return()
+
+    assert "repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in section
+    assert "plus its own" in section
+    assert "line also quotes the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
+
+
+def test_the_delta_check_trigger_reads_deferred_on_the_first_report_and_any_return() -> None:
+    line = next(line for line in PROTOCOL_TEXT.splitlines() if "passes its Self-check return" in line)
+
+    assert "`Deferred: none` on the round's first Fix-Report and on any return's Fix-Report" in line
+
+
+def test_one_stops_row_covers_a_report_that_answers_a_return_and_still_fails() -> None:
+    stops = PROTOCOL_TEXT.split("## Stops", 1)[1]
+    rows = [line for line in stops.splitlines() if "answers a return and still fails either check" in line]
+
+    assert len(rows) == 1
+    assert "one send-back per dispatch" in rows[0]
+    assert "`Self-check:` or `Known-defects:` line" in rows[0]
+    assert "second report with a" not in stops
+
+
+def test_the_playbook_has_one_failure_rule_for_a_report_that_answers_a_return() -> None:
+    step4 = PROTOCOL_TEXT.split("4. Execute one state-machine step", 1)[1].split("\n5. ", 1)[0]
+
+    assert "A second report with" not in step4
+    assert step4.count("is a Failure: echo the line, echo RESUME, STOP") == 1
+
+
+SESSION_MANAGEMENT_TEXT = (REPO_ROOT / "bpe" / "references" / "session-management.md").read_text(encoding="utf-8")
+FOLLOW_UP_BULLET = "(<rule>, <owner_reason>)"
+
+
+def test_playbook_ends_a_run_with_the_needs_you_list() -> None:
+    assert "Needs you" in PROTOCOL_TEXT
+    assert "Needs you: nothing." in PROTOCOL_TEXT
+    assert "### The Needs-You List" in PROTOCOL_TEXT
+
+
+def test_the_needs_you_list_is_built_from_the_sweeps_info_findings() -> None:
+    section = PROTOCOL_TEXT.split("\n### The Needs-You List\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "findings-sweep-<iter>.json" in section
+    assert "is not listed" in section
+    assert "Step mode" in section
+    assert "once" in section
+
+
+@pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, SESSION_MANAGEMENT_TEXT], ids=["executor", "session"])
+def test_follow_ups_bullet_shape_holds_the_owner_reason(text: str) -> None:
+    assert FOLLOW_UP_BULLET in text
+
+
+def needs_you_section() -> str:
+    return PROTOCOL_TEXT.split("\n### The Needs-You List\n", 1)[1].split("\n## ", 1)[0]
+
+
+def per_turn_step(number: str, following: str) -> str:
+    per_turn = PROTOCOL_TEXT.split("\n### Per Turn\n", 1)[1]
+    return per_turn.split(f"\n{number}. ", 1)[1].split(f"\n{following}. ", 1)[0]
+
+
+def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
+    section = needs_you_section()
+
+    assert "Info findings:" in section
+    assert "`## Follow-Ups`" in section
+    assert "git rev-parse --git-dir" in section
+
+
+def test_a_non_empty_needs_you_list_opens_with_its_name() -> None:
+    assert "opens with the line `Needs you:`" in needs_you_section()
+
+
+def test_a_step_mode_run_closes_with_the_needs_you_list_after_its_verified_finalize() -> None:
+    step8 = per_turn_step("8", "9")
+
+    assert "step mode" in step8.lower()
+    assert "### The Needs-You List" in step8
+
+
+def test_an_unruled_deferral_is_carried_as_a_decision_owner_item_stated_once() -> None:
+    step6 = per_turn_step("6", "7")
+
+    assert "`owner_reason: decision`" in step6
+    assert "`executor-deferred`" in step6
+    assert PROTOCOL_TEXT.count("`executor-deferred`") == 1
+    info_section = PROTOCOL_TEXT.split("\n### Finalize-Red and Info Findings\n", 1)[1].split("\n## ", 1)[0]
+    assert "Per Turn step 6" in info_section
+    assert "with the executor's reason, so" not in PROTOCOL_TEXT
+
+
+def test_follow_ups_section_is_left_out_when_the_block_holds_only_a_pair_line() -> None:
+    assert "pair line" in SESSION_MANAGEMENT_TEXT.split("## Follow-Ups", 1)[1].split("\n## ", 1)[0]
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("### Finalize Procedure", 1)[1]
+    assert "holds no finding" in finalize
+
+
+def test_a_sweep_start_removes_the_earlier_sweeps_saved_blocks_before_start_batch() -> None:
+    prefix = "The sweep runs under the batch key `sweep`"
+    line = next(text for text in PROTOCOL_TEXT.splitlines() if text.startswith(prefix))
+
+    assert "findings-sweep-*.json" in line
+    assert "probes_dir" in line
+    assert line.index("findings-sweep-*.json") < line.index("goal-state.py start-batch sweep")
+
+
+def test_the_follow_ups_template_does_not_name_its_bullets_as_the_needs_you_source() -> None:
+    template = SESSION_MANAGEMENT_TEXT.split("\n## Follow-Ups\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "### The Needs-You List" in template
+    assert "builds its `Needs you` list from these bullets" not in template
+
+
+def recheck_section() -> str:
+    return PROTOCOL_TEXT.split("\n### Re-Check\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_a_confirm_rules_on_a_deferral_the_executor_found_itself() -> None:
+    recheck = recheck_section()
+
+    assert "`<file>: <reason>`" in recheck
+    assert "`rule: executor-deferred`" in recheck
+    assert "`owner_reason: decision`" in recheck
+    assert "report it as `warn` (or `block` with evidence) under that rule" in recheck
+    assert "Read the file and the reason against the plan step and the fences, the same way." in recheck
+    assert "`<file>: <reason>`" in (AGENTS_DIR / "validator.md").read_text(encoding="utf-8")
+
+
+def test_the_needs_you_list_and_the_sweep_carry_the_last_fix_rounds_deferrals() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+    assert "the state's `deferred`" in needs_you_section()
+    assert "the state's `deferred`" in sweep
+    assert "even when the round changed no file" in sweep
+    assert "When that round was the pass-3 round, its still-deferred entries are recorded with them." in sweep
+
+
+@pytest.mark.parametrize("agent_file", AGENT_FILES, ids=lambda path: path.name)
+def test_one_exception_to_the_block_grade_in_every_severity_statement(agent_file: Path) -> None:
+    severity = PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
+
+    assert (
+        "The rule is symmetrical for a defect the run can fix: a finding whose evidence shows wrong, reachable "
+        "behavior is never graded below `block`."
+    ) in severity
+    assert "The one exception is `pre-existing-large`" in severity
+    assert "`decision` is no exception" in severity
+    assert "`decision` is no exception" in recheck_section() or "never regraded" in recheck_section()
+    if agent_file.name in ("validator.md", "final-validator.md"):
+        assert "`decision` is no exception" in agent_file.read_text(encoding="utf-8")
+
+
+def test_the_sweep_keeps_a_recorded_owner_item_as_info_while_its_reason_holds() -> None:
+    """Owner reasons come first at the sweep too: a recorded item is a warn only when its reason no longer applies."""
+    final_validator = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text()
+
+    assert "owner reasons come first here as everywhere" in PROTOCOL_TEXT
+    assert "One whose owner reason no longer applies" in PROTOCOL_TEXT
+    assert "unless it is small or the run introduced it" not in PROTOCOL_TEXT
+    assert "a `warn` only when its owner reason no longer applies" in final_validator
+    assert "a `warn` when it is small or run-introduced" not in final_validator

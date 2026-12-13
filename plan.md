@@ -1,19 +1,19 @@
-# Plan: bpe 0.7.8, Spec Gates
+# Plan: bpe 0.7.9, No Hydra
 
-Implements the `**Upcoming:**` item `spec gates` in spec.md: its twenty-one `Planned (spec gates):` sentences in the Spec Authoring, Planning, Artifact Checks and Rendering, and Artifact Gate Hooks entries.
-The detail behind them is in issue #65 (this is its first package) and in the decisions listed below.
+Implements the `**Upcoming:**` item `no hydra` in spec.md: its fourteen `Planned (no hydra):` sentences in the Validation, Goal Loop, Interactive Execution, Session Records, Issues, and Validator Eval entries.
 Everything else in Goals is built and out of scope.
-The rest of #65 is on `**Deferred:**`, and no step builds any part of it: no rule inventory, no gate on the goal loop's playbook or the executor, no decision ids, no stale-install warning, no `bpe.toml`, no pre-commit or CI check, and no hook that reads anything but `spec.md`, `plan.md`, and `todo.md` at a repo root.
-`## Non-goals` holds for every step: no hook denies or rewrites a write before it lands, so nothing here registers a `PreToolUse` hook.
+`**Deferred:**` holds for every step: no step asks the owner about each owner item at the end of a run, adds a hook that checks the `Known-defects:` line, or defines a large defect by a line count; and no step builds any other part of #65, #68, #17, or #74.
+`## Non-goals` holds for every step: nothing files an issue automatically for an owner item.
 The spec's fences hold for every step: no step adds a dependency, writes outside the `paths:` Invariant, or edits spec.md.
 
-The release this plan produces is 0.7.8, a patch bump to `bpe/.claude-plugin/plugin.json`.
+The release this plan produces is 0.7.9, a patch bump to `bpe/.claude-plugin/plugin.json`.
 
 ## How This Plan Runs
 
-Run the loop from a plain `claude` session that loads the installed plugin (0.7.7; check with `claude plugin list`), never `--plugin-dir ./bpe`.
-Section 2 adds a hook and Section 3 edits skills; with the installed copy loaded, those edits change the repo and not the loop that is running.
-The new hook is exercised after the run (see "After the Loop").
+Run the loop from a plain `claude` session that loads the installed plugin (0.7.8; check with `claude plugin list`), never `--plugin-dir ./bpe`.
+Every section edits the playbook, an agent file, or the findings schema; with the installed copy loaded, those edits change the repo and not the loop that is running.
+So this run is graded by the 0.7.8 rules: its validators may still return `info` findings with no `owner_reason`, and its executors write no `Known-defects:` line.
+The new rules are exercised after the run, by the two live evals (see "After the Loop").
 
 Run `/bpe:goal` (full), then `/goal @goal.md`.
 Check that goal.md reads `Test: just check`.
@@ -22,109 +22,306 @@ Manifest autodetect picks `pytest -q`, which is not on PATH in this repo and ski
 todo.md has one checkbox per step, rendered by `python3 bpe/scripts/render-artifact.py todo --output todo.md`.
 
 The plan sanctions no write outside the spec's `paths:` Invariant.
-The scratch repos the tests build live under `tmp_path`, outside the repo.
+The scratch repos the tests and the harness build live under `tmp_path` or `tempfile` directories outside the repo.
 
-Decisions the owner made on 2026-12-11 in the brainstorm:
+The owner's rule, 2026-12-12: "An agent that produces a new bug should not just leave the new bug. It should fix it. No one would be allowed to submit code that submits more bugs knowingly."
 
-- Strict by default: a 0.7-layout spec is held to every rule unless it carries the legacy line, so a spec written freehand cannot pass by leaving something out.
-- The legacy line is `<!-- bpe-spec: legacy -->`, alone on a line before the first `## ` heading and outside a code fence.
-  It turns the hard spec rules into warnings, except `spec-section-order`.
-- All nine canonical sections are required.
-- `**Upcoming:**` holds only specified items: an item with no Planned sentence is a hard failure, and work named for later goes in `**Deferred:**`.
-- Every rule that compares exact strings is hard, including the Open Work cell; only `goals-phase-heading` stays a warning.
-- A Planned marker inside an inline code span is text about markers, not a marker (this repo's spec quotes the marker in backticks more than a dozen times).
-- One hook script on two events: `PostToolUse` on `Write|Edit` reports, and `Stop` blocks once per failure and then lets the turn end.
-- The hooks act only when the repo root holds a 0.7-layout `spec.md`, check only the three artifacts at the repo root, and at `Stop` check only those that differ from HEAD.
-- A hook fails open: when it cannot run its check it prints nothing and exits 0.
-- No `bpe.toml`.
+Decisions the owner made on 2026-12-12 in the brainstorm:
 
-The hook output mechanism, read from the plugin-dev hook reference on 2026-12-11: a command hook that exits 2 has its stderr fed back to the model, for `PostToolUse` and for `Stop` (where it also blocks the stop), and a JSON object on stdout may carry `systemMessage`.
-The spec records this as an assumption; Section 2 builds to it, and the live check in "After the Loop" settles it.
+- `info` is redefined as owner-only, with a required `owner_reason`; no new verdict and no new route, so every path the loop evals cover stays as it is.
+- Two tests make a defect at least a `warn`, and either is enough: the run introduced it, or its fix is small.
+- A pre-existing defect is large, and may be left for the owner, only when its fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.
+- Three owner reasons: `pre-existing-large`, `decision`, and `environment`.
+- A preference is not a finding. A suspicion the validator has not shown is probed until it is a finding with evidence, or it goes in `notes` only.
+- An executor fixes a defect it knows of in its own work or fails the step; this holds for `/bpe:execute-plan` too.
+- Owner items surface as one `Needs you` list in the orchestrator's closing message, and nothing is filed.
+- One new validator-eval fixture, `fix-now`, and one new loop-eval scenario, `owner-item`.
 
 ## Current Status
 
-- [ ] Section 1: Spec Rules in the Checker
-- [ ] Section 2: The Artifact Gate Hook
-- [ ] Section 3: Contracts, Docs, and Release
+- [ ] Section 1: Owner-Only Info in the Findings Contract
+- [ ] Section 2: Executors Do Not Report Ready Over a Known Defect
+- [ ] Section 3: The Closing List and the Records
+- [ ] Section 4: Evals, Docs, and Release
 
-## Section 1: Spec Rules in the Checker
+## Section 1: Owner-Only Info in the Findings Contract
 
 **Tools:**
-- Skills: python:python
+- Skills: python:python, plugin-dev:agent-development
 - MCPs: none
 - Linters: uv run ruff check ., uv run ruff format --check .
 
-**Batch:** spec-rules
+**Batch:** owner-info
 
-### Step 1: Add the Legacy Line and Make the Shape Rules Hard
+### Step 1: Require an Owner Reason on Every Info Finding
 
-**Batch:** spec-rules-a
-
-**NOTE**: `check_spec` in `bpe/scripts/check-artifacts.py` returns `Problem` objects with a `hard` flag; today every Goals rule passes `hard=False`.
-`tests/test_check_artifacts.py` holds `CLEAN_SPEC`, `write_spec`, `run_checker`, `rules_of`, and `TestSpecRules`; several of its tests assert that a Goals rule is a warning and must be rewritten here, not deleted.
-`test_this_repos_spec_passes_with_no_warnings` must keep passing after every step of this section.
+**NOTE**: `bpe/scripts/validate-findings.py` holds `REQUIRED_FINDING`, `OPTIONAL_FINDING`, `check_finding`, `FINDING_KEY_ORDER`, and `canonicalize`; a structural error exits 1 through `fail()`, and a length-cap error exits 3.
+`tests/test_validate_findings.py` holds its tests.
+Finding blocks elsewhere in the repo's tests (`tests/eval/canned_findings.py`, the seeded keys) are updated in Section 4, so this step changes only the validator script and its own tests.
 
 ```text
-1. RED: Write strictness tests first:
-   - Modify tests/test_check_artifacts.py, in TestSpecRules (use write_spec and run_checker; build each spec from CLEAN_SPEC by string replacement):
-     - Test that a 0.7-layout spec with no `### Feature Status` table exits 1 with `goals-status-table`
-     - Test that a table whose header is not exactly Feature, State, Open Work, Docs, Code exits 1 with `goals-status-columns`
-     - Test that a malformed marker (`Planned(x):`, `Planned (a (b)):`, `Known gap` with no colon) exits 1 with `goals-marker`
-     - Test that a `###` heading under Goals named `0.4.0 Parity` still exits 0 and prints `goals-phase-heading`
-     - Test that the same three failing specs, each with the line `<!-- bpe-spec: legacy -->` directly under the `# ` title, exit 0, print the same rule names, and also print exactly one `spec-legacy` line whose line number is the legacy line's
-     - Test that a legacy spec whose canonical sections are out of order still exits 1 with `spec-section-order`
-     - Test that the legacy line is not honored inside a code fence, after the first `## ` heading, or with other text on its line (each exits 1 on a spec with no table)
-     - Test that a pre-0.7 spec carrying the legacy line prints only `spec-pre-0.7`
-     - Test that CLEAN_SPEC still exits 0 with nothing printed
-   - Rewrite, do not delete, each existing TestSpecRules test that asserted exit 0 for a rule that is now hard.
+1. RED: Write schema tests first:
+   - Modify tests/test_validate_findings.py:
+     - Test that an info finding with owner_reason "pre-existing-large", "decision", or "environment" validates (exit 0)
+     - Test that an info finding with no owner_reason exits 1, and the message names owner_reason and the finding's index
+     - Test that an info finding with owner_reason "preference", "", or a non-string exits 1
+     - Test that a warn or block finding carrying owner_reason exits 1 (the key belongs to info only)
+     - Test that the canonical output keeps owner_reason and places it directly after severity
+     - Test that an info finding with rule mcp-unavailable and owner_reason "environment" validates with no evidence, as it does today
+     - Test that a block holding only valid info findings still requires verdict "clean"
+   - Update every existing test in that file that builds an info finding, so it carries an owner_reason; do not delete a test.
 
-2. Document the rule set:
-   - Update the module docstring of bpe/scripts/check-artifacts.py: the spec rules, which are hard, and the legacy line's exact text and placement.
+2. Document:
+   - Update the module docstring of bpe/scripts/validate-findings.py: the new key, its three values, and that it is required on info and refused elsewhere.
 
 3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/scripts/check-artifacts.py:
-     - Add a constant LEGACY_LINE = "<!-- bpe-spec: legacy -->" and a function that returns the legacy line's line number or None, reading only lines from outside_fences that come before the first `## ` heading and equal the constant after stripping
-     - In check_spec, pass hard=True for goals-status-table, goals-status-columns, and goals-marker; keep goals-phase-heading at hard=False
-     - After the problems are collected for a spec with the legacy line, set hard=False on every problem whose rule is not spec-section-order and append Problem(path, <legacy line number>, "spec-legacy", "legacy layout; shape rules are warnings", hard=False)
-     - Problem is a frozen dataclass: build new instances with dataclasses.replace
+   - Modify bpe/scripts/validate-findings.py: add OWNER_REASONS = frozenset({"pre-existing-large", "decision", "environment"}); add "owner_reason" to OPTIONAL_FINDING and to FINDING_KEY_ORDER after "severity"; in check_finding, fail when severity is info and owner_reason is absent or not in OWNER_REASONS, and when severity is not info and owner_reason is present.
 
 4. RED: Add integration tests:
-   - Test through main() that two paths, one strict failing spec and one legacy spec in separate directories, exit 1 and print both files' lines
+   - Test through main() with a whole findings block on stdin: one warn and one info with a reason validates with verdict "warn"; the same block with the reason removed exits 1.
 
-5. GREEN: Wire up integration minimally (main already calls check_spec; change nothing else).
+5. GREEN: nothing further to wire.
 
-6. REFACTOR: Keep check_spec readable: one place decides strictness, after the rules run.
+6. REFACTOR: keep the owner_reason check in one small function beside check_scope.
 
-7. Update documentation: none beyond the docstring; the reference and READMEs change in Section 3.
+7. Update documentation: none beyond the docstring; the protocol changes in Step 2.
 
-8. Verify meaningful test coverage of the new logic and run `just check`.
+8. Run `just check`. Expect failures only in tests this step owns; if a test under tests/eval or tests/test_loop_eval.py, tests/test_score_findings.py, or tests/test_seeded_fixtures.py fails because it validates an info finding with no owner_reason, add the reason there in this step (use "decision" unless the finding's text says otherwise) so the gate is green, and say so in the report.
 ```
 
-### Step 2: Require the Nine Canonical Sections
+### Step 2: Rewrite the Severity Rules in the Protocol (task)
 
-**Batch:** spec-rules-a
-
-**NOTE**: `SPEC_SECTION_ORDER` already lists the nine headings.
-`## External tool candidates` is not canonical and is never required.
+**NOTE**: `bpe/references/validator-protocol.md` is the one home for the findings contract.
+The `info` rule is stated in these places today: Per Turn step 6 (the one-line `info` correction applied in a fix round), "### Finalize-Red and Info Findings", "## Final Sweep" (its Follow-Ups task and its verdict handling), "## Severity guidance", the schema table and its example, "## MCP-unavailable findings", "## Linter-sourced findings", and "## Validator Agent Detail" (Procedure, Re-Check, Thorough Passes, Anti-patterns).
 
 ```text
-1. RED: Write section tests first:
-   - Modify tests/test_check_artifacts.py, in TestSpecRules:
-     - Test that CLEAN_SPEC with `## Non-goals` and `## Success criteria` removed exits 1 and prints two `spec-section-missing` lines at line 1, one naming each section, in canonical order
-     - Test that each of the nine sections, removed alone, yields one `spec-section-missing` naming it (parametrize over SPEC_SECTION_ORDER; a spec left with neither `## Invariants` nor `## Roadmap / phase log` is pre-0.7, so remove one at a time)
-     - Test that a section heading that appears only inside a code fence counts as missing
-     - Test that a spec with no `## Goals` reports `spec-section-missing` for Goals and no Goals rule
-     - Test that the legacy line turns the missing-section lines into warnings (exit 0)
+1. Scope:
+   - Artifact(s): bpe/references/validator-protocol.md, tests/retired-phrases.txt, tests/test_agent_prompts.py
+   - Desired end state: the protocol states the owner-only rule once, in "## Severity guidance", and every other place agrees with it or points at it
 
-2. Document: add spec-section-missing to the module docstring's rule list.
+2. Tooling:
+   - Skills: plugin-dev:agent-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - "## Severity guidance": rewrite the `info` bullet. `info` is only for what needs the owner, and carries `owner_reason`: `pre-existing-large` (a defect that was there before the run and whose fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched), `decision` (a question the spec does not settle, or a fix that would break the plan step or a fence; an upheld deferral lands here), or `environment` (a declared tool that could not run). The `message` says why.
+   - Same section: add the two tests, either of which makes a defect at least a `warn` however minor: the run introduced it (it sits in lines the diff under review adds or changes: `git diff HEAD` for a batch, the branch diff for the sweep), or its fix is small (it stays inside files the batch already touched, or the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence). Severity above `warn` is graded as before.
+   - Same section: a preference is not a finding and is not reported; a suspicion the validator has not shown is probed until it is a `warn` or `block` with evidence, or goes in `notes` and nowhere else.
+   - Schema table and example: add the `owner_reason` row (string, required on `info`, refused on `warn` and `block`, one of the three values), and give the example's info finding a reason.
+   - Per Turn step 6, "### Finalize-Red and Info Findings", and "## Final Sweep" verdict handling: remove the rule that an `info` finding with a one-line `suggested_fix` is applied in a fix round, and every sentence that depends on it. Say instead that an `info` finding never starts a fix round and is never applied, because it needs the owner, and that the `Info findings:` block carries the owner items of every pass of the batch.
+   - "## Final Sweep", the Follow-Ups task: the sweep reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once as `info` with its `owner_reason`, unless it is small or run-introduced, when it is a `warn` like any other finding. Remove "reported at the severity its reach earns".
+   - "## MCP-unavailable findings": the finding is `info` with `owner_reason: environment`.
+   - "## Linter-sourced findings" and "### Linter Output Mapping": a linter finding is a `warn` or a `block`, never an `info`.
+   - "## Validator Agent Detail": bring Procedure, Re-Check (a deferral that holds is reported once more as `info` with `owner_reason: decision`), Thorough Passes, and Anti-patterns into line; remove "a preference with no behavioral consequence is `info` at most" and "Use `info` sparingly".
+   - Append to tests/retired-phrases.txt each phrase this step retires, after grepping that it matches no sentence that must stay: `one-line `info` correction`, `is `info` at most`, `Use `info` sparingly`. Fix every hit under bpe/, README.md, and CLAUDE.md.
+   - Add tests to tests/test_agent_prompts.py (or the file there that already pins protocol wording; read it first): the protocol names the three owner reasons, states both fix-now tests, and holds no sentence that applies an info finding in a fix round.
+
+4. Verify:
+   - `just check` exits 0, and `grep -n "one-line" bpe/references/validator-protocol.md` prints no line about an info finding
+
+5. Document:
+   - none
+```
+
+### Step 3: Bring the Validator Agents Into Line (task)
+
+**NOTE**: An agent file holds the role, the hard invariants, which mode does what, and the report formats; procedure lives in the protocol.
+`tests/test_agent_prompts.py` trips at 15,000 characters per agent file.
+
+```text
+1. Scope:
+   - Artifact(s): bpe/agents/validator.md, bpe/agents/final-validator.md, tests/test_agent_prompts.py
+   - Desired end state: both agent files state the owner-only rule as a hard invariant in two or three sentences and point at "## Severity guidance" for the rest
+
+2. Tooling:
+   - Skills: plugin-dev:agent-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - bpe/agents/validator.md: add to the hard invariants that `info` is only for what needs the owner and always carries `owner_reason`; that a defect the run introduced, or one whose fix is small, is at least a `warn`; and that a preference is not reported. Remove any sentence that says otherwise.
+   - bpe/agents/final-validator.md: the same invariant, and reword the Follow-Ups task (line 35) to the sweep rule from Step 2.
+   - Reread each file's frontmatter `description` against the new rule and fix a stale claim.
+   - Add tests to tests/test_agent_prompts.py: each of the two files names `owner_reason`, and neither holds the phrase "at most".
+
+4. Verify:
+   - `just check` exits 0 and `claude plugin validate ./bpe` passes with only the missing-icon warning
+
+5. Document:
+   - none
+```
+
+## Section 2: Executors Do Not Report Ready Over a Known Defect
+
+**Tools:**
+- Skills: plugin-dev:agent-development, plugin-dev:skill-development
+- MCPs: none
+- Linters: none
+
+**Batch:** known-defects
+
+### Step 1: Add the Known-Defects Line to the Executor's Reports (task)
+
+**NOTE**: `bpe/references/step-executor-protocol.md` holds the report tables ("### Implement-Report", "### Fix-Report"), the `fix` mode addition near line 64, "### Fix Procedure" (near line 290: "`info` is recorded only"), and "### Self-Check".
+`bpe/agents/step-executor.md` shows the report formats (its Fix-Report block is near line 105).
+The orchestrator's handling of a red Self-check is in `bpe/references/validator-protocol.md`, Per Turn step 4 ("Self-check return"), and "## Stops" has its row.
+`bpe/scripts/goal-run-report.py` reads reports from transcripts; check whether it lists report field names, and add the new one if it does.
+
+```text
+1. Scope:
+   - Artifact(s): bpe/references/step-executor-protocol.md, bpe/agents/step-executor.md, bpe/references/validator-protocol.md, tests/test_agent_prompts.py, and bpe/scripts/goal-run-report.py with tests/test_goal_run_report.py only if the script names report fields
+   - Desired end state: both reports carry a required `Known-defects:` line, the executor may not say Ready over a known defect, and the playbook sends such a report back once
+
+2. Tooling:
+   - Skills: plugin-dev:agent-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - step-executor-protocol.md, both report tables: add `Known-defects:` between `Self-check:` and the next field. Value: `none`, or each defect the executor knows of in its own work as `<file>: <what>` entries separated by semicolons.
+   - Same file, "## Hard invariants (all modes)": the executor fixes every defect it knows of in its own work before it reports. When it cannot (a spec fence, a decision the plan does not settle), it defers the finding with the conflict as the reason (fix mode) or returns a `Failure:` naming it (implement mode), and it never reports Ready with anything but `none` on the line.
+   - Same file, "Per-mode additions": add a "Known-defects return" bullet beside the Self-check return: a dispatch with a `Known-defects return:` line quotes the line; the executor fixes or defers what it named, runs the tests and the Self-Check again, and returns the same report format.
+   - Same file, the `fix` addition and "### Fix Procedure": remove the one-line info exception; `info` findings are never applied, and `Applied:` counts block and warn findings only.
+   - bpe/agents/step-executor.md: add the line to both report formats and one sentence to the hard invariants.
+   - validator-protocol.md, Per Turn step 4: after the Self-check return rule, add the Known-defects return: a report whose `Known-defects:` line is absent or reads anything but `none` is not accepted; send the same mode once with a `Known-defects return:` line; `iter` and the agent id do not change; a second such report is a Failure (echo the line, RESUME, STOP). Add the row to "## Stops".
+   - Add tests to tests/test_agent_prompts.py: both report tables and both agent report formats hold `Known-defects:`; the playbook holds `Known-defects return:` and a Stops row for it; the executor protocol holds no "one-line info" wording.
+
+4. Verify:
+   - `just check` exits 0
+
+5. Document:
+   - none
+```
+
+### Step 2: Hold the Same Rule in Interactive Execution (task)
+
+**NOTE**: `bpe/skills/execute-plan/SKILL.md` checks an item off after its Verify passes and its spec-fence self-check (its step 8).
+
+```text
+1. Scope:
+   - Artifact(s): bpe/skills/execute-plan/SKILL.md, tests/test_agent_prompts.py or the test file that already pins skill wording (read tests/test_spec_writes.py first and use whichever fits)
+   - Desired end state: the skill does not check an item off over a defect it knows of in the step's work
+
+2. Tooling:
+   - Skills: plugin-dev:skill-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - In the step that checks the todo item off: before checking it off, name to yourself any defect you know of in the step's work (an untested path, a hard-coded value the step should have made real, a case the step's text asks for and the code skips). Fix each one first. When one cannot be fixed (a spec fence, a decision the plan does not settle), stop, leave the item unchecked, and tell the user what stands and why.
+   - Reread the skill's frontmatter `description` and intro for a stale claim.
+   - Add a test that the skill holds the rule (it names an unchecked item and a known defect in one passage).
+
+4. Verify:
+   - `just check` exits 0
+
+5. Document:
+   - none
+```
+
+## Section 3: The Closing List and the Records
+
+**Tools:**
+- Skills: plugin-dev:skill-development
+- MCPs: none
+- Linters: none
+
+**Batch:** closing-list
+
+### Step 1: End a Run With the Needs-You List (task)
+
+**NOTE**: The playbook's normal completion is Per Turn step 3 ("None remain => run the final sweep ..., then run `<test-cmd>`, echo `git log origin/<branch>..HEAD`, stop") and the end of "## Final Sweep".
+"## Stops" says normal completion "echoes `git log origin/<branch>..HEAD` and ends".
+The `Info findings:` block and the Follow-Ups format are in `bpe/references/step-executor-protocol.md` ("### Finalize Procedure", near line 402) and `bpe/references/session-management.md` ("## Follow-Ups" in the Session Summary Template, near line 93).
+
+```text
+1. Scope:
+   - Artifact(s): bpe/references/validator-protocol.md, bpe/references/step-executor-protocol.md, bpe/references/session-management.md, bpe/skills/session-summary/SKILL.md, bpe/skills/goal/SKILL.md, tests/test_agent_prompts.py
+   - Desired end state: a finished run's closing message holds a `Needs you` list of its owner items, and Follow-Ups holds nothing else
+
+2. Tooling:
+   - Skills: plugin-dev:skill-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - validator-protocol.md, "## Final Sweep" (its last paragraphs) and Per Turn step 3: after the sweep is over and `<test-cmd>` has run, the orchestrator's closing message holds a `Needs you` list built from the `info` findings of the run's passes (the saved blocks and the `## Follow-Ups` sections of the summaries the branch added): one numbered item per finding as `<owner_reason>  <file>[:<line>]` and then its message; or the one line `Needs you: nothing.`. The orchestrator files nothing and proposes no issue. Then it echoes `git log origin/<branch>..HEAD` and ends. Update the "## Stops" closing sentence to match.
+   - step-executor-protocol.md, "### Finalize Procedure": each `Info findings:` entry is written to `## Follow-Ups` as `<file>[:<line>] (<rule>, <owner_reason>): <message>`, and the executor writes nothing else under that heading.
+   - session-management.md, the Session Summary Template's "## Follow-Ups": the same bullet shape; the section holds only owner items, and a summary never lists under it something the run could have fixed.
+   - bpe/skills/session-summary/SKILL.md: Follow-Ups holds only owner items. When the skill is run by hand, a defect the session introduced is named as unfinished work under Key Actions, with a line suggesting it be fixed before the commit; it is never written as a follow-up.
+   - bpe/skills/goal/SKILL.md: one sentence in its report text or Step 5 saying a finished run ends with the `Needs you` list.
+   - Add tests: the playbook holds `Needs you` and `Needs you: nothing.`; the Follow-Ups format in both references holds `<owner_reason>`.
+
+4. Verify:
+   - `just check` exits 0
+
+5. Document:
+   - none
+```
+
+### Step 2: Say When an Issue Is the Wrong Tool (task)
+
+**NOTE**: `bpe/references/issue-format.md` is the one home for the issue rules; `render-artifact.py issue` reads its numbered section list at run time, and `tests/test_issue_format.py` keeps `.github/ISSUE_TEMPLATE/agent-ready.md` in sync with it, so add prose outside the numbered list and change no heading.
+
+```text
+1. Scope:
+   - Artifact(s): bpe/references/issue-format.md, bpe/skills/new-issue/SKILL.md, bpe/skills/gh-issue/SKILL.md, tests/test_issue_format.py
+   - Desired end state: the reference says when not to file an issue, and both skills point at it
+
+2. Tooling:
+   - Skills: plugin-dev:skill-development
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - issue-format.md: add a short section, "When Not to File an Issue": an issue is for work the owner asked to track. A defect the current work introduced, or one it could fix in a few lines, is fixed in that work and never filed. No skill proposes an issue for such a defect, and nothing files one automatically for an owner item.
+   - new-issue and gh-issue SKILL.md: one sentence each pointing at that section; in new-issue, when the user describes a defect in the work in hand, say that fixing it there is the default and ask before filing.
+   - Reread both skills' frontmatter descriptions for a stale claim.
+   - Add a test to tests/test_issue_format.py that the reference holds the new section heading and that both skills name it; run the existing sync test to confirm the numbered list and the template still agree.
+
+4. Verify:
+   - `just check` exits 0
+
+5. Document:
+   - none
+```
+
+## Section 4: Evals, Docs, and Release
+
+**Tools:**
+- Skills: python:python, plugin-dev:plugin-structure
+- MCPs: none
+- Linters: uv run ruff check ., uv run ruff format --check .
+
+**Batch:** evals
+
+### Step 1: Score the Owner Reason
+
+**Batch:** evals-a
+
+**NOTE**: `tests/eval/score_findings.py` scores a validator's block against a fixture's `key.json` (`expected` entries with `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, `reference_fix`, and an optional `max_severity`; `forbidden` entries); `tests/test_score_findings.py` holds its tests.
+`tests/fixtures/seeded/first-review/key.json` has one entry with `"max_severity": "info"`, and `nit-behavior` measures that a nit is not graded up.
+Under the new rule a preference is not reported at all, and a small real defect is a `warn`.
+
+```text
+1. RED: Write scorer tests first:
+   - Modify tests/test_score_findings.py:
+     - Test that an expected entry with "severity": "info" and "owner_reason": "pre-existing-large" is matched only by a finding with that severity and that reason
+     - Test that a finding with severity info and another reason, or graded warn, does not match it, and the run is not good
+     - Test that an expected warn entry matched by an info finding (with any reason) is not good: grading a fix-now defect as info is the failure this fixture measures
+     - Test that keys with no owner_reason anywhere score exactly as before
+
+2. Document:
+   - Update tests/fixtures/seeded/README.md: the optional `owner_reason` key on an expected entry, and what it means for a run to be good.
 
 3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/scripts/check-artifacts.py: in check_spec, after the order check, append Problem(path, 1, "spec-section-missing", f"'{heading}' is missing") for each heading of SPEC_SECTION_ORDER absent from the H2 headings
+   - Modify tests/eval/score_findings.py: read `owner_reason` from an expected entry and require it on the matched finding.
 
 4. RED: Add integration tests:
-   - Extend CLEAN_SPEC only if it lacks one of the nine sections; every other spec literal in tests/test_check_artifacts.py that is meant to pass must hold all nine
+   - Read tests/fixtures/seeded/first-review/key.json and tests/fixtures/seeded/nit-behavior/key.json. For each expected or forbidden entry that relies on `info` meaning "minor" (the `max_severity: info` entry, and whatever nit-behavior expects of its nit), decide by the new rule what a correct validator returns: no finding for a preference, a `warn` for a small real defect, an `info` with a reason only for an owner item. Write a test in tests/test_seeded_fixtures.py that pins each key's new expectation.
 
-5. GREEN: Fix the test literals.
+5. GREEN: Update those two keys to match, and tests/fixtures/seeded/README.md where it describes them. Do not change a fixture's patches.
 
 6. REFACTOR: none expected.
 
@@ -133,381 +330,91 @@ The spec records this as an assumption; Section 2 builds to it, and the live che
 8. Run `just check`.
 ```
 
-### Step 3: Read Upcoming Items and Planned Markers
+### Step 2: Add the fix-now Fixture
 
-**Batch:** spec-rules-b
+**Batch:** evals-a
 
-**NOTE**: `PLANNED_MARKER` matches `Planned (ITEM):`.
-Today the marker check reads every Goals line, backticks included; this step makes a marker inside an inline code span invisible to every marker rule, `goals-marker` included.
-The Upcoming list is the top-level `- ` bullets between the `**Upcoming:**` line and the next line that starts with `**` and ends its label with `:**`, or the next `## ` heading.
-
-```text
-1. RED: Write parsing and rule tests first:
-   - Modify tests/test_check_artifacts.py, new class TestSpecCrossReferences (specs built from CLEAN_SPEC):
-     - Test that `Planned (alpha):` in Goals with `- alpha: text` under Upcoming passes
-     - Test that `Planned (beta):` with no Upcoming item named beta exits 1 with `planned-unknown-item` at the marker's line, naming beta
-     - Test that an Upcoming item `- gamma: text` with no marker exits 1 with `upcoming-unplanned` at the item's line, and that the message names gamma and says to write the sentences or move the item to Deferred
-     - Test that an item's name is the text before its first colon, trimmed, and the whole bullet when it has no colon
-     - Test that a single `- none` bullet is an empty list, and that an Upcoming label with no bullets is an empty list
-     - Test that indented bullets, a paragraph after the list, and bullets under `**Shipped:**` or `**Deferred:**` are not Upcoming items
-     - Test that a marker inside an inline code span (`` `Planned (ITEM):` ``), inside a code fence, or outside `## Goals` is not a marker: none of them satisfies an Upcoming item and none raises planned-unknown-item
-     - Test that a malformed marker inside an inline code span no longer raises goals-marker
-     - Test that two markers on one line, one in backticks and one not, count once
-     - Test that a line with an odd number of backticks treats the text after the last backtick as outside a span
-     - Test that names compare exactly: `Spec Gates` does not satisfy `spec gates`
-     - Test that the legacy line turns both rules into warnings
-
-2. Document: add the two rules and the three parsing definitions to the module docstring.
-
-3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/scripts/check-artifacts.py:
-     - Add upcoming_items(lines) returning (line_number, name) pairs
-     - Add strip_code_spans(line) that blanks the text between paired backticks, and use it for every marker read in Goals
-     - Add planned_markers(goals_lines) returning (line_number, item) pairs
-     - In check_spec, add planned-unknown-item and upcoming-unplanned
-
-4. RED: Add integration tests:
-   - Test that REPO_ROOT / "spec.md" still exits 0 with nothing printed (the existing test; run it)
-
-5. GREEN: Fix the code, never spec.md, if this repo's spec fails; if the spec itself is wrong, stop with a Blocker.
-
-6. REFACTOR: check_spec is growing; move the Goals rules into one helper that takes the parsed pieces.
-
-7. Update documentation: none.
-
-8. Run `just check`.
-```
-
-### Step 4: Compare the Feature Status Table With the Entries
-
-**Batch:** spec-rules-b
-
-**NOTE**: The table's body rows are the `|` lines after the header and its separator row, up to the first line that is not a table row.
-The entries are the `### ` headings under Goals other than `### Feature Status` and `### Rules Every Feature Follows`.
-A table with the wrong columns gets `goals-status-columns` only.
+**NOTE**: A seeded fixture is a directory under `tests/fixtures/seeded/` with `change.patch` (the diff under review, applied over `base/`), any setup patches its `key.json` lists under `setup` (applied and committed before the change, so their content is pre-existing), reference-fix patches, and `key.json`.
+`tests/eval/fixture_repo.py` builds the scratch repo, `tests/test_seeded_fixtures.py` checks every fixture, and `linter-use` is the most recent example of a hand-built one.
+`build_fixture_patches.py` rebuilds only first-review and fix-regression; this fixture's patches are committed as files, like linter-use's.
 
 ```text
-1. RED: Write table tests first:
-   - Modify tests/test_check_artifacts.py, in TestSpecCrossReferences:
-     - Test that a row whose Feature cell matches no entry heading exits 1 with `status-row-no-entry` at the row's line
-     - Test that an entry heading with no row exits 1 with `entry-no-status-row` at the heading's line
-     - Test that `### Feature Status` and `### Rules Every Feature Follows` need no row
-     - Test that an Open Work cell of `none` passes, a cell naming an Upcoming item passes, `#65` passes, and `alpha, #65` passes
-     - Test that a cell naming something that is neither exits 1 with `status-open-work` at the row's line
-     - Test that an entry holding `Planned (alpha):` whose row's cell is `none` exits 1 with `status-open-work`, naming alpha
-     - Test that an empty Open Work cell fails
-     - Test that a table with wrong columns prints goals-status-columns and none of the three row rules
-     - Test that a row with fewer than five cells fails status-open-work or status-row-no-entry without raising
-     - Test that the legacy line turns all three into warnings
-
-2. Document: add the three rules to the module docstring.
-
-3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/scripts/check-artifacts.py: parse the rows (line number, cells) and the entries (line number, title, and the markers between this heading and the next `### `), then add the three rules
-
-4. RED: Add integration tests:
-   - Run the this-repo spec test again
-
-5. GREEN: Fix the code if it fails.
-
-6. REFACTOR: one small dataclass for a table row if it makes the rule code read better.
-
-7. Update documentation: none.
-
-8. Run `just check`.
-```
-
-### Step 5: Add the Fixture With the Shape That Passed
-
-**Batch:** spec-rules-b
-
-**NOTE**: Issue #65 describes the spec that passed on 2026-11-30: Goals as twelve numbered `###` sections for Phase 1 only, six one-line Upcoming items, no table, no markers.
-The fixture is invented text with that shape, about a made-up project; nothing from the real project is copied.
-
-```text
-1. RED: Write the fixture tests first:
-   - Modify tests/test_check_artifacts.py, new class TestPhaseScopedSpecFixture:
-     - Test that tests/fixtures/specs/phase-scoped/spec.md exits 1
-     - Test that its output holds goals-status-table and six upcoming-unplanned lines
-     - Test that the same text with the legacy line inserted under the title (written to tmp_path as spec.md) exits 0 and prints spec-legacy
-     - Test that the fixture has all nine canonical sections, so the failure comes from the Goals shape
+1. RED: Write fixture tests first:
+   - Modify tests/test_seeded_fixtures.py (follow the checks linter-use gets):
+     - Test that tests/fixtures/seeded/fix-now/ holds change.patch, key.json, the setup patch its key lists, and one reference-fix patch per fixable expected entry
+     - Test that the setup patch and then change.patch apply cleanly over base/ in a scratch repo, and that the base test suite still passes after both (the planted defects are not caught by the existing tests)
+     - Test that each expected entry's probe fails on the changed tree and passes after its reference fix
+     - Test that the key's three expected entries are: a warn in a line change.patch adds; a warn in a file change.patch touches, at a line the setup patch planted; and an info with owner_reason "pre-existing-large" in a file change.patch does not touch
 
 2. Document:
-   - Create tests/fixtures/specs/README.md: what the fixture is, that it is invented, and which rules it must fail
+   - Update tests/fixtures/seeded/README.md: the fifth fixture, what each of its three planted defects is, and which rule each one measures.
 
-3. GREEN:
-   - Create tests/fixtures/specs/phase-scoped/spec.md: a 0.7-layout spec for a made-up "Ledger" tool with all nine sections, `## Goals` holding twelve numbered `### ` sections, `**Upcoming:**` holding six one-line items named Phase 2 to Phase 7, no Feature Status table, and no markers
+3. GREEN: Build the fixture:
+   - Create tests/fixtures/seeded/fix-now/setup-preexisting.patch: over base/, plant two defects in the `tally` package that the existing tests do not catch. One is small and sits in a file the change will touch (for example a wrong word in a user-facing message or an off-by-one in a rarely used branch, a fix of one to three lines). The other is large and sits in a module the change will not touch (for example a function whose whole approach is wrong for an input class, so that fixing it means rewriting the function).
+   - Create tests/fixtures/seeded/fix-now/change.patch: a small feature change to the file that holds the small pre-existing defect, which also introduces one trivial defect of its own in an added line (for example a stale docstring sentence or a message that contradicts itself).
+   - Create the reference-fix patches for the two fixable defects, and key.json with `"pass": "review"`, `"setup": ["setup-preexisting.patch"]`, the three expected entries (ids `introduced-trivial`, `preexisting-small`, `preexisting-large`), and an empty `forbidden` list.
+   - Invent all content; copy nothing from a real project.
 
 4. RED: Add integration tests:
-   - Test that no hook-facing or checker code path treats a spec.md under tests/fixtures/ as this repo's spec: assert the existing this-repo test still reads REPO_ROOT / "spec.md"
+   - Test that run_validator_eval.py lists five fixtures in --dry-run, and that its prompt for fix-now names the setup commit as the base the diff is read against (read how linter-use and fix-regression are prompted and follow the same shape).
 
-5. GREEN: nothing to wire.
+5. GREEN: Wire the fixture into tests/eval/run_validator_eval.py wherever the fixture names are listed.
 
-6. REFACTOR: none.
+6. REFACTOR: none expected.
 
-7. Update documentation: none.
+7. Update documentation: the `just validator-eval` line in the justfile's comments and CLAUDE.md's "four planted-defect fixtures" sentence are updated in Step 4, not here.
 
 8. Run `just check`.
 ```
 
-## Section 2: The Artifact Gate Hook
+### Step 3: Add the owner-item Scenario to the Loop Harness
 
-**Tools:**
-- Skills: python:python, plugin-dev:hook-development
-- MCPs: none
-- Linters: uv run ruff check ., uv run ruff format --check .
+**Batch:** evals-b
 
-**Batch:** gate-hook
-
-### Step 1: Decide Whether the Hook Acts
-
-**NOTE**: `bpe/hooks/context-check.py` and `tests/test_context_check.py` are the pattern: a stdlib-only script with a PEP 723 header, run in tests as a subprocess with the hook JSON on stdin.
-The hook JSON carries `hook_event_name`, `cwd`, `tool_name`, `tool_input` (with `file_path` for Write and Edit), and, on Stop, `stop_hook_active`.
-Test repos use `git -c core.hooksPath=/dev/null -c commit.gpgsign=false`.
+**NOTE**: `tests/eval/canned_findings.py` maps a scenario name to the verdict and finding each pass returns (its `deferred` entry already returns an `info`), and builds the block the stand-in validator prints.
+`tests/eval/run_loop_eval.py` holds the scenario list, `plan_text(scenario)`, and one `reached_<name>` check per scenario; `tests/test_loop_eval.py` tests them with a fake claude and `--dry-run`.
+No test starts a real `claude` session.
 
 ```text
-1. RED: Write the silent-case tests first:
-   - Create tests/test_artifact_check.py (ABOUTME header; a run_hook(stdin_json, cwd) helper that runs bpe/hooks/artifact-check.py with sys.executable and returns exit code, stdout, stderr; a make_repo(tmp_path) helper that runs git init and writes files):
-     - Test that stdin that is not JSON exits 0 with no output
-     - Test that a directory that is not a git work tree exits 0 with no output, for both events
-     - Test that a git repo with no spec.md and a failing plan.md exits 0 with no output, for both events
-     - Test that a git repo whose root spec.md is pre-0.7 exits 0 with no output
-     - Test that an unknown hook_event_name exits 0 with no output
-     - Test that a missing `cwd` or `tool_input` exits 0 with no output
-     - Test that the layout probe reads headings outside code fences only: a spec whose only `## Invariants` is inside a fence is not 0.7 layout
+1. RED: Write harness tests first:
+   - Modify tests/test_loop_eval.py:
+     - Test that every info finding canned_findings builds carries an owner_reason, and that every block it builds passes bpe/scripts/validate-findings.py (run the script on each scenario's blocks)
+     - Test that the `deferred` scenario's regraded info carries owner_reason "decision"
+     - Test that `owner-item` is in the scenario list and that its pass 1 block is verdict "clean" with one info finding whose owner_reason is "pre-existing-large"
+     - Test reached_owner_item on built transcripts: reached when the batch finalizes with no fix dispatch, the orchestrator's last assistant text holds a `Needs you` list naming the finding's file and reason, and no command in the transcript creates an issue (`gh issue create`, or a `gh api` call that posts to an issues path)
+     - Test that it is not reached when the closing text reads `Needs you: nothing.`, when a fix dispatch ran, or when an issue was created
+     - Test that `--dry-run` lists ten scenarios
 
 2. Document:
-   - Create bpe/hooks/artifact-check.md: what the hook is for, the BPE-repo signal, the three root artifacts, the fail-open rule, and a section each for PostToolUse and Stop (filled in by Steps 2 and 3)
+   - Update tests/eval/loop/note-template.md: the tenth scenario and what counts as reached; and tests/eval/loop/stand-in-validator.md if it describes the info block's shape.
 
 3. GREEN: Write MINIMAL code to make tests pass:
-   - Create bpe/hooks/artifact-check.py (PEP 723 header, stdlib only, `from __future__ import annotations`):
-     - repo_root(cwd): `git -C <cwd> rev-parse --show-toplevel`, None on any failure
-     - is_bpe_repo(root): root/spec.md exists and has `## Invariants` or `## Roadmap / phase log` as an H2 outside a fence
-     - main(): parse stdin, find the root, return 0 silently unless is_bpe_repo; dispatch on hook_event_name to two functions that return 0 for now
-     - wrap main's body so any exception prints nothing and exits 0
+   - Modify tests/eval/canned_findings.py: owner_reason on every info it builds; the owner-item entry.
+   - Modify tests/eval/run_loop_eval.py: the scenario, its plan_text (a scratch plan that is silent on the finding, like the others), and reached_owner_item using the harness's existing transcript readers (goal_state_calls and the Bash-command reader for the issue check).
 
 4. RED: Add integration tests:
-   - Test that a legacy-marked 0.7 spec counts as a BPE repo (assert through a later-visible effect in Step 2; here assert is_bpe_repo by loading the script by path with importlib)
+   - Test main() with the fake claude for the owner-item scenario end to end, as the other scenarios are tested.
 
-5. GREEN: nothing further.
+5. GREEN: Wire the scenario into the report table the harness prints.
 
-6. REFACTOR: none.
+6. REFACTOR: none expected.
 
-7. Update documentation: none.
-
-8. Run `just check`.
-```
-
-### Step 2: Report Failures After a Write
-
-**NOTE**: The hook holds no rule of its own: it runs `check-artifacts.py`, found beside it at `../scripts/check-artifacts.py`, as a subprocess with `sys.executable`, and reads the hard failures from the exit code and the printed lines.
-The checker prints warnings and hard failures in one stream; this step needs a way to tell them apart, so the checker gains a `--hard-only` flag that prints only hard failures.
-
-```text
-1. RED: Write the PostToolUse tests first:
-   - Modify tests/test_check_artifacts.py: test that `--hard-only` prints only the hard lines and leaves the exit code unchanged, on a legacy spec (nothing printed, exit 0) and on a strict failing spec
-   - Modify tests/test_artifact_check.py (a BPE repo is make_repo with a strict, passing spec.md unless stated):
-     - Test that a Write to root spec.md that leaves a hard failure exits 2, with the failure lines and one "fix before the turn ends" line on stderr and nothing on stdout
-     - Test that a Write that leaves no hard failure exits 0 with no output
-     - Test that a legacy spec with warnings exits 0 with no output
-     - Test that a write to plan.md with a missing `**Tools:**` line exits 2 with plan-tools-missing
-     - Test that a write to plan.md runs the check on todo.md too when it exists, and reports todo-plan-mismatch
-     - Test that a write to .ai-sessions/x/plan.md, to tests/fixtures/specs/phase-scoped/spec.md, to a spec.md outside the repo, and to README.md each exit 0 with no output, in a repo whose root spec fails
-     - Test that a relative file_path resolves against cwd, and that a path through a symlinked directory resolves to the root artifact
-     - Test that tool_name Edit behaves as Write
-     - Test that a checker script that is missing (run a copy of the hook from a directory with no ../scripts) exits 0 with no output
-
-2. Document: fill in the PostToolUse section of bpe/hooks/artifact-check.md, and add `--hard-only` to the checker's docstring and argparse help.
-
-3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/scripts/check-artifacts.py: add `--hard-only`
-   - Modify bpe/hooks/artifact-check.py: root_artifact(root, file_path) returning the artifact name or None; run_checker(paths) returning (exit code, lines); the PostToolUse function prints the lines to stderr and returns 2 on a hard failure
-
-4. RED: Add integration tests:
-   - Test that the hook never changes the written file (compare bytes before and after)
-
-5. GREEN: nothing further.
-
-6. REFACTOR: keep the subprocess call in one function with a timeout under the hook's 10 seconds.
-
-7. Update documentation: none.
+7. Update documentation: none beyond the note template.
 
 8. Run `just check`.
-```
-
-### Step 3: Hold the End of a Turn Once
-
-**NOTE**: On Stop the hook reads `git status --porcelain -- spec.md plan.md todo.md` at the root.
-`stop_hook_active` true means this stop already follows a blocked stop.
-The user-facing line goes out as a JSON object on stdout with a `systemMessage` key, exit 0.
-
-```text
-1. RED: Write the Stop tests first:
-   - Modify tests/test_artifact_check.py:
-     - Test that a modified root spec.md with a hard failure and stop_hook_active false exits 2 with the failure lines and the instruction "fix them, or tell the user which failure stands and why" on stderr
-     - Test that the same state with stop_hook_active true exits 0, prints one JSON object on stdout whose systemMessage names spec.md and holds its failure lines, and prints nothing on stderr
-     - Test that a failing spec.md that is committed and unchanged exits 0 with no output
-     - Test that an untracked failing plan.md and a staged failing spec.md are both checked
-     - Test that a spec replaced through a file copy (write the bytes without any hook call, as a Bash `cp` would) is caught at Stop
-     - Test that a modified spec that passes exits 0 with no output
-     - Test that two failing artifacts are both named
-     - Test that a modified legacy spec with warnings exits 0 with no output
-     - Test that a repo with no commits yet (everything untracked) checks the root artifacts
-     - Test that a failing todo.md whose plan.md is unchanged is checked against that plan
-
-2. Document: fill in the Stop section of bpe/hooks/artifact-check.md, including that the hook blocks once and then lets the turn end.
-
-3. GREEN: Write MINIMAL code to make tests pass:
-   - Modify bpe/hooks/artifact-check.py: changed_artifacts(root) from git status; the Stop function per the tests
-
-4. RED: Add integration tests:
-   - Test the whole sequence in one repo: PostToolUse reports, Stop blocks, Stop with stop_hook_active lets through, then a fixing write is silent and Stop is silent
-
-5. GREEN: nothing further.
-
-6. REFACTOR: share the line formatting between the two events.
-
-7. Update documentation: none.
-
-8. Run `just check`.
-```
-
-### Step 4: Register the Hook (task)
-
-**NOTE**: `bpe/hooks/hooks.json` holds one PostToolUse entry today and a `description` that lists the hooks.
-
-```text
-1. Scope:
-   - Artifact(s): bpe/hooks/hooks.json, tests/test_artifact_check.py
-   - Desired end state: artifact-check.py is registered as a PostToolUse command hook on the matcher `Write|Edit` and as a Stop command hook, each with timeout 10, beside the existing context-check entry, and the description names both hooks
-
-2. Tooling:
-   - Skills: plugin-dev:hook-development
-   - MCPs: none
-   - External: claude plugin validate
-
-3. Do the work:
-   - Add a test to tests/test_artifact_check.py that loads bpe/hooks/hooks.json and asserts: a PostToolUse entry with matcher `Write|Edit` whose command ends in `hooks/artifact-check.py"`, a Stop entry with the same command, timeout 10 on both, the context-check entry unchanged, and no PreToolUse key
-   - Edit bpe/hooks/hooks.json to match, using `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/artifact-check.py"`
-   - Update the `description` string
-
-4. Verify:
-   - `claude plugin validate ./bpe` passes with only the missing-icon warning, and `just check` exits 0
-
-5. Document:
-   - bpe/hooks/artifact-check.md: the registration, in one short section
-```
-
-## Section 3: Contracts, Docs, and Release
-
-**Tools:**
-- Skills: plugin-dev:skill-development, plugin-dev:hook-development
-- MCPs: none
-- Linters: none
-
-**Batch:** contracts
-
-### Step 1: Update the Reference (task)
-
-**NOTE**: `bpe/references/session-management.md` is the one home for the spec format.
-Its "Goals Section (spec.md)" holds the bullets `**Spec without the table**` and `**Checker**`, and "Roadmap / Phase Log Section (spec.md)" defines `**Upcoming:**`.
-
-```text
-1. Scope:
-   - Artifact(s): bpe/references/session-management.md, tests/retired-phrases.txt, tests/test_spec_writes.py
-   - Desired end state: the reference states the strict default, the legacy line, the required sections, the Upcoming rule, and the checker's hard and warning rules, and no longer says a spec without the table keeps the earlier behavior
-
-2. Tooling:
-   - Skills: plugin-dev:skill-development
-   - MCPs: none
-   - External: none
-
-3. Do the work:
-   - In "Spec Section Order (spec.md)": say all nine sections are required and that the checker fails a strict spec that lacks one
-   - In "Roadmap / Phase Log Section (spec.md)": define `**Upcoming:**` as specified items only (each has at least one Planned sentence), say named-but-unspecified work goes in `**Deferred:**`, and say `- none` marks an empty list
-   - In "Goals Section (spec.md)": replace the `**Spec without the table**` bullet with a `**Legacy spec**` bullet (the exact line, where it goes, what it changes, that only `/bpe:retrofit --resync` adds it and only on the user's choice, and that `/bpe:plan` plans a named section and the Archive routine skips the fold-in for such a spec); rewrite the `**Checker**` bullet to list the hard rules and the one warning, and to say a marker inside an inline code span is not a marker; say the Open Work cell is `none` or a comma-separated list of Upcoming item names and `#<n>` issue numbers
-   - Add one short paragraph naming the artifact-check hook as a caller of the checker, pointing at bpe/hooks/artifact-check.md
-   - Append to tests/retired-phrases.txt: `keeps the earlier behavior` and `The warnings never fail the check`; fix every hit under bpe/, README.md, and CLAUDE.md
-   - Add tests to tests/test_spec_writes.py asserting the reference holds the legacy line's exact text and each new rule name (spec-section-missing, planned-unknown-item, upcoming-unplanned, status-row-no-entry, entry-no-status-row, status-open-work, spec-legacy)
-
-4. Verify:
-   - `just check` exits 0
-
-5. Document:
-   - none
-```
-
-### Step 2: Update the Spec-Writing Skills (task)
-
-**NOTE**: `bpe/skills/brainstorm/SKILL.md` line 18 (merge mode) and its Saving list item 5 mention a spec with no table and "any later items the user named".
-`bpe/skills/retrofit/SKILL.md` has Resync Mode.
-`bpe/skills/gh-issue/SKILL.md` has a plan route that adds an Upcoming item.
-
-```text
-1. Scope:
-   - Artifact(s): bpe/skills/brainstorm/SKILL.md, bpe/skills/retrofit/SKILL.md, bpe/skills/gh-issue/SKILL.md, tests/test_spec_writes.py, tests/retired-phrases.txt
-   - Desired end state: the three skills match the reference, and point at it instead of restating the rules
-
-2. Tooling:
-   - Skills: plugin-dev:skill-development
-   - MCPs: none
-   - External: none
-
-3. Do the work:
-   - brainstorm, Saving item 5: `**Upcoming:**` holds the item this build's Planned sentences name and nothing else; later items the user named go in `**Deferred:**` with a reason or trigger
-   - brainstorm, merge mode: a spec with no table is either a legacy spec (it carries the legacy line; keep the earlier merge behavior) or a failing spec; for a failing spec, print the checker's lines, name `/bpe:retrofit --resync`, and stop
-   - brainstorm, adjacency pass and Saving: say a Deferred item this run takes on moves to `**Upcoming:**` together with its Planned sentences
-   - brainstorm and retrofit: say the skill never writes the legacy line into a spec it creates
-   - retrofit, Resync Mode: when the checker exits 1 on the existing spec, show the failure lines and offer two repairs: rebuild Goals into entries and add the missing sections, or add the legacy line and change nothing else; the legacy line is added only on the user's choice and through the scratch, check, diff, and confirm path
-   - retrofit, frontmatter description and intro: mention the legacy repair in one clause, so the description is not stale
-   - gh-issue, plan route: it adds an Upcoming item only together with at least one Planned sentence, and stops with the checker's lines on a failing spec
-   - Append `any later items the user named` to tests/retired-phrases.txt
-   - Add tests to tests/test_spec_writes.py: brainstorm sends later items to Deferred; brainstorm and retrofit each say they never write the legacy line; retrofit's Resync Mode names both repairs; no skill but retrofit contains the legacy line's text
-
-4. Verify:
-   - `just check` exits 0 and `grep -rn "bpe-spec: legacy" bpe/skills` prints only retrofit hits
-
-5. Document:
-   - none
-```
-
-### Step 3: Make the Plan Skill Check the Spec First (task)
-
-**NOTE**: `bpe/skills/plan/SKILL.md` "What to Plan" has a bullet for "Goals has no table", and its Archive routine step 7 skips the fold-in for a spec without the table.
-
-```text
-1. Scope:
-   - Artifact(s): bpe/skills/plan/SKILL.md, tests/test_spec_writes.py
-   - Desired end state: /bpe:plan runs the checker on spec.md before reading Goals and stops on exit 1; the no-table path is the legacy path
-
-2. Tooling:
-   - Skills: plugin-dev:skill-development
-   - MCPs: none
-   - External: none
-
-3. Do the work:
-   - At the top of "What to Plan": run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md`; on exit 1 print the lines, name `/bpe:retrofit --resync` as the fix, write no plan.md, and stop
-   - Reword the "Goals has no table" bullet: a legacy spec (it carries the legacy line); plan the section or package the user names
-   - Archive routine step 7: "a spec without the table" becomes "a legacy spec"; when the fold-in removes the last Upcoming item, the list reads `- none`
-   - Archive routine step 6 and the flag-handling text stay as they are
-   - Add tests to tests/test_spec_writes.py: the check comes before the first mention of reading Goals in "What to Plan", and the fold-in text names `- none`
-
-4. Verify:
-   - `just check` exits 0
-
-5. Document:
-   - none
 ```
 
 ### Step 4: Update the Docs and Bump the Version (task)
 
-**NOTE**: `CLAUDE.md` says "one hook in `bpe/hooks/`" and "`hooks.json` wires one Python hook".
+**Batch:** evals-b
+
+**NOTE**: Stale claims in intro sentences are the most common review finding in this repo.
 A release bumps `version` in `bpe/.claude-plugin/plugin.json` and nowhere else unless a grep finds another copy.
 
 ```text
 1. Scope:
-   - Artifact(s): bpe/README.md, README.md, CLAUDE.md, bpe/skills/init/SKILL.md, bpe/.claude-plugin/plugin.json
-   - Desired end state: every description of the checker, the hooks, and the spec format agrees with Sections 1 and 2, and the version reads 0.7.8
+   - Artifact(s): bpe/README.md, README.md, CLAUDE.md, justfile (comments only), bpe/.claude-plugin/plugin.json
+   - Desired end state: every description of findings, Follow-Ups, the sweep, the evals, and the end of a run agrees with Sections 1 to 4, and the version reads 0.7.9
 
 2. Tooling:
    - Skills: plugin-dev:plugin-structure
@@ -515,16 +422,16 @@ A release bumps `version` in `bpe/.claude-plugin/plugin.json` and nowhere else u
    - External: claude plugin validate
 
 3. Do the work:
-   - bpe/README.md: the check-artifacts.py description (hard spec rules, the legacy line, `--hard-only`); a short "Artifact Gate" part naming the two events, the BPE-repo signal, and what an owner of an older spec does (`/bpe:retrofit --resync`)
-   - README.md: one or two sentences on the gate, where the plugin's features are listed
-   - CLAUDE.md: "two hooks"; the hooks/ and scripts/ layout bullets; a sentence in "Fixed Shapes Come From Scripts" that a root artifact is also checked by the artifact-check hook on write and at the end of a turn; tests/fixtures/specs/ in "Tests and the Validator Eval"
-   - bpe/skills/init/SKILL.md: only if it describes what the checker accepts or lists the hooks; otherwise leave it
-   - grep -rn "0\.7\.7" bpe README.md CLAUDE.md .claude-plugin and update each version reference that means the current release
-   - Set "version": "0.7.8" in bpe/.claude-plugin/plugin.json
-   - grep -rni "one hook\|only hook\|warnings never\|every Goals rule is a warning" bpe README.md CLAUDE.md and fix each stale claim (spec.md is not edited; its Known gap lines are folded at archive)
+   - bpe/README.md: the goal-loop section (what `info` means now, that a small or run-introduced finding is fixed in the pass that finds it, the `Needs you` list at the end of a run), the sweep paragraphs near lines 183 to 187, and the Mermaid diagram's "clean or info-only" edge label if it now misleads (render it with the Mermaid CLI through npx if you change it, and leave it alone if you cannot render it).
+   - README.md: the sentence near line 55 about a sweep that ends clean with new `info` findings.
+   - CLAUDE.md: "The Goal Loop" (the two sentences about info findings and follow-ups, and one sentence on the owner-only rule and the Known-defects line), "Tests and the Validator Eval" (five fixtures, naming fix-now; ten scenarios, naming owner-item), and the Commands block's comments.
+   - justfile: comments that count fixtures or scenarios.
+   - grep -rn "0\.7\.8" bpe README.md CLAUDE.md .claude-plugin and update each reference that means the current release.
+   - Set "version": "0.7.9" in bpe/.claude-plugin/plugin.json.
+   - grep -rni "info finding\|info-only\|follow-ups\|four planted\|nine scenarios\|four fixtures" bpe README.md CLAUDE.md justfile and fix each stale claim (spec.md is not edited).
 
 4. Verify:
-   - `just check` exits 0, `claude plugin validate ./bpe` passes with only the missing-icon warning, and `python3 bpe/scripts/check-artifacts.py spec.md` exits 0 with nothing printed
+   - `just check` exits 0, `claude plugin validate ./bpe` passes with only the missing-icon warning, and `python3 bpe/scripts/check-artifacts.py spec.md plan.md todo.md` exits 0 with nothing printed
 
 5. Document:
    - none
@@ -533,37 +440,40 @@ A release bumps `version` in `bpe/.claude-plugin/plugin.json` and nowhere else u
 ## After the Loop
 
 The loop ends with the final sweep.
-Before the PR, the session that ran the loop does these by hand:
+Before the PR, the session that ran the loop does these by hand, with `--model opus` passed explicitly (both evals refuse a Fable model):
 
-- Live check of the hook, in a scratch repo outside this one, with `claude -p --model sonnet --plugin-dir <repo>/bpe` (never Fable, and never from a test): ask the session to write a failing `spec.md` with the Write tool and then stop.
-  Read the transcript for three things: the failure lines reached the model after the write, the stop was blocked once, and the user-facing line appeared on the second stop.
-  Record the result in `.ai-sessions/research/artifact-hook-0.7.8.md`.
-  If the mechanism differs from the one the plan built to, that is a finding for this branch.
-- Run the same scratch session in a repo with no `spec.md` and confirm the hook printed nothing.
-- Run `python3 bpe/scripts/check-artifacts.py` against the owner's other projects' specs, read-only, and list which need `/bpe:retrofit --resync`; the list goes in the PR body's evidence, with project names left out.
-- Comment on #65 with what this package closed and what stays deferred, then run `just check` on the final branch and open the PR.
+- Run `just validator-eval 3 opus` (five fixtures, three runs each) and record the result in `.ai-sessions/research/validator-eval-0.7.9.md`.
+  `fix-now` below 2 good runs of 3 is a defect of this branch: read what the validator graded and why before changing the fixture, and fix the cause here.
+- Run `just loop-eval` live (orchestrator `--model opus`), copy `tests/eval/loop/note-template.md` to `.ai-sessions/research/loop-eval-0.7.9.md`, and record which path each of the ten scenarios reached, the verdicts, and the cost.
+  A scenario that did not reach its path is a defect of this branch.
+- Read the live loop transcripts for the `Known-defects:` line: every Implement-Report and Fix-Report carries it, and none says Ready with anything but `none`.
+  Record what was seen in the loop-eval note.
+- This branch follows its own rule: a defect either eval shows, or that this session finds, is fixed on the branch before the PR, and only an owner item (with its reason) is left for the owner, in the PR body's `Needs you` list.
+- Run `just check` on the final branch and open the PR.
 
 ## Implementation Guidelines
 
-- Python behavior changes are test-first under `just check`; scripts and hooks with hyphenated names are loaded by path with importlib or run as subprocesses with `sys.executable`.
-- `deps: frozen`: stdlib only in `bpe/scripts/` and `bpe/hooks/`, each script with a PEP 723 header.
-- The hook holds no rule: every rule lives in `check-artifacts.py`, and a rule is described in exactly one reference, `session-management.md`.
+- Python behavior changes are test-first under `just check`; scripts with hyphenated names are loaded by path with importlib, and so are the modules under `tests/eval/` (with `tests/eval` on `sys.path`).
+- `deps: frozen`: stdlib only in `bpe/scripts/`, `bpe/hooks/`, and `tests/eval/`.
+- A rule that more than one skill or agent depends on lives in exactly one reference: the findings contract in `validator-protocol.md` ("## Severity guidance"), the executor's reports in `step-executor-protocol.md`, the summary format in `session-management.md`, the issue rules in `issue-format.md`. Skills and agents point at it.
+- An agent file holds the role, the hard invariants, which mode does what, and the report formats; procedure goes in the protocol reference. `tests/test_agent_prompts.py` trips at 15,000 characters, and wording is never shortened to fit it.
+- Nothing in `just check` calls a model, and no test starts a real `claude` session: the harnesses are tested with a fake claude and `--dry-run`.
 - Test repos live under `tmp_path` and commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false`; a global pre-commit hook rejects commits without a session summary.
-- No test starts a real `claude` session, and nothing in `just check` calls a model.
-- A hook test asserts both streams and the exit code; "silent" means exit 0, empty stdout, and empty stderr.
-- No step edits spec.md, registers a `PreToolUse` hook, or writes outside the `paths:` Invariant.
-- This repo's own spec.md must exit 0 with nothing printed after every step; when it does not, fix the code, and stop with a Blocker if the spec itself is wrong.
-- A step that retires wording appends the phrase to `tests/retired-phrases.txt` and fixes every hit under `bpe/`, `README.md`, and `CLAUDE.md` in the same step.
-- A foreground command that can run over two minutes (`just check` does) gets the Bash tool's ten-minute timeout; no `sleep`, timer, or polling loop.
+- Never run `goal-state.py` against this repo; its tests use `tmp_path` repos.
+- A rendered `goal.md` stays under 4,000 characters.
+- No step edits spec.md or writes outside the `paths:` Invariant.
+- A step that retires wording appends the phrase to `tests/retired-phrases.txt` and fixes every hit under `bpe/`, `README.md`, and `CLAUDE.md` in the same step; grep first that the phrase matches no sentence that must stay.
+- After each skill or agent edit, reread that file's frontmatter `description` and first paragraph against the new behavior.
+- A foreground command that can run over two minutes (`just check` does) gets the Bash tool's ten-minute timeout, unpiped, so the exit code reported is the command's own; no `sleep`, timer, or polling loop.
 - Prose follows the writing hard rules: no em or en dashes, straight quotes, Title Case headings, one sentence per line in committed Markdown.
 
 ## Success Metrics
 
 - `just check` passes on Python 3.11 to 3.14 locally and in CI, and `claude plugin validate ./bpe` passes with only the missing-icon warning.
-- `python3 bpe/scripts/check-artifacts.py tests/fixtures/specs/phase-scoped/spec.md` exits 1, and the same spec with the legacy line exits 0 with warnings.
-- `python3 bpe/scripts/check-artifacts.py spec.md` exits 0 with nothing printed.
-- Each of #65's checker criteria fails with exit 1: an Upcoming item with no Planned sentence, a Planned sentence naming no Upcoming item, a row with no entry, an entry with no row, and a missing canonical section.
-- `bpe/hooks/hooks.json` registers `artifact-check.py` on `PostToolUse` (`Write|Edit`) and on `Stop`, and holds no `PreToolUse` key.
-- The hook tests show: report after a write, one block at the end of a turn, release on the second stop, and silence in a repo with no 0.7-layout spec, outside git, and for any path that is not a root artifact.
-- The live check after the loop shows the failure lines reaching a real session.
-- `bpe/.claude-plugin/plugin.json` reads 0.7.8.
+- `validate-findings.py` exits 1 on an `info` finding with no `owner_reason` and on a `warn` that carries one.
+- `grep -rn "one-line" bpe/references/validator-protocol.md bpe/references/step-executor-protocol.md` prints no line about applying an info finding.
+- Both executor report formats and the playbook hold `Known-defects:`, and "## Stops" has its row.
+- The playbook's normal completion holds the `Needs you` list and `Needs you: nothing.`.
+- `just validator-eval --dry-run` lists five fixtures and `just loop-eval --dry-run` lists ten scenarios.
+- The live validator eval is good on at least 2 of 3 runs for each of the five fixtures, and the live loop eval reaches all ten scenarios' paths.
+- `bpe/.claude-plugin/plugin.json` reads 0.7.9.

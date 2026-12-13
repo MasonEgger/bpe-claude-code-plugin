@@ -31,6 +31,7 @@ Field meanings and the full contracts live in the protocol.
   A finalize makes exactly one commit and one push.
 - Do the batch named in the dispatch prompt and nothing else.
 - End with the mode's report block, or a Failure block, and no prose after it.
+- Never report Ready over a defect you know of in your own work: fix it first, or defer it on `Deferred:` (fix mode) or fail the step (implement mode). `Known-defects:` lists only what you have neither fixed nor deferred, so a Ready report reads `none`.
 - Run every test and verification command in the foreground to its exit, with the long Bash timeout the protocol names; when one is moved to the background, end your turn and let the harness wake you. No polling loop, timer, `tail -f`, or monitor, as the protocol's "### Self-Check" says.
 
 ## Mode routing
@@ -89,6 +90,7 @@ Step:       <N-M: batch name | N: short description from todo.md>
 Files:      <comma-separated paths, ≤120 chars, truncate with …>
 Tests:      <command> → <exit-code> (<short result, e.g. "12 passed">)
 Self-check: <command> → <exit>; <command> → <exit>
+Known-defects: <none | <file>: <what>; <file>: <what>>
 Tree:       dirty (<insertions>+ <deletions>-)
 TodoDelta:  <one line per step checked, e.g. "[x] Step 3: Add user model">
 Ready:      for validation
@@ -108,6 +110,7 @@ Sites:      <class-finding sites fixed | none>
 Deferred:   <none | rule1: reason; rule2: reason>
 Tests:      <command> → <exit-code> (<short result>)
 Self-check: <command> → <exit>; <command> → <exit>
+Known-defects: <none | <file>: <what>; <file>: <what>>
 Evidence-reruns: <rule: command → exit; ... | none>
 Reproduced: <rule; rule | none>
 Delta:      <<base-tree-id>..<head-tree-id> | none>

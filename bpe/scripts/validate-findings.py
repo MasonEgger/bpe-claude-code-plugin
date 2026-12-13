@@ -17,6 +17,10 @@ Length caps (CAPS holds them all):
     evidence.observed     at most 400 characters
     evidence.consequence  at most 240 characters
 
+Owner reason (OWNER_REASONS holds the values):
+    owner_reason  required on every info finding, refused on warn and block; one of
+                  pre-existing-large, decision, environment
+
 Exit codes:
     0  Input is well-formed; canonical JSON is written to stdout.
     1  Input is malformed (structure); a human-readable error is written to stderr.
@@ -35,11 +39,13 @@ from typing import NoReturn
 SEVERITIES = frozenset({"block", "warn", "info"})
 VERDICTS = frozenset({"block", "warn", "clean"})
 SCOPES = frozenset({"instance", "class"})
+OWNER_REASONS = frozenset({"pre-existing-large", "decision", "environment"})
 REQUIRED_TOP = frozenset({"validator", "verdict", "findings", "iter"})
 OPTIONAL_TOP = frozenset({"notes", "batch", "tree", "probes_dir"})
 REQUIRED_FINDING = frozenset({"severity", "file", "message"})
 OPTIONAL_FINDING = frozenset(
     {
+        "owner_reason",
         "line",
         "rule",
         "suggested_fix",
@@ -216,6 +222,22 @@ def check_scope(prefix: str, finding: dict[str, object]) -> None:
         fail(f"{prefix}: sites and sites_command belong to scope 'class'")
 
 
+def check_owner_reason(prefix: str, finding: dict[str, object]) -> None:
+    """Require `owner_reason` on an info finding and refuse it on any other severity.
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        finding: The finding object.
+    """
+    if finding["severity"] != "info":
+        if "owner_reason" in finding:
+            fail(f"{prefix}.owner_reason: belongs to info findings only, not {finding['severity']!r}")
+        return
+    reason = finding.get("owner_reason")
+    if not isinstance(reason, str) or reason not in OWNER_REASONS:
+        fail(f"{prefix}.owner_reason: an info finding needs one of {sorted(OWNER_REASONS)}, got {reason!r}")
+
+
 def check_patch(prefix: str, finding: dict[str, object]) -> None:
     """Check `patch_path` and `patch_sha256`, which come together.
 
@@ -290,6 +312,7 @@ def check_finding(idx: int, finding: object) -> None:
     if "evidence" in finding:
         check_evidence(prefix, finding["evidence"])
     check_scope(prefix, finding)
+    check_owner_reason(prefix, finding)
     check_patch(prefix, finding)
     check_evidence_required(prefix, finding)
 
@@ -330,6 +353,7 @@ def check_consistency(data: dict[str, object]) -> None:
 
 FINDING_KEY_ORDER = (
     "severity",
+    "owner_reason",
     "file",
     "line",
     "rule",

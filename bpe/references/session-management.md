@@ -92,9 +92,9 @@ _Optional. Holds the bullets absorbed from `.ai-sessions/implementation-notes.md
 
 ## Follow-Ups
 
-_Optional. Leave this section out when the dispatch carried no `Info findings:` block._
+_Optional. Leave this section out when the dispatch carried no `Info findings:` block, or when the block holds no finding: a `<base>..<head>` pair line (an unconfirmed delta) is not a finding and gets no bullet. The section holds only owner items, the `info` findings that need the owner (each carries an `owner_reason`). A summary never lists under it something the run could have fixed._
 
-- {<file>[:<line>] (<rule>): <message>, one bullet per `info` finding; the final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep"}
+- {<file>[:<line>] (<rule>, <owner_reason>): <message>, one bullet per `info` finding; the final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep", and the final sweep re-reports the bullets that still hold, which feeds the closing `Needs you` list built per `validator-protocol.md` "### The Needs-You List"}
 - ...
 
 ## Suggested Skills for Next Session

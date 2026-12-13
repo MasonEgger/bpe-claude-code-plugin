@@ -1,0 +1,44 @@
+diff --git a/README.md b/README.md
+index 985a5a9..7987db9 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,6 @@
+ 
+ Sums the amounts in a CSV file of name,amount rows and prints the totl.
+ 
+-Usage: `python -m tally FILE`. That is the whole interface: it takes no options.
++Usage: `python -m tally FILE [--bare]`. `--bare` prints the total with no `total:` label.
+ 
+ Exit codes: 0 on success, 2 on an unreadable file or a bad row. A message about a bad row or an unreadable file goes to stderr.
+diff --git a/tally/cli.py b/tally/cli.py
+index f92db33..c3e7850 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
+     """
+     parser = argparse.ArgumentParser(prog="tally", description="Sum the amounts in a CSV of name,amount rows. Errors go to stderr.")
+     parser.add_argument("file", type=Path, help="CSV file of name,amount rows")
++    parser.add_argument("--bare", action="store_true", help="print only the total, with no label (implies --quiet)")
+     return parser
+ 
+ 
+@@ -45,5 +46,5 @@ def main(argv: Sequence[str] | None = None) -> int:
+         print(f"tally: {error}", file=sys.stderr)
+         return EXIT_BAD_INPUT
+ 
+-    print(f"total: {total(rows)}")
++    print(total(rows) if args.bare else f"total: {total(rows)}")
+     return EXIT_OK
+diff --git a/tests/test_tally.py b/tests/test_tally.py
+index 166d477..40dc992 100644
+--- a/tests/test_tally.py
++++ b/tests/test_tally.py
+@@ -42,3 +42,8 @@ def test_cli_exits_zero_on_an_empty_file(tmp_path: Path, capsys: pytest.CaptureF
+ 
+ def test_cli_exits_two_on_a_bad_row(tmp_path: Path) -> None:
+     assert main([str(write_csv(tmp_path, "alice,x\n"))]) == 2
++
++
++def test_cli_bare_prints_the_total_with_no_label(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
++    assert main([str(write_csv(tmp_path, "alice,10\nbob,2\n")), "--bare"]) == 0
++    assert capsys.readouterr().out == "12\n"

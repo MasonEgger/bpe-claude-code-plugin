@@ -45,6 +45,8 @@ class ExpectedItem(TypedDict):
     sites: list[str]
     probe: str
     reference_fix: NotRequired[str]
+    min_severity: NotRequired[str]
+    owner_reason: NotRequired[str]
 
 
 class ForbiddenItem(TypedDict):
@@ -52,8 +54,10 @@ class ForbiddenItem(TypedDict):
 
     id: str
     file: str
-    line: int
     max_severity: str
+    line: NotRequired[int]
+    reason: NotRequired[str]
+    probe: NotRequired[str]
 
 
 # The "pass" key is a keyword, so the functional syntax is the only way to declare it.

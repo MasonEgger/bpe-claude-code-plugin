@@ -31,7 +31,8 @@ The author uses it daily for work that is about half code and half non-code, and
 - No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`. A docs-only change does not bump the version.
 - `just check` is the gate (ruff check, ruff format --check, mypy --strict, pytest on Python 3.11 to 3.14), and a change to Python behavior is written test-first.
 - Wording a contract change retires goes into `tests/retired-phrases.txt`, and every hit under `bpe/`, `README.md`, and `CLAUDE.md` is fixed in the same change.
-- Open follow-ups are filed as GitHub issues in the agent-ready format, never left in a pull request body.
+- A run does not leave behind a defect it introduced, or a small one it found: it is fixed before the work is called done. Only a large pre-existing defect, a decision, or a tool that could not run is recorded for the owner, with its reason, and no skill files or proposes an issue for something the run could fix.
+- What is recorded for the owner and then wanted as tracked work is filed as a GitHub issue in the agent-ready format, never left in a pull request body.
 - A hook prints nothing and exits 0 in a repo whose root has no 0.7-layout `spec.md`, and when it cannot run its check at all (no git, a missing checker, a crash).
 - No hook denies a tool call: a hook reports after the call, and only a Stop hook can hold a turn, once per failure.
 - A `check-artifacts.py` rule that compares exact strings is a hard failure and a rule that guesses is a warning; the only way past a hard spec rule is the legacy line, which is visible in the file.
@@ -78,13 +79,17 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - review-loop-0.7.5: review-confirm-confirm-stop rounds, validators that run the code, `goal-state.py`, evidence and class findings, the attack-pass sweep, and the seeded validator eval (.ai-sessions/review-loop-0.7.5/)
 - follow-ups-0.7.6: no stop clause in `goal.md`, the recovery gaps closed in the playbook and `goal-state.py`, a commit for a clean sweep's info findings, `goal-state.py base`, the loop harness, the agent file audit, and the #69 claim fixes (.ai-sessions/follow-ups-0.7.6/)
 - cleanup-0.7.7: five skills on the session's model, model profiles removed, the sweep on the goal session's model, a run report that reads headless transcripts, playbook bookkeeping cut to what a script records or a step reads, a delta check only where it decides the path, the `Reproduced:` and `Deferred:` lines, nine loop-eval scenarios, a linter fixture, and evals that refuse Fable; converged, 20 of 20 (.ai-sessions/cleanup-0.7.7/)
+- spec-gates-0.7.8: a strict spec checker with a legacy line for older specs, the nine sections required, exact-match cross-reference rules as hard failures, fences read by character and length, and the `artifact-check` hook that runs the checker after a write and at the end of a turn; the first package of #65; converged, 13 of 13 (.ai-sessions/spec-gates-0.7.8/)
 
 **Upcoming:**
-- spec gates: hard cross-reference and section checks for spec.md, a legacy line for older specs, and hooks that run the checker on every artifact write and at the end of a turn (#65, first package)
+- no hydra: a run fixes every defect it introduced and every small one it finds, and records for the owner only what needs the owner
 
-The owner holds his other projects off BPE until spec gates ships, because a spec written outside the skills passes today; the rest of the backlog is the `**Deferred:**` list below and issue #74.
+0.7.8 shipped on 2026-12-12, so a spec written outside the skills no longer passes unchecked; the backlog is the `**Deferred:**` list below and issue #74.
 
 **Deferred:**
+- Asking the owner about each owner item (fix it, file it, or drop it) at the end of an interactive run: the closing list comes first; revisit if the list is routinely acted on by hand.
+- A hook that checks the executor's `Known-defects:` line: part of the loop gates (#65, third package).
+- A line-count definition of a large pre-existing defect: the owner chose the batch's reach over a count, because a ten-line fix can still need a decision.
 - Parking an open bug as an unchecked todo item so the run continues: revisit if stops are still common once the 0.7.5 loop has real runs behind it.
 - Raising the executor's default tier: the one fast step in the measured run had a stronger executor and five other changes, so the cause is not isolated.
 - Rendering spec.md and plan.md bodies from contracts instead of model-written prose: revisit after the review renderer lands.
@@ -102,10 +107,10 @@ The owner holds his other projects off BPE until spec gates ships, because a spe
 - Telling the planner to lead a plan with the decisions most likely to change (the data model, interfaces, anything user-facing): the 0.6.0 spec rejected "reordering plan.md to lead with tweakable decisions" because `/bpe:review`'s decision units already surface them at review time without imposing structure on plan.md, and finding 9 of the 2026-07-25 audit reopened it as an instruction for the plan skill's step-ordering guidance. Revisit with the audit; same two files.
 - The 2026-07-25 context-engineering audit's other eight findings (splitting `plan/SKILL.md`, single homes for the test guidance and the Tools grammar, an emphasis sweep, and others): each is checked against the current files before it is planned (.ai-sessions/research/fable-era-audit.md).
 - Plan-time acceptance cases and a `Probes:` line in plan steps, three focused validators on large batches, and class rules carried into implement dispatches (#68): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
-- An inventory of every rule the skills, references, agents, and templates state, sorted into enforced by code, checkable but prose only, and needing judgment (#65, second package): after spec gates ships; it decides and files the gate work that follows.
+- An inventory of every rule the skills, references, agents, and templates state, sorted into enforced by code, checkable but prose only, and needing judgment (#65, second package): open now that 0.7.8 has shipped; it decides and files the gate work that follows.
 - Gates for the goal loop's playbook and executor rules, including a hook that refuses a `sleep` or a timer in an executor's command (#65, third package): sized by the inventory.
 - Decision ids recorded during a brainstorm and a check that the spec cites or supersedes each one (#65, gap 6): after the inventory.
-- A warning when the installed plugin is older than the marketplace checkout (#65, gap 7): after spec gates ships.
+- A warning when the installed plugin is older than the marketplace checkout (#65, gap 7): open now that 0.7.8 has shipped.
 - A per-project `bpe.toml`: nothing needs a setting today, and an opt-in file cannot be the signal for a repo where no skill ran; revisit when a second per-project setting appears.
 - Hook coverage for a `plan.md` or `todo.md` written before the repo has a spec: revisit if it happens.
 - A git pre-commit or CI check that runs `check-artifacts.py` on committed artifacts: revisit if a broken artifact is committed from a session without the plugin.
@@ -124,22 +129,22 @@ The decisions behind each release, and the full text of the work package that dr
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | spec gates | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
-| Planning | Released | spec gates | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
-| Artifact Checks and Rendering | Released | spec gates | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
+| Spec Authoring | Released | none | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
+| Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
-| Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | spec gates | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
-| Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
-| Artifact Gate Hooks | Unreleased | spec gates | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
+| Interactive Execution | Released | no hydra | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
+| Goal Loop | Released | no hydra | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Validation | Released | no hydra | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
+| Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
+| Session Records | Released | no hydra | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
 | Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
-| Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
+| Issues | Released | no hydra | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
 | Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
-| Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
+| Validator Eval | Development only | no hydra | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
 
 ### Rules Every Feature Follows
 
@@ -228,15 +233,16 @@ The decisions behind each release, and the full text of the work package that dr
   A file whose source is gone is reported, not deleted.
 - `bpe:cheap-research` is dispatched only when the user asks for external tool suggestions, and only confirmed entries reach the spec.
 - `brainstorm` and `retrofit` carry no `model:` line and run on the session's model.
-- Planned (spec gates): `**Upcoming:**` holds only items that are specified: every item there has at least one `Planned (ITEM):` sentence in Goals, and `/bpe:plan` can take any of them.
+- `**Upcoming:**` holds only items that are specified: every item there has at least one `Planned (ITEM):` sentence in Goals, and `/bpe:plan` can take any of them.
   Work the user names for later with no sentences yet goes in `**Deferred:**` with its reason or trigger, and a later merge-mode brainstorm moves it to `**Upcoming:**` when it writes the sentences.
-  Today `/bpe:brainstorm` also puts "any later items the user named" in `**Upcoming:**`.
-- Planned (spec gates): a spec whose Goals has no Feature Status table is either a legacy spec, which carries the legacy line and keeps the earlier merge behavior (new goals go into Goals in place, with no markers), or a failing spec that `/bpe:brainstorm` in merge mode and `/bpe:plan` refuse to work from until `/bpe:retrofit --resync` rebuilds it or the user adds the line.
-  Today every spec with no table gets the earlier behavior, so a spec written yesterday is treated as an old one.
-- Planned (spec gates): `/bpe:retrofit --resync`, on a spec that fails the checker, shows the failure lines and offers two repairs: rebuild Goals into entries and add the missing sections, or add the legacy line and change nothing else.
-  It adds the legacy line only on the user's choice, through the scratch, check, diff, and confirm path, and no other skill ever adds it.
-  Today resync has no legacy path, because nothing fails a spec for its shape.
-- Planned (spec gates): `/bpe:brainstorm` and `/bpe:retrofit` never write the legacy line into a spec they create.
+- The skills that read a spec route it by what the checker says and by the table ("Spec routes" in `session-management.md`).
+  A 0.7-layout spec with no Feature Status table and no legacy line fails the checker, and `/bpe:brainstorm` in merge mode, `/bpe:plan`, and `/bpe:gh-issue` print the failure lines, name `/bpe:retrofit --resync`, and stop; `/bpe:init` stops the same way on a spec that already fails.
+  The table decides planning and the fold-in, and the legacy line only softens the checker: a spec with the table is planned by Upcoming item and folded in, legacy line or not.
+  A spec without the table that passes (a legacy spec, or a pre-0.7 spec) gets the earlier merge behavior, new goals written into Goals in place with no markers, and a suggestion to resync.
+- `/bpe:retrofit --resync`, on a spec that fails the checker, shows the failure lines and offers two repairs: rebuild Goals into entries and add the missing sections, or add the legacy line.
+  The legacy repair also restores the canonical section order when `spec-section-order` is among the failures, since that rule stays hard under the line, and a rebuild into entries removes the legacy line in the same diff.
+  The legacy line is added only on the user's choice, through the scratch, check, diff, and confirm path, and no other skill ever adds it.
+- `/bpe:brainstorm` and `/bpe:retrofit` never write the legacy line into a spec they create.
 
 ### Planning
 
@@ -296,12 +302,12 @@ The decisions behind each release, and the full text of the work package that dr
   It writes through the scratch, check, `diff -u`, confirm path; on a decline it tells the user Goals still carries the Planned sentences.
 - Known gap: a step's RED phase lists test scenarios the plan writer chooses, and nothing ties them to a checked list of acceptance cases taken from the spec, tracked in #68 (deferred).
 - `plan` carries no `model:` line and runs on the session's model.
-- Planned (spec gates): `/bpe:plan` runs `check-artifacts.py` on `spec.md` before it reads Goals and stops on exit 1, printing the failure lines and naming `/bpe:retrofit --resync` as the fix; on a legacy spec it plans the section or package the user names, as it does today for a spec with no table.
-  Today `/bpe:plan` checks the spec only when it writes one (the tool-candidates cache and the fold-in).
+- `/bpe:plan` runs `check-artifacts.py` on `spec.md` before it reads Goals and stops on exit 1, printing the failure lines and naming `/bpe:retrofit --resync` as the fix.
+  On a spec without the table that passes (a legacy spec, or a pre-0.7 spec) it plans the section or package the user names and suggests a resync.
 
 ### Artifact Checks and Rendering
 
-- `check-artifacts.py PATH [PATH ...]` checks `plan.md`, `todo.md`, and `spec.md` files and prints one `path:line: rule: message` line per problem.
+- `check-artifacts.py [--hard-only] PATH [PATH ...]` checks `plan.md`, `todo.md`, and `spec.md` files and prints one `path:line: rule: message` line per problem.
   It exits 0 when there is no hard failure (warnings may print), 1 when there is at least one, and 2 for bad arguments.
 - The artifact type comes from the filename, so a scratch copy must keep its real name.
   Any other filename fails with `artifact-type`, and a path that does not exist fails with `artifact-missing`.
@@ -311,11 +317,31 @@ The decisions behind each release, and the full text of the work package that dr
 - todo.md rules, all hard: `todo-checkbox` (a top-level item is not `- [ ] ` or `- [x] `) and `todo-plan-mismatch` (items differ from the plan's steps, compared in order by section heading and `Step N: <title>`, with ` (task)` dropped).
   The todo is compared against the `plan.md` in its own directory, parsed silently when it was not also given.
   Only the first mismatch is reported, and none is reported while a checkbox failure stands.
-- spec.md rules: a spec with neither `## Invariants` nor `## Roadmap / phase log` is pre-0.7 and gets only the `spec-pre-0.7` warning.
-  Otherwise `spec-section-order` is a hard failure when the canonical sections that are present appear out of order; other `## ` headings are ignored.
-- The Goals rules are warnings and never fail the check: `goals-status-table` (no `### Feature Status` table), `goals-status-columns` (the header is not exactly Feature, State, Open Work, Docs, Code), `goals-phase-heading` (a `###` heading under Goals matches a version number, `#<n>`, "phase", or "release"), and `goals-marker`.
-  `goals-marker` fires when a Planned marker's item name is missing or contains parentheses, or when a gap marker lacks its colon.
-- The checker does not check that a canonical section is present, Batch name shape or uniqueness, Tools sub-field contents, or that a marker's item exists in `**Upcoming:**`.
+- `--hard-only` prints only the hard failures and leaves the exit code unchanged; the artifact-check hook uses it.
+- spec.md rules: a spec with neither `## Invariants` nor `## Roadmap / phase log` is pre-0.7 and gets only the `spec-pre-0.7` warning, and the legacy line means nothing there.
+  A 0.7-layout spec is strict unless it carries the legacy line, `<!-- bpe-spec: legacy -->`, alone on a line before the first `## ` heading and outside a code fence.
+  On a strict spec every rule below but `goals-phase-heading` is a hard failure.
+  On a legacy spec the same rules print as warnings, one `spec-legacy` warning is added at the line that holds the legacy line (also when nothing else is wrong), and only `spec-section-order` stays hard.
+- Section rules: `spec-section-order` fires when the canonical sections that are present appear out of order (other `## ` headings are ignored), and `spec-section-missing` fires once for each of the nine canonical sections that is absent, at line 1, naming the section.
+- Goals shape rules: `goals-status-table` (no `### Feature Status` table), `goals-status-columns` (the header is not exactly Feature, State, Open Work, Docs, Code), and `goals-marker` (a Planned marker's item name is missing or contains parentheses, or a gap marker lacks its colon).
+  `goals-phase-heading` (a `###` heading under Goals matches a version number, `#<n>`, "phase", or "release") stays a warning on every spec, because a feature can be named "Release Notes".
+- The checker reads four things from a strict spec and compares them by exact string.
+  The Upcoming items are the top-level bullets (`- `, `* `, or `+ `) between the `**Upcoming:**` line and the next `**<Label>:**` line or `## ` heading; an item's name is the text before its first colon, trimmed, or the whole bullet when it has no colon; a single `none` bullet is an empty list.
+  The Planned markers are every `Planned (ITEM):` in Goals that is outside a code fence and outside an inline code span, so a sentence that quotes the marker in backticks is not one; a span is any pair of backtick runs of equal length.
+  The entries are the `### ` headings under Goals other than the two named exactly `### Feature Status` and `### Rules Every Feature Follows`; entries that share a heading share one row, which answers for the markers of all of them.
+  The rows are the Feature Status table's body rows, keyed by the Feature cell.
+- Cross-reference rules: `planned-unknown-item` fires at a Planned marker whose `ITEM` is not an Upcoming item's name.
+  `upcoming-unplanned` fires at an Upcoming item that no Planned marker names, and its message says to write the sentences or move the item to `**Deferred:**`.
+  `upcoming-item-name` fires at an Upcoming item whose name holds a backtick, a parenthesis, or a comma, because `Planned (ITEM):` and the Open Work list could not name it; such an item gets no `upcoming-unplanned`.
+  `roadmap-upcoming-missing` fires at the `## Roadmap / phase log` heading when no line starts with `**Upcoming:**` exactly, so a list under a near-miss label is never passed over in silence.
+  `status-row-no-entry` fires at a table row whose Feature cell matches no entry heading, and `entry-no-status-row` at an entry heading that matches no row.
+  `status-open-work` fires at a row whose Open Work cell is not `none` alone or a comma-separated list in which each part is an Upcoming item's name or `#<n>`, and at a row whose entry holds a `Planned (X):` marker when the cell does not list `X`.
+  A table with the wrong columns gets `goals-status-columns` only, and the row rules are skipped for it.
+- A code fence opens on a run of three or more backticks or tildes and closes on a run of the same character, at least as long, alone on its line; a line that starts with a backtick run and holds another backtick later is an inline code span and not a fence.
+  `render-artifact.py` reads fences the same way.
+- `tests/fixtures/specs/phase-scoped/spec.md` has the shape that passed on 2026-11-30 (Goals as numbered phase sections, six Upcoming items, no table, no markers); a test asserts that it exits 1 and that the same file with the legacy line exits 0 with warnings.
+  Other tests assert that this repo's own `spec.md` exits 0 with nothing printed, and that a spec built from the reference's own Goals example passes.
+- The checker does not check Batch name shape or uniqueness, or Tools sub-field contents.
 - `render-artifact.py {todo,goal,accomplishment,issue} [--plan PATH] [--output PATH]` fills the templates in `bpe/templates/` and writes to stdout or to `--output`.
   `--output` writes only after every input is read, so it can replace an input file.
   On bad input it prints the problem to stderr, exits 1, and writes nothing; bad arguments exit 2.
@@ -333,37 +359,7 @@ The decisions behind each release, and the full text of the work package that dr
   `/bpe:plan` renders `todo.md` and `accomplishment.md` and checks `plan.md todo.md` and the fold-in spec.
   `/bpe:goal` refuses a plan when `check-artifacts.py plan.md todo.md` exits 1 and renders `goal.md`.
   `/bpe:new-issue` renders the issue body.
-- Known gap: every Goals rule is a warning and a missing canonical section passes, so a spec whose `**Upcoming:**` items, Planned sentences, Feature Status rows, and entries disagree still exits 0; covered by `spec gates` (#65).
-- Known gap: the checker runs only when a skill's text tells the model to run it, so an artifact written outside the skills is never checked; covered by `spec gates` (#65), in the Artifact Gate Hooks entry.
-- Planned (spec gates): a 0.7-layout spec is strict unless it carries the legacy line, `<!-- bpe-spec: legacy -->`, alone on a line before the first `## ` heading and outside a code fence.
-  On a strict spec every rule below is a hard failure.
-  On a legacy spec the same rules print as warnings, one `spec-legacy` warning is added at the line that holds the legacy line, and only `spec-section-order` stays hard.
-  A pre-0.7 spec (neither `## Invariants` nor `## Roadmap / phase log`) still gets only the `spec-pre-0.7` warning, and the legacy line means nothing there.
-  Today there is no legacy line, and a spec opts out of the Goals shape by leaving the table out.
-- Planned (spec gates): `spec-section-missing` fires once for each of the nine canonical sections that is absent, at line 1, naming the section.
-  Today a missing section passes.
-- Planned (spec gates): `goals-status-table`, `goals-status-columns`, and `goals-marker` are hard failures on a strict spec; `goals-phase-heading` stays a warning on every spec, because a feature can be named "Release Notes".
-  Today all four are warnings.
-- Planned (spec gates): the checker reads three things from a strict spec and compares them by exact string.
-  The Upcoming items are the top-level `- ` bullets between the `**Upcoming:**` line and the next `**<Label>:**` line or `## ` heading; an item's name is the text before its first colon, trimmed, or the whole bullet when it has no colon; a single `- none` bullet is an empty list.
-  The Planned markers are every `Planned (ITEM):` in Goals that is outside a code fence and outside an inline code span, so a sentence that quotes the marker in backticks is not one.
-  The entries are the `### ` headings under Goals other than `### Feature Status` and `### Rules Every Feature Follows`, and the rows are the Feature Status table's body rows, keyed by the Feature cell.
-  Today the checker reads none of these and matches a marker's syntax wherever the words appear, backticks included.
-- Planned (spec gates): `planned-unknown-item` fires at a Planned marker whose `ITEM` is not an Upcoming item's name.
-  `upcoming-unplanned` fires at an Upcoming item that no Planned marker names, and its message says to write the sentences or move the item to `**Deferred:**`.
-  `status-row-no-entry` fires at a table row whose Feature cell matches no entry heading, and `entry-no-status-row` at an entry heading that matches no row.
-  `status-open-work` fires at a row whose Open Work cell is not `none` or a comma-separated list in which each part is an Upcoming item's name or `#<n>`, and at a row whose entry holds a `Planned (X):` marker when the cell does not list `X`.
-  A table with the wrong columns gets `goals-status-columns` only, and the row rules are skipped for it.
-- Planned (spec gates): `upcoming-item-name` fires at an Upcoming item whose name holds a backtick, a parenthesis, or a comma, because `Planned (ITEM):` and the Open Work list could not name it; such an item gets no `upcoming-unplanned`.
-  `roadmap-upcoming-missing` fires at the `## Roadmap / phase log` heading when no line starts with `**Upcoming:**` exactly, so a list under a near-miss label is never passed over in silence.
-  An Upcoming item is a top-level bullet written with `- `, `* `, or `+ `.
-  Today a name with parentheses is caught only where a marker uses it, and a Roadmap with a misspelled label reads as an empty list.
-- Planned (spec gates): a code fence opens on a run of three or more backticks or tildes and closes on a run of the same character, at least as long, alone on its line; a line that starts with a backtick run and holds another backtick later is an inline code span and not a fence.
-  `render-artifact.py` reads fences the same way.
-  Today any line that starts with three backticks or tildes toggles the fence, so a span at the start of a line, or a longer fence holding a shorter run, hides the rest of the file.
-- Planned (spec gates): `tests/fixtures/` holds a spec with the shape that passed on 2026-11-30 (Goals as numbered phase sections, six Upcoming items, no table, no markers), and a test asserts that it exits 1 and that the same file with the legacy line exits 0 with warnings.
-  Another test asserts that this repo's own `spec.md` exits 0 with no hard failure.
-- Planned (spec gates): the callers list gains the hooks in the Artifact Gate Hooks entry, and every skill that edits an artifact keeps its own check on the scratch copy, because the hooks never read a scratch directory.
+  The `artifact-check` hook runs the checker on the three root artifacts (see Artifact Gate Hooks); every skill that edits an artifact keeps its own check on the scratch copy, because the hook never reads a scratch directory.
 
 ### External Research
 
@@ -404,6 +400,8 @@ The decisions behind each release, and the full text of the work package that dr
 - It updates the documentation the plan step names, checks the item off in `todo.md`, and asks whether the user wants anything else.
 - It has no commit, push, session summary, or validator step; committing is the user's separate step.
 - The step-executor's `implement` mode runs this same procedure inline, so a change to it changes autonomous runs too.
+- Planned (no hydra): `/bpe:execute-plan` does not check an item off while it knows of a defect in the step's work: it fixes the defect first, and when it cannot (a spec fence, a decision the plan does not settle) it stops, leaves the item unchecked, and tells the user what stands and why.
+  Today the skill checks the item off when the Verify passes, and a known shortcut may be mentioned and left.
 
 ### Goal Loop
 
@@ -422,8 +420,8 @@ The decisions behind each release, and the full text of the work package that dr
   First, by manifest: `pyproject.toml` gives `pytest -q`, `package.json` gives `npm test --silent`, `Cargo.toml` gives `cargo test --quiet`, and `go.mod` gives `go test ./...`.
   Then, the `**Verification command:**` field under spec.md's `## Available tooling`, used verbatim; then the user's answer.
 - The completion condition requires: the scoped items are checked off, the verification command exits 0, `git status --short` is empty, and the commits are pushed to `origin/<branch>`.
-  Full and section modes also require "the final sweep returned clean".
-  Planned (spec gates): the clause reads "the final sweep's last pass returned clean", so a sweep that ends clean after its fix rounds meets it; on 2026-12-11 the `/goal` evaluator read the old wording as a clean first pass, which three sweeps in a row did not give.
+  Full and section modes also require "the final sweep's last pass returned clean", so a sweep that ends clean after its fix rounds meets the clause.
+  The clause names the last pass because on 2026-12-11 the `/goal` evaluator read an earlier wording as a clean first pass, which three sweeps in a row did not give.
   The "with no failing tests" clause is dropped when the command is not a test runner, and no condition names `.ai-sessions/lessons.md`.
 - `/bpe:goal` writes `goal.md` at the repo root and never runs it; the user runs `/goal @goal.md` (Claude Code v2.1.139 or later, auto mode recommended).
   It prints one line with the mode, test command, branch, and length out of 4000, and does not paste the file's contents.
@@ -549,6 +547,18 @@ The decisions behind each release, and the full text of the work package that dr
   A report that arrives from an agent with nothing outstanding to it is a repeat: the orchestrator stops that agent with `TaskStop` and dispatches cold if the batch needs another mode; a reply to a Self-check return or a length-cap resend is never a repeat.
 - A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`, and one still open at pass 3 stops the run); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block, so the commit body and the Follow-Ups record it.
 - The playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
+- Planned (no hydra): no finding is parked that the run could fix, so the rule that an `info` finding with a one-line `suggested_fix` is applied in a fix round is gone: such a finding is a `warn` and takes the fix path every `warn` takes (a fix round, then the delta check or the confirm).
+  An `info` finding never starts a fix round and is never applied, because by definition it needs the owner.
+  Today a small finding on a pass with no `warn` or `block` is recorded and never fixed.
+- Planned (no hydra): an Implement-Report and a Fix-Report carry a required `Known-defects:` line, which reads `none` or names each defect the executor knows of in its own work.
+  A report that says Ready with anything but `none` on that line, or with no such line, is not accepted: the orchestrator sends the same mode back once with a `Known-defects return:` line that quotes it, as it does for a red Self-check, and a second such report is a Failure.
+  The executor fixes what it knows about before it reports; when it cannot (a fence, a decision), it defers the finding with the conflict as the reason, or returns a Failure, and never reports Ready over it.
+  Today a report may say Ready and mention in passing that something is untested or hard-coded.
+- Planned (no hydra): the orchestrator's closing message, after the sweep ends, holds a `Needs you` list built from the `info` findings of the run's passes: each item with its `owner_reason`, its file, and its message, or the one line `Needs you: nothing.`
+  The same items are the only bullets a finalize writes under `## Follow-Ups`, and the orchestrator files nothing.
+  Today the closing message echoes the unpushed log and stops.
+- Planned (no hydra): `just loop-eval` gains a tenth scenario, `owner-item`: the stand-in returns one `info` finding with an `owner_reason`, and the scenario counts as reached when the batch finalizes with no fix round, the closing message holds the `Needs you` list with that item, and no issue was created.
+  Every canned `info` finding in the harness carries an `owner_reason`, and the nine existing scenarios are rerun unchanged.
 
 ### Validation
 
@@ -627,27 +637,45 @@ The decisions behind each release, and the full text of the work package that dr
   A rerun after either sweep commit landed makes no second commit unless it finds a fix to make or an `info` finding not already a bullet.
 - `bpe/agents/validator.md` names the inputs and the output format and points at "### Procedure" in `validator-protocol.md` for the procedure; `bpe/agents/final-validator.md` lists only how it differs from `bpe:validator` and points at the protocol's "## Final Sweep" for its tasks.
 - Known gap: `validate-findings.py` does not reject a `block` finding with no `rule`, although the agents require one, tracked in #65 (deferred).
+- Planned (no hydra): `info` is owner-only: a finding is `info` only when it needs the owner, and it carries a required `owner_reason` with one of three values.
+  `pre-existing-large` is a defect that was there before the run and whose fix needs a design choice, crosses a spec fence, or reworks code the plan step never touched.
+  `decision` is a question the spec does not settle, or a fix that would break the plan step or a fence (a deferral a confirm upheld lands here).
+  `environment` is a declared tool that could not run (`rule: mcp-unavailable`).
+  The finding's `message` says why in the validator's words, and `validate-findings.py` rejects an `info` finding with no `owner_reason`, or with another value, as a structural error (exit 1).
+  Today `info` means not reachable, outside the step, an unshown suspicion, or a preference, and carries no reason.
+- Planned (no hydra): every other defect is at least a `warn`, however minor, when either of two tests holds: the run introduced it, or its fix is small.
+  The run introduced a defect when it sits in lines the diff under review adds or changes (`git diff HEAD` for a batch, the branch diff for the sweep).
+  A pre-existing defect's fix is small when it stays inside files the batch already touched, or when the validator can state it as a concrete `suggested_fix` of a few lines anywhere inside the spec's `paths:` fence.
+  Severity above `warn` is graded as before, by the evidence, the reach, and who consumes the file.
+  Today a trailing space, a stale sentence, or a self-contradicting message the run added is an `info` and is parked.
+- Planned (no hydra): a preference is not a finding and is not reported.
+  A suspicion the validator has not shown is probed until it is a `warn` or a `block` with evidence, or it goes in `notes` and nowhere else; it never becomes a Follow-Up.
+- Planned (no hydra): the final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, because owner reasons come first at the sweep as everywhere; one whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other.
+  Today the sweep reports a still-true bullet at the severity its reach earns, so a parked small finding comes back as a new one.
+- Planned (no hydra): a linter-sourced finding follows the same rule: it is a `warn` or a `block`, never an `info`.
 
 ### Artifact Gate Hooks
 
-- Planned (spec gates): one hook script, `bpe/hooks/artifact-check.py`, is registered twice in `bpe/hooks/hooks.json`: as a `PostToolUse` command hook on the matcher `Write|Edit`, and as a `Stop` command hook, each with a 10-second timeout.
+- One hook script, `bpe/hooks/artifact-check.py`, is registered twice in `bpe/hooks/hooks.json`: as a `PostToolUse` command hook on the matcher `Write|Edit`, and as a `Stop` command hook, each with a 10-second timeout.
   It reads the hook event from the JSON on stdin, and `bpe/hooks/artifact-check.md` documents it.
-  Today the only hook is `context-check`, and nothing runs when an artifact is written.
-- Planned (spec gates): the hook acts only in a BPE repo: the working directory is inside a git work tree, and the repo root holds a `spec.md` in the 0.7 layout (`## Invariants` or `## Roadmap / phase log` as an H2 outside a code fence), with or without the legacy line.
-  In any other repo, and whenever it cannot run the check (git is missing, the checker script is missing, the stdin JSON does not parse, an exception is raised), it prints nothing and exits 0.
-- Planned (spec gates): the hook holds no rule of its own: its inputs are the hook event on stdin and the three root artifacts, every rule comes from `check-artifacts.py`, and its output is failure lines or nothing.
-- Planned (spec gates): it checks only `spec.md`, `plan.md`, and `todo.md` at the repo root.
+  No `PreToolUse` hook is registered.
+- The hook acts only in a BPE repo: the working directory is inside a git work tree, and the repo root holds a `spec.md` in the 0.7 layout (`## Invariants` or `## Roadmap / phase log` as an H2 outside a code fence), with or without the legacy line.
+  In any other repo, and whenever it cannot run the check (git is missing, the checker script is missing or fails to load, the stdin JSON does not parse, a timeout, an exception), it prints nothing and exits 0.
+  A python3 too old to run the checker is one of those cases: on 3.9 the checker crashes and the hook stays silent, and 3.11 is the supported floor.
+- The hook holds no rule of its own: its inputs are the hook event on stdin and the three root artifacts, every rule comes from `check-artifacts.py` (it loads that script by path for the layout probe and runs it with `--hard-only` for the check), and its output is failure lines or nothing.
+  The git calls and the checker subprocess run under one 8-second deadline; the in-process load of the checker is not timed.
+- It checks only `spec.md`, `plan.md`, and `todo.md` at the repo root, a root artifact that is a symlink included.
   A file with one of those names anywhere else (an archive under `.ai-sessions/`, a scratch copy, a fixture under `tests/`) is never checked by a hook.
-- Planned (spec gates): on `PostToolUse`, when the written path resolves to one of the three root artifacts, the hook runs `check-artifacts.py` on that file (and on `todo.md` after a write to `plan.md`, when both exist) and, on exit 1, hands the hard-failure lines to the model with one line that says to fix them before the turn ends.
+- On `PostToolUse`, when the written path resolves to one of the three root artifacts, the hook runs the checker on that file (and on `todo.md` after a write to `plan.md`, when both exist) and, on exit 1, hands the hard-failure lines to the model with one line that says to fix them before the turn ends.
   Warnings are never handed over, so a legacy spec is not reported on every edit, and a write that leaves no hard failure produces no output.
   It never blocks or undoes the write, so a change that takes several edits may pass through a failing state.
-- Planned (spec gates): on `Stop`, the hook checks each of the three root artifacts that `git status --porcelain` shows as modified, staged, or untracked, so a file put in place through Bash (the `cp` or `mv` a skill uses for a confirmed spec) is covered and a failure committed before the session is not held against it.
+- On `Stop`, the hook checks each of the three root artifacts that `git status --porcelain` shows as modified, staged, or untracked (and `todo.md` whenever `plan.md` changed), so a file put in place through Bash (the `cp` or `mv` a skill uses for a confirmed spec) is covered and a failure committed before the session is not held against it.
   When one has a hard failure and the stop is not already a continuation of a blocked stop (`stop_hook_active` is false), it blocks the stop and hands over the failure lines and one instruction: fix them, or tell the user which failure stands and why.
-  When `stop_hook_active` is true it lets the turn end and shows the user one line per file that still fails, so a failure the model cannot fix never loops.
-- Planned (spec gates): assumption, checked by a live test at plan time: a command hook hands text to the model by exiting 2 with the text on stderr (`PostToolUse` and `Stop` both), and shows the user a line through the `systemMessage` field of its JSON output.
-  If the hook reference says otherwise for the installed Claude Code, the documented mechanism is used and the behavior above stays the same.
-- Planned (spec gates): tests drive the hook script with JSON on stdin in scratch git repos: a strict spec with a failure (reported, then blocked at stop, then let through on the second stop), a legacy spec (silent), a repo with no spec and a `plan.md` (silent), a non-git directory (silent), a spec under `.ai-sessions/` (silent), a spec replaced through `cp` (blocked at stop), and a clean tree with a failing committed spec (silent at stop).
-- Planned (spec gates): the release that ships this is 0.7.8, and `/bpe:init`, the READMEs, `CLAUDE.md`, and `bpe/references/session-management.md` ("Spec without the table", the Upcoming definition, and the checker's rule list) are brought into line with it in the same release.
+  When `stop_hook_active` is true it lets the turn end and shows the user one line per file that still fails, naming its rules, so a failure the model cannot fix never loops.
+- A command hook hands text to the model by exiting 2 with the text on stderr (`PostToolUse` and `Stop` both), and shows the user a line through the `systemMessage` field of a JSON object on stdout.
+  A live check on 2026-12-11, two Sonnet sessions in scratch repos, confirmed both, and that a repo with no spec gets nothing (`.ai-sessions/research/artifact-hook-0.7.8.md`).
+- Tests drive the hook script with JSON on stdin in scratch git repos: a strict spec with a failure (reported, then blocked at stop, then let through on the second stop), a legacy spec (silent), a repo with no spec and a `plan.md` (silent), a non-git directory (silent), a spec under `.ai-sessions/` (silent), a spec replaced through `cp` (blocked at stop), and a clean tree with a failing committed spec (silent at stop).
+- Known gap: no run has covered a spec put in place through Bash in a live session, or the hook inside a `/bpe:goal` run, where the `/goal` evaluator is a Stop hook too.
 
 ### Context Checkpoint
 
@@ -759,6 +787,9 @@ The decisions behind each release, and the full text of the work package that dr
 - `/bpe:handoff continue` reads a handoff (asking which when several exist, newest by default), summarizes it, invokes its suggested skills, and waits for the user to confirm direction; it never deletes the file.
 - `/bpe:handoff close` deletes a handoff only on explicit confirmation and leaves any others in place.
 - `/bpe:execute-plan` does not read handoffs itself; it points the user at `/bpe:handoff continue` when one is present.
+- Planned (no hydra): `## Follow-Ups` holds only owner items, one bullet per `info` finding as `<file>[:<line>] (<rule>, <owner_reason>): <message>`; a summary never lists under it something the run could have fixed.
+  `/bpe:session-summary` run by hand follows the same rule for what the session left: it names a defect the session introduced as unfinished work under Key Actions, not as a follow-up, and suggests fixing it before the commit.
+  Today any `info` finding becomes a Follow-Ups bullet.
 
 ### Lessons
 
@@ -787,6 +818,8 @@ The decisions behind each release, and the full text of the work package that dr
 - On the brainstorm route with an existing `spec.md` it enters brainstorm merge mode scoped to the issue.
 - On the plan route with a spec whose Goals has a Feature Status table, it first writes the change as `Planned (ITEM):` sentences and a new `**Upcoming:**` item named for the change (never for the issue number alone), checks the scratch spec with `check-artifacts.py`, shows the diff, and replaces `spec.md` only after confirmation, then plans that item.
   Without such a table, or without a spec, it plans from the issue directly.
+- Planned (no hydra): `/bpe:new-issue` and `/bpe:gh-issue` are for work the owner asked to track, and no skill proposes filing an issue for a defect the current work introduced or could fix in a few lines; `bpe/references/issue-format.md` states the rule once and the skills point at it.
+  Today nothing says when an issue is the wrong tool.
 
 ### Setup and Model Tiers
 
@@ -827,6 +860,10 @@ The decisions behind each release, and the full text of the work package that dr
   The validator reads its linters from the dispatch's `Linters:` field, with plan.md as the fallback, which is what lets a scratch repo with no plan.md declare one.
 - `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable; both default to `opus`.
 - On 2026-12-10 a live run on opus was good on 12 of 12 runs, 3 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.7.md`).
+- Planned (no hydra): a fifth fixture, `fix-now` (review pass), measures the grading rule: its diff holds a trivial defect the diff introduces, a small pre-existing defect in a file the diff touches, and a large pre-existing defect in code the diff does not touch.
+  Its key expects a `warn` or above for each of the first two and caps the third at `info` across its whole file, so a run is good when both fix-now defects are found and nothing at the large one is graded above `info`; reporting the large one as `info` with any owner reason is good, and so is not reporting it, because the defect fits two owner reasons and nothing in the reviewed diff leads to it.
+  The other four keys are updated so that every `info` they hold carries an `owner_reason`.
+- Planned (no hydra): both evals run live on opus after the loop, and the results are recorded in `.ai-sessions/research/` notes for 0.7.9: the validator eval good on at least 2 of 3 runs for each of the five fixtures, and the loop eval reaching all ten scenarios' paths.
 
 ## Non-goals
 
@@ -841,6 +878,7 @@ The decisions behind each release, and the full text of the work package that dr
 - A final sweep from `/bpe:execute-plan`. Interactive mode has no sweep.
 - An orchestrator that clears or compacts its own context. Only the user runs `/clear`.
 - A hook that denies or rewrites a write before it lands: an artifact change often takes several edits, so the gate is at the end of the turn and never on a single call.
+- Filing an issue automatically for an owner item: an issue exists only when the owner asks for one.
 
 ## Component boundaries
 
@@ -855,8 +893,8 @@ The decisions behind each release, and the full text of the work package that dr
 - **Scripts** (`bpe/scripts/`): the deterministic parts.
   `check-artifacts.py` and `render-artifact.py` check and render fixed-shape artifacts; `validate-findings.py` checks a findings block; `goal-state.py` holds the loop's tree tuple and state file; `goal-run-report.py` measures a run from its transcripts; `review-server.py` serves the review page.
   Each takes arguments or stdin and answers with stdout and an exit code, so a skill or an orchestrator can branch on it.
-- **Hooks** (`bpe/hooks/`): `context-check` reports how full the orchestrator's context is after each dispatch.
-  It reports only and never blocks a tool call.
+- **Hooks** (`bpe/hooks/`): `context-check` reports how full the orchestrator's context is after each dispatch, and `artifact-check` takes a hook event on stdin and the three root artifacts as its only inputs and outputs failure lines or nothing.
+  Neither denies a tool call; `artifact-check` can hold the end of a turn, once per failure.
 - **Templates** (`bpe/templates/`): the `string.Template` files `render-artifact.py` fills.
 - **Development harness** (outside `bpe/`, not shipped): `tests/` with the `just check` gate, the seeded validator fixtures and eval under `tests/fixtures/seeded/` and `tests/eval/`, CI, and this repo's own BPE artifacts (`spec.md`, `plan.md`, `todo.md`, `.ai-sessions/`).
 

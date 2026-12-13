@@ -14,6 +14,7 @@ The executor runs per batch and stays warm across a batch's modes; the orchestra
 A batch of one is a step.
 When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.
+A finished run ends with a `Needs you` list of the items only the owner can settle, or the line `Needs you: nothing.` (`validator-protocol.md`, "### The Needs-You List"); the run files no issue for them.
 
 **Requires Claude Code v2.1.139+.** Pairs well with `/auto`. The `/goal` command itself must still be run by the user; slash commands cannot invoke other slash commands programmatically, so this command writes the assembled `/goal` invocation to `goal.md` at the repo root and you paste it from there.
 

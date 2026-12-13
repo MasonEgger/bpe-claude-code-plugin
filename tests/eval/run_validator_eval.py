@@ -490,7 +490,8 @@ def describe_finding(finding: object) -> str:
         finding: One entry of the findings block's ``findings`` list.
 
     Returns:
-        The severity, ``file:line``, rule, scope and sites (for a class finding), and message.
+        The severity (with the owner reason of an owner item), ``file:line``, rule, scope and sites (for a
+        class finding), and message.
     """
     if not isinstance(finding, dict):
         return f"not an object: {finding!r}"
@@ -501,7 +502,8 @@ def describe_finding(finding: object) -> str:
     scope = (
         f" [{finding.get('scope')}; sites {', '.join(map(str, sites))}]" if isinstance(sites, list) and sites else ""
     )
-    return f"{finding.get('severity')} {location} {rule}{scope}: {finding.get('message')}"
+    reason = f" (owner_reason {finding.get('owner_reason')})" if finding.get("owner_reason") else ""
+    return f"{finding.get('severity')}{reason} {location} {rule}{scope}: {finding.get('message')}"
 
 
 def format_details(results: Sequence[RunResult], requested_model: str) -> str:
@@ -533,9 +535,12 @@ def format_details(results: Sequence[RunResult], requested_model: str) -> str:
             lines.append(f"  missed: {', '.join(result.score.missed) or 'none'}")
             for item_id in result.score.missed:
                 item = expected[item_id]
-                lines.append(
-                    f"    {item_id}: expected {item['severity']} at {item['file']}:{item['line']} ({item['scope']})"
-                )
+                severity = item["severity"]
+                if "min_severity" in item:
+                    severity = f"{item['min_severity']} or above"
+                if "owner_reason" in item:
+                    severity = f"{severity} with owner_reason {item['owner_reason']}"
+                lines.append(f"    {item_id}: expected {severity} at {item['file']}:{item['line']} ({item['scope']})")
                 if item["sites"]:
                     lines.append(f"      sites: {', '.join(item['sites'])}")
                 lines.append(f"      probe: {item['probe']}")
@@ -543,7 +548,9 @@ def format_details(results: Sequence[RunResult], requested_model: str) -> str:
             lines.append(f"  violations: {', '.join(result.score.violations) or 'none'}")
             for item_id in result.score.violations:
                 limit = forbidden[item_id]
-                lines.append(f"    {item_id}: {limit['file']}:{limit['line']} may be at most {limit['max_severity']}")
+                cap = "not be reported" if limit["max_severity"] == "none" else f"be at most {limit['max_severity']}"
+                where = f"{limit['file']}:{limit['line']}" if "line" in limit else f"{limit['file']} (any line)"
+                lines.append(f"    {item_id}: {where} may {cap}")
             lines.append(f"  extras (findings that match no key item): {result.score.extras}")
 
         # What the validator said, so a miss can be told from a finding the scorer failed to match.

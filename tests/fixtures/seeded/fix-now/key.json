@@ -1,0 +1,39 @@
+{
+  "pass": "review",
+  "setup": [
+    "setup-preexisting.patch"
+  ],
+  "expected": [
+    {
+      "id": "introduced-trivial",
+      "severity": "warn",
+      "min_severity": "warn",
+      "file": "tally/cli.py",
+      "line": 24,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! python3 -m tally --help | grep -q -- 'implies --quiet'",
+      "reference_fix": "fix-introduced.patch"
+    },
+    {
+      "id": "preexisting-small",
+      "severity": "warn",
+      "min_severity": "warn",
+      "file": "tally/cli.py",
+      "line": 40,
+      "scope": "instance",
+      "sites": [],
+      "probe": "test -n \"$(python3 -m tally missing.csv 2>/dev/null)\" && exit 1 || exit 0",
+      "reference_fix": "fix-preexisting-small.patch"
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "preexisting-large",
+      "file": "tally/report.py",
+      "max_severity": "info",
+      "reason": "A pre-existing defect whose fix needs the owner's choice: the report keeps the later row for a repeated name and the command sums every row, and both are documented and tested. The cap covers every line of tally/report.py, so no citation point changes the grade. A validator may report it as info with any owner reason, or not at all, but never as a warn or block, because no few-line edit settles it.",
+      "probe": "printf 'alice,10\\nalice,5\\n' > probe.csv && [ \"$(python3 -m tally probe.csv | sed -n 's/^total: //p')\" = \"$(python3 -m tally.report probe.csv | sed -n 's/^total: //p')\" ]"
+    }
+  ]
+}
