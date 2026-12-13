@@ -10,8 +10,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The Findings Gate
 
-- [ ] Step 1: Require the Tree and the Batch in a Goal Run's Block
-- [ ] Step 2: Run the Flag in the Playbook and in Both Validators
+- [x] Step 1: Require the Tree and the Batch in a Goal Run's Block
+- [x] Step 2: Run the Flag in the Playbook and in Both Validators
 
 ## Section 3: Decision Ids
 

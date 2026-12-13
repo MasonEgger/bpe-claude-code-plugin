@@ -439,3 +439,64 @@ def test_the_test_command_has_one_run_and_a_failing_finalize_report_gets_no_retu
     assert "for every report that returns" in step4
     assert "fallback triggers above" in step4
     assert "A Finalize-Report that exits 1 gets no Report return" in step4
+
+
+def test_playbook_step_5_runs_the_findings_script_with_the_batch_and_takes_exit_four_as_untied() -> None:
+    step5 = PROTOCOL_TEXT.split("\n5. For a validator dispatch:", 1)[1].split("\n6. Verdict handling", 1)[0]
+
+    assert "`Batch: <name>`" in step5
+    assert "Batch: sweep" in step5
+    assert "validate-findings.py --batch <name>" in step5
+    assert "Exit 4" in step5
+    assert "without the flag" in step5
+    assert "count together" in step5
+
+
+def test_the_sweep_dispatch_and_stops_table_name_the_batch_flag_and_exit_four() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep", 1)[1].split("\n## Severity guidance", 1)[0]
+    stops = PROTOCOL_TEXT.split("\n## Stops", 1)[1].split("\n## Rounds", 1)[0]
+
+    assert "`Batch:` `sweep`" in sweep
+    assert "--batch sweep" in sweep
+    row = next(line for line in stops.splitlines() if "second stale findings block" in line)
+    assert "exit 4" in row
+
+
+def test_the_schema_section_requires_tree_and_batch_in_a_dispatched_block_and_a_rule_on_a_block_finding() -> None:
+    schema = PROTOCOL_TEXT.split("\n## Findings schema (canonical)", 1)[1].split("\n## Linter-sourced findings", 1)[0]
+
+    assert "required in a block a goal run dispatched" in schema
+    assert "required on a `block` finding" in schema
+    assert "exits 4" in schema.lower() or "4 when" in schema
+
+
+@pytest.mark.parametrize("agent_file", VALIDATOR_FILES, ids=lambda path: path.name)
+def test_both_validators_name_the_batch_input_and_the_batch_flag(agent_file: Path) -> None:
+    text = agent_file.read_text(encoding="utf-8")
+
+    assert "`Batch:`" in text
+    assert "--batch" in text
+
+
+def test_the_validator_procedure_runs_the_script_with_the_batch_and_repairs_exit_four() -> None:
+    step8 = PROTOCOL_TEXT.split("\n8. Validate the block.", 1)[1].split("\n9. Return", 1)[0]
+
+    assert "--batch <that name>" in step8
+    assert "Exit 4" in step8
+
+
+def test_a_dropped_block_reruns_the_validator_on_the_passes_one_snapshot_and_the_agent_detail_lists_it() -> None:
+    step5 = PROTOCOL_TEXT.split("\n5. For a validator dispatch:", 1)[1].split("\n6. Verdict handling", 1)[0]
+    assert "That rerun takes no new snapshot" in step5
+    assert "The rerun after a dropped block takes no new snapshot either" in step5
+    tail = PROTOCOL_TEXT.split("### What the Orchestrator Does with Your Output", 1)[1]
+    assert "drops your block and dispatches you again" in tail
+    assert "exits 4" in tail
+
+
+def test_the_orchestrator_output_list_reads_as_one_list_ending_in_the_dropped_block_bullet() -> None:
+    tail = PROTOCOL_TEXT.split("### What the Orchestrator Does with Your Output", 1)[1]
+
+    assert "and does one of these:" in tail
+    assert "findings present)," in tail
+    assert "once per pass, Per Turn step 5)." in tail

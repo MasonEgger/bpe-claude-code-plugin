@@ -34,9 +34,10 @@ Sequential dispatches only; never parallel.
      Pass 1 reviews the batch's whole diff (git diff HEAD) against the section's Tools block.
      The validator also reads spec.md's fences itself; nothing is passed for that.
      Validator returns a findings block per the schema below.
-     Orchestrator runs scripts/validate-findings.py on each block.
+     Orchestrator runs scripts/validate-findings.py --batch <name> on each block.
      A structurally malformed block (exit 1) is a hard failure: stop the loop.
      Exit 3 (length caps only) goes back to the validator to shorten, as the next dispatch; see Per Turn step 5.
+     Exit 4 (no `tree`, no `batch`, or another batch's) is an untied block: it is dropped and the validator runs again once; see Per Turn step 5.
      On iter >= 2 the dispatch is a confirm and carries the confirm fields (see "Rounds").
 
 5. Inspect aggregated verdict:
@@ -124,9 +125,10 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
 5. For a validator dispatch: read the current section's `**Tools:**` block in plan.md (or legacy `**Validator consults:**` line).
    If none or absent, skip validator and dispatch executor mode=finalize next turn.
    Otherwise pass the section name and its Skills, MCPs, and Linters verbatim to bpe:validator with Iteration=iter and Diff source=`git diff HEAD`.
+   The dispatch also carries `Batch: <name>`, the batch name from the state file (`Batch: sweep` for the final sweep).
    On iter>=2 also pass the confirm fields: `Previous findings:`, `Fix delta:` (from the state's `fix_delta`, left out when it is `none` or absent, so a cold confirm in a fresh context carries it), `Probes dir:`, `Class sites:`, and `Deferred:` (the state's `deferred`, left out when it is `none` or absent); see "Rounds".
    After a finalize-red fix (step 7b) the batch had reached finalize, so `Previous findings:` is the synthesized finalize-test-failure block.
-   Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
+   Pipe its ```findings``` block through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py --batch <name>`, with the name the dispatch carried.
    Exit 1 (structure) => Failure (malformed output), stop.
    Exit 3 (length caps only) is not a malformed block, and it does not break the sequential rule: the cap resend is the next dispatch, sent after the block has returned.
    Record the validator's agent id from the dispatch that returned the block, and send the cap errors to it with SendMessage, asking it to shorten the named fields and run the script again until it exits 0.
@@ -136,6 +138,10 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    The cold redispatch takes no new snapshot either: the pass's one snapshot stays, so `compare` covers every validator run of the pass.
    A second exit 3 on the resent block, or on the cold redispatch's block, is a Failure: echo the cap errors, echo RESUME, STOP.
    The recorded validator id is dropped when the pass's block validates (exit 0), and the final sweep follows the same path with its validator.
+   Exit 4 (the block has no `tree`, has no `batch`, or names another batch) is an untied block, handled like an untied block from `check-block` below: the block is dropped, and the next turn dispatches that validator again with the same `iter`.
+   That rerun takes no new snapshot, as the cap redispatch takes none: the pass's one snapshot stays, so `compare` covers every validator run of the pass.
+   A pass has one such rerun: an exit-4 block and a stale or untied block from `check-block` count together, and the second of either kind is a Failure: echo the stderr or the check output, echo RESUME, STOP.
+   The finalize-test-failure block the orchestrator builds itself is piped through the script without the flag, since no validator made it and it names no tree.
    Tree check: before the dispatch run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py snapshot`, and after the report that passes the script (exit 0) run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py compare`.
    Only the validator runs between the two, because the loop sends one dispatch at a time and never two outstanding.
    Exit 0: continue.
@@ -146,7 +152,8 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Then dispatch the validator again once, with the same iter; its block replaces the voided pass's block.
    `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
    Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
-   Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped (a validator's block only; the synthesized `finalize-test-failure` block is saved without this check), and the next turn dispatches that validator again with the same `iter`; a second stale block is a Failure: echo the check output, echo RESUME, STOP.
+   Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped (a validator's block only; the synthesized `finalize-test-failure` block is saved without this check), and the next turn dispatches that validator again with the same `iter`; the second stale or untied block of the pass is a Failure (exit-4 blocks count too, as above): echo the check output, echo RESUME, STOP.
+   The rerun after a dropped block takes no new snapshot either, for the same reason.
    `check-block` records the block's `probes_dir`; later passes read the saved block and the state, not the transcript.
 6. Verdict handling, per "## Rounds": clean OR only info => next turn dispatches finalize (carry info findings into the finalize prompt as "Info findings: <list>", per "### Finalize-Red and Info Findings").
    block/warn => next turn sends mode=fix with the validated findings block to the implement agent (SendMessage, cold fallback per step 4), scoped to the findings; an `info` finding starts no fix round and is never applied, because it needs the owner ("## Severity guidance").
@@ -179,7 +186,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
       A `Step: sweep` finalize skips this check (see "Final Sweep").
    Any check fails => echo "BPE rule violation: <details>", echo RESUME, STOP.
    All checks pass => remove the batch's probes directories (every path in `probes_dir`) and its saved findings files (`$(git rev-parse --git-dir)/bpe/findings-<batch>-*.json`); they sit outside the working tree, so this needs no git command.
-7b. Finalize Failure with test output before pass 3, that is `iter` 0, 1, or 2 (`iter` 0 is a `Tools: none` batch, where no validator ran; a continuation `Failure: context exhausted` is not this case; it takes the step 4 cold fallback): build a finalize-test-failure block that takes pass number iter+1, or 3 in a `Tools: none` batch (see "Finalize-red recovery"), run `goal-state.py set iter=<n+1>` first, then validate it, save it without `check-block` (it names no tree and no validator made it) to the file named by that new `iter`, dispatch mode=fix, resume.
+7b. Finalize Failure with test output before pass 3, that is `iter` 0, 1, or 2 (`iter` 0 is a `Tools: none` batch, where no validator ran; a continuation `Failure: context exhausted` is not this case; it takes the step 4 cold fallback): build a finalize-test-failure block that takes pass number iter+1, or 3 in a `Tools: none` batch (see "Finalize-red recovery"), run `goal-state.py set iter=<n+1>` first, then validate it (without `--batch`), save it without `check-block` (it names no tree and no validator made it) to the file named by that new `iter`, dispatch mode=fix, resume.
    The order is set, save, dispatch, so the state's `iter`, the file name, and the block's pass number agree on any resume.
    A `Tools: none` batch takes one fix round and no confirm: set `iter=3` instead of `<n+1>` (so a second red finalize stops), which is also the pass number the synthesized block takes, then finalize with `Last verdict: none` (step 6).
    A red finalize after pass 3, or a non-test failure => RESUME, STOP.
@@ -298,7 +305,7 @@ Every path that ends a batch or a run, and who acts next.
 | A tree-check violation around a validator dispatch (`repo-state`, or a second violation in the batch) | the repair in Per Turn step 5, once | Read the paths `goal-state.py compare` listed, undo what changed them, then resume. |
 | `goal-state.py compare` exits 1 (no snapshot, or a git error) | none | Read the stderr message, fix the snapshot or git error, then resume. |
 | `goal-state.py show` exits 1 (a corrupt state file, Per Turn step 1) | none | Read the stderr message, repair or remove the state file (`goal-state.py path` prints it), then resume. |
-| A second stale findings block (`check-block` exit 2 twice, Per Turn step 5) | one validator redispatch | Read the `check-block` output, find what changed the tree during the pass, then resume. |
+| A second stale findings block of one pass (`check-block` exit 2 or `validate-findings.py` exit 4, counted together, Per Turn step 5) | one validator redispatch | Read the `check-block` output or the exit-4 stderr, find what changed the tree during the pass or why the block names no tree or batch, then resume. |
 | A second validator on the same pass ends with no report block (Per Turn step 2) | one redispatch | Read the validator's transcript for why it ends with no block (a limit, a crash, an unavailable tool), fix that, then resume. |
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
@@ -460,7 +467,7 @@ The orchestrator synthesizes a findings block holding a single finding:
 - `file`: the failing test file when the output names one, else the plan section name.
 
 The orchestrator first sets `iter` to the block's pass number (step 7b), so the file name, the state, and the pass number agree.
-It builds the block, pipes it through `scripts/validate-findings.py` (on exit 3 the orchestrator shortens `message` itself and runs the script again, since no validator exists to resend to), saves it to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so a stale-tree check has nothing to compare and a redispatch has no validator to go to), sends `step-executor mode=fix` with it and the `Test:` line to the implement agent (SendMessage, cold fallback per playbook step 4), and then continues the normal validator -> finalize path.
+It builds the block, pipes it through `scripts/validate-findings.py` without `--batch` (on exit 3 the orchestrator shortens `message` itself and runs the script again, since no validator exists to resend to), saves it to `findings-<batch>-<iter>.json` without `check-block` (it names no tree and no validator made it, so a stale-tree check has nothing to compare and a redispatch has no validator to go to), sends `step-executor mode=fix` with it and the `Test:` line to the implement agent (SendMessage, cold fallback per playbook step 4), and then continues the normal validator -> finalize path.
 The synthesized block takes the next pass number, `iter`+1, and a `block` is never confined, so it gets a fix round and then a confirm while that confirm is pass 3 or lower (a `Tools: none` batch excepted, below).
 When the finalize followed pass 1, the confirm is pass 3 at most: the validator confirms the fix (Previous findings: the synthesized block), then finalize runs again.
 When the batch is `Tools: none` (`iter` 0), no validator can confirm, so the one fix round is the last: the synthesized block takes pass 3, the `iter` set for it (so a second red finalize stops), its delta goes on `unconfirmed_deltas` (not in step mode), and finalize runs again with `Last verdict: none`.
@@ -495,6 +502,7 @@ Dispatch `bpe:final-validator` cold with these fields:
 
 - `Diff source:` `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)` (branch base against the working tree, so uncommitted fixes from a sweep `mode=fix` pass are visible), plus `git status --short` for untracked files, with `--name-only` for the fence checks.
 - `Iteration:` the sweep's own counter, starting at 1.
+- `Batch:` `sweep`.
 - `Section:` `all`.
 - `Unconfirmed deltas:` at pass 1, the `unconfirmed_deltas` list from `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py show`, or `none`.
   The validator cannot run `goal-state.py show`, and the list is run-scoped, so it survives `start-batch` and a fresh-context resume.
@@ -502,7 +510,7 @@ Dispatch `bpe:final-validator` cold with these fields:
 Every sweep `mode=fix` and sweep `mode=finalize` dispatch carries the `Test:` line (Per Turn step 4), and every sweep executor report goes through validate-report.py like any other.
 
 The sweep runs even when every section declared `Tools: none`.
-Pipe its findings block through `scripts/validate-findings.py`; exit 1 is a Failure, as for any validator, and exit 3 (length caps only) goes back to the same sweep validator to shorten, as in Per Turn step 5.
+Pipe its findings block through `scripts/validate-findings.py --batch sweep`; exit 1 is a Failure, as for any validator, exit 3 (length caps only) goes back to the same sweep validator to shorten, as in Per Turn step 5, and exit 4 is an untied block, handled as Per Turn step 5 says.
 
 Verdict handling:
 
@@ -637,8 +645,8 @@ The validator emits one JSON object. Top-level keys:
 | `iter` | integer (>=1) | yes | The fix-loop iteration this report belongs to. Starts at 1. |
 | `findings` | list | yes | Zero or more finding objects. |
 | `notes` | string | no | Free-form orchestrator-facing context. At most 80 words. |
-| `batch` | string | no | The batch name from the dispatch prompt. |
-| `tree` | string | no | A 40 or 64 character lowercase hex tree id: the tree the pass reviewed. |
+| `batch` | string | goal run: yes | The batch name from the dispatch prompt (`sweep` in the final sweep). |
+| `tree` | string | goal run: yes | A 40 or 64 character lowercase hex tree id: the tree the pass reviewed. |
 | `probes_dir` | string | no | Absolute path of the validator's probes directory. |
 
 Each finding object:
@@ -650,7 +658,7 @@ Each finding object:
 | `file` | string | yes | Repo-relative path the finding applies to. A plan section name instead for `mcp-unavailable` findings, and for `finalize-test-failure` findings when the failing output names no test file. |
 | `message` | string | yes | One-line description of the finding. At most 240 characters. |
 | `line` | integer (>=1) | no | Specific line number when known. |
-| `rule` | string | no | Short rule identifier like `"temporal.non-determinism"`. |
+| `rule` | string | `block`: yes | Short rule identifier like `"temporal.non-determinism"`. A non-empty string; optional on `warn` and `info`. |
 | `suggested_fix` | string | no | Concrete fix the executor can apply. |
 | `reference` | string | no | URL or section pointer the user can follow. |
 | `evidence` | object | block: yes (see below) | Either `{command, expect, observed}` (all strings, at most 300, 240, and 400 characters) or `{consequence}` (a string, at most 240 characters). |
@@ -665,11 +673,14 @@ A `block` finding carries `evidence`: the command that was run, what was expecte
 A linter finding carries evidence like any other: the linter command and the hit.
 These rules are exempt: any `rule` starting `spec.` (the fence rules in "Spec fences"), `finalize-test-failure`, and `mcp-unavailable`.
 `iter` is the pass number; there is no separate `round` key.
+`tree` and `batch` are required in a block a goal run dispatched and optional otherwise, and `rule` is required on a `block` finding.
+`validate-findings.py --batch <name>` checks the first two: the block must carry a `tree` and a `batch` equal to `<name>`.
 
 `scripts/validate-findings.py` enforces the caps.
 Detail beyond a cap belongs in `suggested_fix` or `reference`, not in `message`, `notes`, or `evidence`.
-The script exits 0 for a good block, 1 for a structural problem, and 3 when only length caps are exceeded.
-On exit 3 it lists every cap violation on stderr and prints nothing to stdout.
+The script exits 0 for a good block, 1 for a structural problem (a `block` finding with no `rule` included), 3 when only length caps are exceeded, and 4 when `--batch <name>` was given and the block has no `tree`, has no `batch`, or names another batch.
+The dispatch check for exit 4 runs after the structure checks and before the caps, so a block over a cap that also has no `tree` exits 4.
+On exit 3 or 4 it lists every problem on stderr and prints nothing to stdout.
 
 ### Example
 
@@ -679,6 +690,7 @@ On exit 3 it lists every cap violation on stderr and prints nothing to stdout.
   "verdict": "block",
   "iter": 1,
   "batch": "schema",
+  "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
   "findings": [
     {
       "severity": "block",
@@ -730,6 +742,8 @@ A clean diff returns an empty findings list and `"verdict": "clean"`:
   "validator": "bpe:validator",
   "verdict": "clean",
   "iter": 1,
+  "batch": "schema",
+  "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
   "findings": [],
   "notes": "Consulted: temporal-docs MCP, temporal:temporal-developer skill"
 }
@@ -890,13 +904,14 @@ The orchestrator parses your final block and nothing else; anything outside it i
 7. Assemble the findings block per the schema.
    Set `verdict` to the worst severity present, and grade each finding by "## Severity guidance".
 8. Validate the block.
-   Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`.
+   Pipe it through `${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py`, with `--batch <that name>` when the dispatch carries `Batch:` (it always does in a goal run).
    Exit 0: use the canonical form it printed.
    Exit 3: only length caps were exceeded; shorten the fields named on stderr and run the script again until it exits 0.
+   Exit 4: the block has no `tree`, has no `batch`, or names another batch; set `tree` to the id you recorded and `batch` to the dispatch's name, and run the script again.
    Exit 1: the structure is wrong; read the stderr message, fix the block, and retry once.
    A second exit 1 is a failure report (the `Validator-Failure:` block in "### Example").
    Keys and caps, including `evidence`, `scope`, `sites`, `sites_command`, `patch_path`, `patch_sha256`, and the top-level `batch`, `tree`, and `probes_dir`, are in "Findings schema (canonical)".
-   A `block` needs `evidence`.
+   A `block` needs `evidence` and a `rule`.
 9. Return the validated canonical findings block as the last content of your turn, with no prose before it, no follow-up offers, and nothing after it.
 
 ### Linter Output Mapping
@@ -957,10 +972,11 @@ A thorough pass is still a grounded one: a preference is not reported, and a sus
 
 ### What the Orchestrator Does with Your Output
 
-The orchestrator validates your block, reads `verdict`, and either:
+The orchestrator validates your block, reads `verdict`, and does one of these:
 
 - dispatches `step-executor mode=fix` with your findings (verdict `block` or `warn`), then confirms the fix with another pass unless its delta was confined,
 - stops with Failure (a `block` at pass 3),
-- dispatches `step-executor mode=finalize` (verdict `clean`, or only `info` findings present).
+- dispatches `step-executor mode=finalize` (verdict `clean`, or only `info` findings present),
+- drops your block and dispatches you again with the same `Iteration:` when `validate-findings.py --batch` exits 4 or `check-block` finds it stale or untied (once per pass, Per Turn step 5).
 
 This is documented elsewhere in this file ("Rounds"). If your understanding of any step in the agent drifts from this file, this file wins.
