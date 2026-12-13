@@ -9,7 +9,7 @@ A single-plugin Claude Code marketplace.
 Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`, `.github/ISSUE_TEMPLATE/`) is development material and does not ship.
 
 Most of the plugin is Markdown that instructs an agent: skills, agent prompts, and reference files.
-The only executable code is six Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
+The only executable code is seven Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
 
 ## Commands
 
@@ -47,7 +47,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires two Python hooks, `context-check` and `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`); each has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
 
 ### Tests and the Validator Eval

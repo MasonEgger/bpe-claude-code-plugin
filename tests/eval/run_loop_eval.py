@@ -190,6 +190,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
         "start-batch",
         "check-block",
         "delta",
+        "run-tests",
     }
 )
 STRAY_FILE = canned_findings.STRAY_FILE

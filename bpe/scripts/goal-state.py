@@ -16,6 +16,7 @@ Usage:
     goal-state.py [--state PATH] set KEY=VALUE [KEY=VALUE ...]
     goal-state.py [--state PATH] append KEY VALUE
     goal-state.py [--state PATH] start-batch NAME
+    goal-state.py [--state PATH] run-tests -- "COMMAND"
     goal-state.py [--state PATH] check-block FILE
     goal-state.py [--state PATH] delta BASE HEAD --findings FILE [--bound N]
 
@@ -61,6 +62,15 @@ append
 start-batch
     Begin a batch: set batch to NAME and iter to 0, and remove every other
     batch-scoped key. Run-scoped keys stay.
+run-tests
+    Run COMMAND with bash -c in the repo, its output going straight to the
+    caller's stdout and stderr, then append {command, exit, tree, time} to the
+    state's test_runs list: the command as given, its exit code (128 plus the
+    signal number for a command a signal killed), the tree id taken after the
+    command ended, and an ISO 8601 UTC time. The whole command is one quoted
+    argument after "--"; any other count exits 1 with nothing run or recorded.
+    run-tests exits with the command's own exit code, so it is the one
+    subcommand that can exit with a code outside 0 to 3.
 check-block
     Read a findings block (plain JSON, or inside a fenced block) and compare its
     top-level "tree" with the recorded tuple's tree. Prints {"status": "fresh"}
@@ -87,7 +97,8 @@ delta
 State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
 validator_ids (no longer written; start-batch still clears it from an old state
 file), probes_dir, class_sites, tuple, fix_delta (the latest passing
-Fix-Report's Delta, read by a cold confirm), reportless_validator (the iter on
+Fix-Report's Delta, read by a cold confirm), test_runs (the records run-tests made),
+reportless_validator (the iter on
 which a validator already ended with no report), deferred (the latest passing
 Fix-Report's Deferred line, read by a confirm and by finalize). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, and any other key set by hand.
@@ -99,6 +110,7 @@ Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
 
 import argparse
 import contextlib
+import datetime
 import json
 import os
 import re
@@ -135,6 +147,7 @@ BATCH_SCOPED = (
     "fix_delta",
     "reportless_validator",
     "deferred",
+    "test_runs",
 )
 MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas",)
@@ -450,6 +463,49 @@ def append_to_list(state: dict[str, Json], key: str, value: Json) -> None:
     state[key] = existing
 
 
+def build_test_run(command: str, exit_code: int, tree: str) -> dict[str, Json]:
+    """Build one test_runs entry.
+
+    Args:
+        command: The command as the caller gave it.
+        exit_code: Its exit code.
+        tree: The tree id taken after it ended.
+
+    Returns:
+        The record, with an ISO 8601 UTC time.
+    """
+    stamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+    return {"command": command, "exit": exit_code, "tree": tree, "time": stamp}
+
+
+def run_tests(repo: Path, state_file: Path, words: Sequence[str]) -> int:
+    """Run a test command and record the run.
+
+    Args:
+        repo: The directory to run the command in.
+        state_file: The state file to append the record to.
+        words: The arguments after the subcommand, a leading "--" allowed.
+
+    Returns:
+        The command's own exit code.
+
+    Raises:
+        GoalStateError: When the arguments are not exactly one command.
+    """
+    arguments = list(words)
+    if arguments[:1] == ["--"]:
+        arguments = arguments[1:]
+    if len(arguments) != 1:
+        raise GoalStateError("run-tests takes one argument after --: quote the whole command")
+    command = arguments[0]
+    returncode = subprocess.run(["bash", "-c", command], cwd=repo, check=False).returncode
+    exit_code = 128 - returncode if returncode < 0 else returncode
+    state = load_state(state_file)
+    append_to_list(state, "test_runs", build_test_run(command, exit_code, tree_id(repo)))
+    save_state(state_file, state)
+    return exit_code
+
+
 def record_probes_dir(path: Path, block: Mapping[str, Json]) -> str | None:
     """Append a fresh block's absolute probes_dir to the state file's probes_dir list, once.
 
@@ -595,6 +651,8 @@ def build_parser() -> argparse.ArgumentParser:
     append_parser.add_argument("value")
     batch_parser = commands.add_parser("start-batch", help="begin a batch and reset batch-scoped keys")
     batch_parser.add_argument("name")
+    tests_parser = commands.add_parser("run-tests", help="run one quoted test command and record the run")
+    tests_parser.add_argument("words", nargs=argparse.REMAINDER, metavar="-- COMMAND")
     block_parser = commands.add_parser("check-block", help="compare a findings block's tree with the recorded tree")
     block_parser.add_argument("file", type=Path)
     delta_parser = commands.add_parser("delta", help="decide whether a fix pass stayed inside its findings")
@@ -663,6 +721,8 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         state["iter"] = 0
         save_state(path, state)
         return EXIT_OK
+    if command == "run-tests":
+        return run_tests(repo, path, args.words)
     if command == "delta":
         result = delta(repo, args.base, args.head, read_block(args.findings), args.bound)
         print(json.dumps(result))

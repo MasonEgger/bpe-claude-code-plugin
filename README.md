@@ -110,7 +110,7 @@ Remove the old one and re-add:
 - `bpe/.claude-plugin/plugin.json`: BPE plugin manifest
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
 - `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
-- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
+- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `validate-report.py` for executor reports, `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
 - `bpe/hooks/`: the `context-check` hook and the `artifact-check` hook, each with a sibling `.md`
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)
 

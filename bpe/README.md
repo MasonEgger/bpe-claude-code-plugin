@@ -211,7 +211,7 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 
 - `review-server.py`: serves the `/bpe:review` page.
 - `validate-findings.py`: schema and length-cap check for a validator's findings block.
-- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check and `run-tests`, which records each test run (run `python3 scripts/goal-state.py --help` for its subcommands).
 - `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize; it reads headless transcripts too, where reports arrive as Agent tool results and task notifications.
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
   A 0.7-layout spec is held to hard rules (all nine sections, the Feature Status table, matching Upcoming items and Planned sentences, and status rows that match entries) unless it carries the legacy line `<!-- bpe-spec: legacy -->`, which turns them into warnings.

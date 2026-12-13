@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: The Report Gate
 
-- [ ] Step 1: Record Each Test Run in the State File
-- [ ] Step 2: Check an Executor Report With a Script
+- [x] Step 1: Record Each Test Run in the State File
+- [x] Step 2: Check an Executor Report With a Script
 - [ ] Step 3: Put Every Report Behind the Script
 
 ## Section 2: The Findings Gate

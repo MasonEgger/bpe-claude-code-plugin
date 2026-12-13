@@ -233,6 +233,13 @@ Failure:    <one-line root cause>
 Action:     <what was tried, what's needed next>
 ```
 
+| Field | Purpose |
+|---|---|
+| `Mode:` | The mode that failed: `implement`, `fix`, `finalize`, or `bundled`. |
+| `Step:` | `<N>: <description>` of the step that failed. |
+| `Failure:` | The one-line root cause. |
+| `Action:` | What was tried, and what is needed next. |
+
 Emitted the moment any invariant fires.
 The orchestrator stops the loop on any `Failure:` block, with two exceptions.
 A finalize test failure before pass 3 re-enters the fix loop (playbook step 7b; a `Tools: none` batch gets one fix round, no confirm).

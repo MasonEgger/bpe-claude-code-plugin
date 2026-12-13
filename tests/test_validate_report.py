@@ -1,0 +1,342 @@
+# ABOUTME: Tests for bpe/scripts/validate-report.py: report shape and its match with the recorded test run.
+# ABOUTME: Loads both scripts by path because their hyphenated filenames cannot be imported by name.
+"""Tests for validate-report.py against throwaway git repositories."""
+
+import importlib.util
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "bpe" / "scripts"
+GIT_QUIET = (
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+)
+TEST_CMD = "echo ok"
+EXIT_OK = 0
+EXIT_PROBLEM = 1
+EXIT_USAGE = 2
+
+
+def load(name: str, filename: str) -> ModuleType:
+    """Load a script as a module by path.
+
+    Args:
+        name: The module name to register.
+        filename: The script's file name under bpe/scripts.
+
+    Returns:
+        The executed module.
+
+    Raises:
+        ImportError: When the script cannot be located for loading.
+    """
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / filename)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {filename}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+VR = load("validate_report", "validate-report.py")
+GS = load("goal_state_for_report", "goal-state.py")
+KINDS = ("implement", "fix", "finalize")
+FIELDS = {kind: VR.report_fields(kind) for kind in (*KINDS, "failure")}
+
+SAMPLES = {
+    "Tests": f"{TEST_CMD} → 0 (1 passed)",
+    "Self-check": "ruff check . → 0; mypy → 0",
+    "Known-defects": "none",
+    "TodoDelta": "[x] Step 1: Add the thing",
+    "Mode": "implement",
+}
+HEADERS = {"implement": "Implement-Report:", "fix": "Fix-Report:", "finalize": "Finalize-Report:"}
+HEADERS_SET = frozenset(HEADERS.values())
+
+
+def make_report(kind: str, **overrides: str | None) -> str:
+    """Build a complete report of one kind, with fields replaced or dropped.
+
+    Args:
+        kind: implement, fix, finalize, or failure.
+        **overrides: A field name with dashes written as underscores, mapped to its new value; None drops the field.
+
+    Returns:
+        The report text.
+    """
+    lines = [HEADERS[kind]] if kind in HEADERS else []
+    replaced = {key.replace("_", "-"): value for key, value in overrides.items()}
+    for field in FIELDS[kind]:
+        name = field.removesuffix(":")
+        value = replaced[name] if name in replaced else SAMPLES.get(name, "sample")
+        if name == "Mode" and name not in replaced:
+            value = kind
+        if value is not None:
+            lines.append(f"{field:<12}{value}")
+    return "\n".join(lines) + "\n"
+
+
+def git(repo: Path, *args: str) -> None:
+    """Run git in repo with hooks and signing off.
+
+    Args:
+        repo: Working directory.
+        *args: Git arguments.
+    """
+    subprocess.run(["git", *GIT_QUIET, *args], cwd=repo, capture_output=True, text=True, check=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """Create a git repo with one committed file.
+
+    Args:
+        tmp_path: Pytest's per-test directory.
+
+    Returns:
+        The repo root.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "work")
+    (root / "a.txt").write_text("one\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def record(repo: Path, command: str = TEST_CMD) -> None:
+    """Record a test run in the state file beside the repo.
+
+    Args:
+        repo: The repo.
+        command: The command run-tests runs.
+    """
+    GS.main(["--state", str(repo.parent / "state.json"), "run-tests", "--", command], cwd=repo)
+
+
+def validate(repo: Path, text: str, *extra: str, name: str = "report.txt") -> int:
+    """Validate report text through main().
+
+    Args:
+        repo: The repo.
+        text: The report.
+        *extra: Extra arguments; the defaults are the state file, the repo, and the test command.
+        name: The file name to write the report to.
+
+    Returns:
+        The exit code.
+    """
+    report = repo.parent / name
+    report.write_text(text)
+    options = list(extra) or ["--state", str(repo.parent / "state.json"), "--repo", str(repo), "--test-cmd", TEST_CMD]
+    code: int = VR.main([*options, str(report)])
+    return code
+
+
+class TestComplete:
+    @pytest.mark.parametrize("kind", KINDS)
+    def test_a_complete_report_with_a_matching_record_passes(
+        self, repo: Path, kind: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo)
+        assert validate(repo, make_report(kind)) == EXIT_OK
+        assert capsys.readouterr().err == ""
+
+    def test_a_failure_block_passes_with_no_record(self, repo: Path) -> None:
+        assert validate(repo, make_report("failure")) == EXIT_OK
+
+
+class TestFields:
+    @pytest.mark.parametrize(
+        ("kind", "field"),
+        [
+            (kind, field.removesuffix(":"))
+            for kind in (*KINDS, "failure")
+            for field in FIELDS[kind]
+            if (kind, field) != ("failure", "Failure:")
+        ],
+    )
+    def test_a_missing_field_is_named(
+        self, repo: Path, kind: str, field: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo)
+        report = make_report(kind, **{field.replace("-", "_"): None})
+        assert validate(repo, report) == EXIT_PROBLEM
+        assert f"{field}:" in capsys.readouterr().err
+
+    def test_a_block_with_no_failure_field_is_no_report(self, repo: Path) -> None:
+        assert validate(repo, make_report("failure", Failure=None)) == EXIT_PROBLEM
+
+    def test_an_empty_value_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Blockers="")) == EXIT_PROBLEM
+        assert "Blockers:" in capsys.readouterr().err
+
+    def test_a_repeated_field_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement") + "Blockers:   none\n") == EXIT_PROBLEM
+        assert "Blockers:" in capsys.readouterr().err
+
+    def test_every_problem_is_listed_one_per_line(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        report = make_report("implement", Files=None, Blockers=None)
+        assert validate(repo, report) == EXIT_PROBLEM
+        err = capsys.readouterr().err
+        assert len([line for line in err.splitlines() if line.strip()]) >= 2
+        assert "Files:" in err
+        assert "Blockers:" in err
+
+    def test_todo_delta_may_continue_on_following_lines(self, repo: Path) -> None:
+        record(repo)
+        report = make_report("implement", TodoDelta="\n- [x] Step 1: a\n- [x] Step 2: b")
+        assert validate(repo, report) == EXIT_OK
+
+    def test_todo_delta_with_nothing_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", TodoDelta="")) == EXIT_PROBLEM
+        assert "TodoDelta:" in capsys.readouterr().err
+
+
+class TestKnownDefectsAndSelfCheck:
+    def test_known_defects_other_than_none_fails_on_a_ready_report(
+        self, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Known_defects="a.py: broken")) == EXIT_PROBLEM
+        assert "Known-defects" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("value", ["ruff check .", "ruff check . → 0; mypy", "ruff check . → 1", "x → 0; y → 2"])
+    def test_a_self_check_entry_without_a_zero_exit_fails(
+        self, repo: Path, value: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Self_check=value)) == EXIT_PROBLEM
+        assert "Self-check" in capsys.readouterr().err
+
+
+class TestTestsLine:
+    def test_a_tests_line_without_an_integer_exit_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Tests=f"{TEST_CMD} passed")) == EXIT_PROBLEM
+        assert "Tests:" in capsys.readouterr().err
+
+    def test_a_piped_command_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Tests=f"{TEST_CMD} | tail -5 → 0 (ok)")) == EXIT_PROBLEM
+        assert "Tests:" in capsys.readouterr().err
+
+    def test_a_different_exit_code_fails(self, repo: Path) -> None:
+        record(repo)
+        assert validate(repo, make_report("implement", Tests=f"{TEST_CMD} → 1 (ok)")) == EXIT_PROBLEM
+
+    def test_the_record_compared_is_the_newest_of_the_test_command(self, repo: Path) -> None:
+        record(repo)
+        record(repo, "exit 3")
+        assert validate(repo, make_report("implement")) == EXIT_OK
+
+    def test_no_record_of_the_test_command_fails_and_names_run_tests(
+        self, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo, "exit 3")
+        assert validate(repo, make_report("implement")) == EXIT_PROBLEM
+        assert "goal-state.py run-tests" in capsys.readouterr().err
+
+    def test_no_state_file_fails_and_names_run_tests(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert validate(repo, make_report("fix")) == EXIT_PROBLEM
+        assert "goal-state.py run-tests" in capsys.readouterr().err
+
+
+class TestTree:
+    @pytest.mark.parametrize("kind", ["implement", "fix"])
+    def test_an_edit_after_the_record_fails(self, repo: Path, kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        (repo / "a.txt").write_text("two\n")
+        assert validate(repo, make_report(kind)) == EXIT_PROBLEM
+        assert "tree" in capsys.readouterr().err
+
+    def test_a_finalize_report_is_compared_on_command_and_exit_only(self, repo: Path) -> None:
+        record(repo)
+        (repo / "a.txt").write_text("two\n")
+        assert validate(repo, make_report("finalize")) == EXIT_OK
+
+
+class TestShapeOnly:
+    @pytest.mark.parametrize("kind", KINDS)
+    def test_it_skips_the_comparison(self, repo: Path, kind: str) -> None:
+        assert validate(repo, make_report(kind), "--shape-only") == EXIT_OK
+
+    def test_it_still_fails_a_missing_field(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert validate(repo, make_report("implement", Files=None), "--shape-only") == EXIT_PROBLEM
+        assert "Files:" in capsys.readouterr().err
+
+
+class TestInput:
+    def test_text_that_is_no_report_fails(self, repo: Path) -> None:
+        assert validate(repo, "all done, tests pass\n", "--shape-only") == EXIT_PROBLEM
+
+    def test_a_bundled_report_fails(self, repo: Path) -> None:
+        bundled = "Step:       1: a\nFiles:      a\nTests:      x → 0 (ok)\nBlockers:   none\n"
+        assert validate(repo, bundled, "--shape-only") == EXIT_PROBLEM
+
+    def test_a_fenced_report_validates_like_a_bare_one(self, repo: Path) -> None:
+        record(repo)
+        assert validate(repo, f"```\n{make_report('fix')}```\n") == EXIT_OK
+
+    def test_an_indented_report_validates_like_a_bare_one(self, repo: Path) -> None:
+        record(repo)
+        indented = "".join(f"    {line}\n" for line in make_report("implement").splitlines())
+        assert validate(repo, indented) == EXIT_OK
+
+    def test_a_missing_test_command_without_shape_only_is_a_usage_error(self, repo: Path) -> None:
+        assert validate(repo, make_report("implement"), "--state", str(repo.parent / "state.json")) == EXIT_USAGE
+
+    def test_stdin_is_read_when_no_file_is_given(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import io
+
+        monkeypatch.setattr(sys, "stdin", io.StringIO(make_report("finalize")))
+        assert VR.main(["--shape-only"]) == EXIT_OK
+        assert capsys.readouterr().err == ""
+
+
+class TestIntegration:
+    def test_run_tests_then_validate_then_edit_then_validate(self, repo: Path) -> None:
+        state = repo.parent / "state.json"
+        assert GS.main(["--state", str(state), "run-tests", "--", TEST_CMD], cwd=repo) == EXIT_OK
+        assert validate(repo, make_report("implement")) == EXIT_OK
+        (repo / "a.txt").write_text("edited\n")
+        assert validate(repo, make_report("implement")) == EXIT_PROBLEM
+
+    @pytest.mark.parametrize("kind", (*KINDS, "failure"))
+    def test_the_repos_protocol_tables_parse_to_fields(self, kind: str) -> None:
+        assert len(VR.report_fields(kind)) >= 4
+        assert "Mode:" in VR.report_fields(kind)
+
+    def test_the_agent_templates_pass_shape_only_when_filled(self, repo: Path) -> None:
+        text = (ROOT / "bpe" / "agents" / "step-executor.md").read_text()
+        blocks = re.findall(r"```\n(.*?)\n```", text, re.DOTALL)
+        templates = [block for block in blocks if block.startswith(tuple(HEADERS.values())) or "Failure:" in block]
+        assert len(templates) == 4
+        for template in templates:
+            filled = []
+            for line in template.splitlines():
+                name, separator, _ = line.partition(":")
+                filled.append(
+                    f"{name}: {SAMPLES.get(name, 'sample')}" if separator and line not in HEADERS_SET else line
+                )
+            assert validate(repo, "\n".join(filled) + "\n", "--shape-only") == EXIT_OK, template
