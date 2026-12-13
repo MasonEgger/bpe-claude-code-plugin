@@ -369,3 +369,14 @@ def test_one_exception_to_the_block_grade_in_every_severity_statement(agent_file
     assert "`decision` is no exception" in recheck_section() or "never regraded" in recheck_section()
     if agent_file.name in ("validator.md", "final-validator.md"):
         assert "`decision` is no exception" in agent_file.read_text(encoding="utf-8")
+
+
+def test_the_sweep_keeps_a_recorded_owner_item_as_info_while_its_reason_holds() -> None:
+    """Owner reasons come first at the sweep too: a recorded item is a warn only when its reason no longer applies."""
+    final_validator = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text()
+
+    assert "owner reasons come first here as everywhere" in PROTOCOL_TEXT
+    assert "One whose owner reason no longer applies" in PROTOCOL_TEXT
+    assert "unless it is small or the run introduced it" not in PROTOCOL_TEXT
+    assert "a `warn` only when its owner reason no longer applies" in final_validator
+    assert "a `warn` when it is small or run-introduced" not in final_validator

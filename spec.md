@@ -650,7 +650,7 @@ The decisions behind each release, and the full text of the work package that dr
   Today a trailing space, a stale sentence, or a self-contradicting message the run added is an `info` and is parked.
 - Planned (no hydra): a preference is not a finding and is not reported.
   A suspicion the validator has not shown is probed until it is a `warn` or a `block` with evidence, or it goes in `notes` and nowhere else; it never becomes a Follow-Up.
-- Planned (no hydra): the final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, unless it turns out to be small or run-introduced, when it is a `warn` like any other.
+- Planned (no hydra): the final sweep's Follow-Ups task reads the owner items the branch's summaries recorded and drops each one that no longer holds; one that still holds is reported once, as `info` with its `owner_reason`, because owner reasons come first at the sweep as everywhere; one whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other.
   Today the sweep reports a still-true bullet at the severity its reach earns, so a parked small finding comes back as a new one.
 - Planned (no hydra): a linter-sourced finding follows the same rule: it is a `warn` or a `block`, never an `info`.
 
@@ -861,7 +861,7 @@ The decisions behind each release, and the full text of the work package that dr
 - `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable; both default to `opus`.
 - On 2026-12-10 a live run on opus was good on 12 of 12 runs, 3 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.7.md`).
 - Planned (no hydra): a fifth fixture, `fix-now` (review pass), measures the grading rule: its diff holds a trivial defect the diff introduces, a small pre-existing defect in a file the diff touches, and a large pre-existing defect in code the diff does not touch.
-  Its key expects a `warn` for each of the first two and an `info` with `owner_reason: pre-existing-large` for the third; a run that grades either of the first two `info`, or the third without that reason, is not good.
+  Its key expects a `warn` or above for each of the first two and caps the third at `info` across its whole file, so a run is good when both fix-now defects are found and nothing at the large one is graded above `info`; reporting the large one as `info` with any owner reason is good, and so is not reporting it, because the defect fits two owner reasons and nothing in the reviewed diff leads to it.
   The other four keys are updated so that every `info` they hold carries an `owner_reason`.
 - Planned (no hydra): both evals run live on opus after the loop, and the results are recorded in `.ai-sessions/research/` notes for 0.7.9: the validator eval good on at least 2 of 3 runs for each of the five fixtures, and the loop eval reaching all ten scenarios' paths.
 

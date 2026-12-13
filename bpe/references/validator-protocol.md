@@ -476,7 +476,8 @@ At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
 1. It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
 2. It reads every `## Follow-Ups` section in the summaries added on the branch (`git diff --name-only --diff-filter=A $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- '.ai-sessions/session-*.md'`) and checks each bullet against the branch as it stands.
    A bullet that no longer holds is dropped.
-   One that still holds is reported once as `info` with its `owner_reason`, unless it is small or the run introduced it, when it is a `warn` like any other finding ("## Severity guidance").
+   One that still holds is reported once as `info` with its `owner_reason`: owner reasons come first here as everywhere ("## Severity guidance").
+   One whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other finding.
    A bullet that records a `warn` a confirm upheld as deferred (the fix would break the plan step or a fence) is reported as `info` with `owner_reason: decision`, even when it is small or run-introduced: no fix round can settle it, and it stays recorded for the owner.
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
