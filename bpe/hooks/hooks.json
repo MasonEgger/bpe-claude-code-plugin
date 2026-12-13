@@ -1,6 +1,17 @@
 {
-  "description": "bpe hooks. context-check (PostToolUse on Agent and SendMessage): reports context fill to the goal orchestrator, body hooks/context-check.py, docs hooks/context-check.md. artifact-check (PostToolUse on Write and Edit, and Stop): reports hard failures in the root spec.md, plan.md, and todo.md, body hooks/artifact-check.py, docs hooks/artifact-check.md.",
+  "description": "bpe hooks. context-check (PostToolUse on Agent and SendMessage): reports context fill to the goal orchestrator, body hooks/context-check.py, docs hooks/context-check.md. artifact-check (PostToolUse on Write and Edit, and Stop): reports hard failures in the root spec.md, plan.md, and todo.md, body hooks/artifact-check.py, docs hooks/artifact-check.md. install-check (SessionStart): warns when the marketplace checkout holds a newer plugin version than the installed copy, body hooks/install-check.py, docs hooks/install-check.md.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/install-check.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Agent|SendMessage",

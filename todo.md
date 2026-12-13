@@ -20,7 +20,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: The Stale Install Warning
 
-- [ ] Step 1: Warn When the Marketplace Checkout Is Newer
+- [x] Step 1: Warn When the Marketplace Checkout Is Newer
 
 ## Section 5: The Rule Inventory
 
