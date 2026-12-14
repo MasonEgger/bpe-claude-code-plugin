@@ -339,6 +339,10 @@ class TestRedTests:
     def test_shape_only_refuses_a_red_exit_too(self, repo: Path) -> None:
         assert validate(repo, make_report("fix", Tests="x → 2 (bad)"), "--shape-only") == EXIT_PROBLEM
 
+    def test_shape_only_refuses_a_red_exit_hidden_by_an_arrow_in_the_note(self, repo: Path) -> None:
+        tests = "true && echo ok → 1 (failed → 0 left)"
+        assert validate(repo, make_report("implement", Tests=tests), "--shape-only") == EXIT_PROBLEM
+
 
 class TestUsageErrors:
     def test_a_record_with_no_exit_or_tree_is_a_usage_error(self, repo: Path) -> None:

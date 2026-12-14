@@ -29,6 +29,8 @@ Shape checks, every report:
     in an entry ("->", "=>", or an arrow character, with any spacing) must be followed by a bare 0, so
     a comma, a newline, "and", or a pipe cannot hide a non-zero exit. A value with no entry fails.
     Tests reads "<command> -> <exit> (<result>)", parsed on its last arrow, and the exit is 0
+    (a result note may not hold an arrow followed by a digit, since the real exit would then land
+    in the command part and the line is refused)
     on an Implement-, Fix-, or Finalize-Report (a Failure block is exempt).
 
 Comparison with the recorded run, unless --shape-only (a Failure block is never compared):
@@ -262,6 +264,11 @@ def parse_tests(values: dict[str, str]) -> tuple[tuple[str, int] | None, list[st
     match = re.match(r"(\d{1,9})(?:\s|$)", rest)
     if not arrow or match is None:
         return None, [f"Tests: {text!r} does not read '<command> → <exit-code> (<result>)'"]
+    if any(re.match(r"\s*\d", command[arrow_match.end() :]) for arrow_match in ARROW.finditer(command)):
+        return None, [
+            f"Tests: {text!r} holds an arrow followed by a digit before its last arrow; "
+            "a result note may not hold an arrow, so shorten it"
+        ]
     return (command, int(match.group(1))), []
 
 
