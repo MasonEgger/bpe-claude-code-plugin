@@ -28,7 +28,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 2: Inventory the Validator Protocol Through Its Stops
 - [x] Step 3: Inventory the Rest of the Validator Protocol
 - [x] Step 4: Inventory the Other Four References
-- [ ] Step 5: Inventory the Skills and Close the Coverage
+- [x] Step 5: Inventory the Skills and Close the Coverage
 
 ## Section 6: Evals, Docs, and Release
 

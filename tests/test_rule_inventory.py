@@ -7,6 +7,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -474,6 +475,199 @@ def test_the_real_inventory_has_rows_of_every_covered_group() -> None:
     assert "bpe/hooks/install-check.md" in covered
     assert "bpe/templates/goal.md.tmpl" in covered
     assert {row["source"] for row in inventory["rules"]} >= covered
+
+
+COVERED_GLOBS = (
+    "bpe/skills/*/SKILL.md",
+    "bpe/references/*.md",
+    "bpe/agents/*.md",
+    "bpe/templates/*",
+    "bpe/hooks/*.md",
+)
+
+
+def test_the_sources_are_every_skill_reference_agent_template_and_hook_doc() -> None:
+    inventory = json.loads(INVENTORY_JSON.read_text())
+    found = sorted(
+        path.relative_to(REPO_ROOT).as_posix()
+        for pattern in COVERED_GLOBS
+        for path in REPO_ROOT.glob(pattern)
+        if path.is_file()
+    )
+    assert sorted(inventory["sources"]) == found
+    assert inventory["pending_sources"] == []
+
+
+GATE_CASES: dict[str, Callable[[dict[str, str]], bool]] = {
+    "the report gate": lambda row: row["gate"] == "bpe/scripts/validate-report.py",
+    "the recorded test run": lambda row: (
+        row["gate"] == "bpe/scripts/validate-report.py" and "run-tests" in row["quote"]
+    ),
+    "the findings gate": lambda row: row["gate"] == "bpe/scripts/validate-findings.py:--batch",
+    "the decision ids": lambda row: row["gate"] == "bpe/scripts/check-artifacts.py:decision-uncited",
+    "the stale install warning": lambda row: row["gate"].startswith("tests/test_install_check.py::"),
+}
+
+# The ids of the rows that are each gate's own, taken from the inventory: dropping them from the real inventory must
+# fail that gate's case, so a predicate that matches a looser set of rows (a prefix, another script) fails this test.
+GATE_OWN_ROWS: dict[str, frozenset[str]] = {
+    "the report gate": frozenset(
+        {
+            "g-intro-run-tests-validate-report",
+            "se-failure-template",
+            "se-finalize-tests-line",
+            "se-fix-tests-line",
+            "se-implement-known-defects",
+            "se-implement-tests-line",
+            "se-ready-reads-none",
+            "se-run-tests-only",
+            "sep-ev-tests",
+            "sep-fail-action",
+            "sep-fail-failure",
+            "sep-fail-mode",
+            "sep-fail-step",
+            "sep-fin-2-run-tests",
+            "sep-fp-4-run-tests",
+            "sep-fr-applied",
+            "sep-fr-blockers",
+            "sep-fr-deferred",
+            "sep-fr-delta",
+            "sep-fr-evidence",
+            "sep-fr-findings",
+            "sep-fr-iter",
+            "sep-fr-kd",
+            "sep-fr-kd-not-ready",
+            "sep-fr-mode",
+            "sep-fr-ready",
+            "sep-fr-reproduced",
+            "sep-fr-selfcheck",
+            "sep-fr-selfcheck-form",
+            "sep-fr-sites",
+            "sep-fr-step",
+            "sep-fr-tests",
+            "sep-fr-tests-form",
+            "sep-fr-tree",
+            "sep-fz-batch",
+            "sep-fz-blockers",
+            "sep-fz-commit",
+            "sep-fz-files",
+            "sep-fz-info",
+            "sep-fz-lessons",
+            "sep-fz-mode",
+            "sep-fz-push",
+            "sep-fz-status",
+            "sep-fz-step",
+            "sep-fz-tests",
+            "sep-fz-tests-form",
+            "sep-fz-todo",
+            "sep-hi-orch-absent",
+            "sep-hi-orch-other",
+            "sep-hi-ready-none",
+            "sep-hi-test-cmd-run-tests",
+            "sep-ip-5-run-tests",
+            "sep-ir-batch",
+            "sep-ir-blockers",
+            "sep-ir-files",
+            "sep-ir-kd",
+            "sep-ir-kd-not-ready",
+            "sep-ir-mode",
+            "sep-ir-ready",
+            "sep-ir-selfcheck",
+            "sep-ir-selfcheck-form",
+            "sep-ir-step",
+            "sep-ir-tests",
+            "sep-ir-tests-form",
+            "sep-ir-todo",
+            "sep-ir-tree",
+            "sep-rs-every-field",
+            "sep-sc-linters-failure",
+            "sep-sc-report-form",
+            "sep-sc-script-refuses",
+        }
+    ),
+    "the recorded test run": frozenset(
+        {
+            "g-intro-run-tests-validate-report",
+            "se-finalize-tests-line",
+            "se-fix-tests-line",
+            "se-implement-tests-line",
+            "se-run-tests-only",
+            "sep-fin-2-run-tests",
+            "sep-fp-4-run-tests",
+            "sep-ip-5-run-tests",
+        }
+    ),
+    "the findings gate": frozenset(
+        {
+            "fv-validate-batch-sweep",
+            "v-batch-input",
+            "v-validate-before-return",
+            "vp-flow-exit4-untied",
+            "vp-fs-exit4",
+            "vp-pc-validate-batch",
+            "vp-pt5-exit4",
+        }
+    ),
+    "the decision ids": frozenset(
+        {
+            "ar-s4-keep-tag",
+            "b-sv-keep-tag",
+            "b-sv-supersedes",
+            "b-sv-withdraws",
+            "gi-plan-keep-tag",
+            "p-ar-7-keep-tag",
+            "p-ar-7-withdraws",
+            "rf-rm-5-keep-tag",
+            "rf-rm-5-withdraws",
+            "sm-df-drop-fails",
+            "sm-df-rule-uncited",
+        }
+    ),
+    "the stale install warning": frozenset(
+        {
+            "ich-additional-context",
+            "ich-bad-stdin",
+            "ich-bad-version",
+            "ich-cache-layout",
+            "ich-equal-or-older",
+            "ich-install-location",
+            "ich-integer-tuples",
+            "ich-no-checkout",
+            "ich-no-marketplace-entry",
+            "ich-not-a-bpe-session",
+            "ich-one-json-object",
+            "ich-only-in-bpe-repo",
+            "ich-only-when-newer",
+            "ich-plugin-dir-session",
+            "ich-session-start",
+            "ich-size-guard",
+            "ich-source-path",
+            "ich-system-message",
+            "ich-two-versions",
+            "ich-warns-when-newer",
+        }
+    ),
+}
+
+
+def enforced_rows(rules: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [row for row in rules if row["class"] == "enforced"]
+
+
+@pytest.mark.parametrize("gate", list(GATE_CASES))
+def test_each_gate_the_release_built_has_an_enforced_row(gate: str) -> None:
+    inventory = json.loads(INVENTORY_JSON.read_text())
+    assert any(GATE_CASES[gate](row) for row in enforced_rows(inventory["rules"])), gate
+
+
+@pytest.mark.parametrize("gate", list(GATE_CASES))
+def test_dropping_a_gates_own_rows_fails_its_case(gate: str) -> None:
+    inventory = json.loads(INVENTORY_JSON.read_text())
+    own = GATE_OWN_ROWS[gate]
+    rows = enforced_rows(inventory["rules"])
+    assert own <= {row["id"] for row in rows}, gate
+    left = [row for row in rows if row["id"] not in own]
+    assert [row["id"] for row in left if GATE_CASES[gate](row)] == [], gate
 
 
 def small_inventory() -> dict[str, object]:

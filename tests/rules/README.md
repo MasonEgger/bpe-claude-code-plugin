@@ -53,6 +53,22 @@ Each class adds keys.
 - `checkable` adds `decision` (`not-gated` or `owner`) and `reason`; an `owner` row also adds `evidence`, a repo path or an issue number such as `#65`.
 - `judgment` adds `reason`.
 
+## Counts
+
+As of 2026-12-13, with all 30 sources covered and `pending_sources` empty:
+
+| Class | Rows |
+|---|---|
+| `enforced` | 529 |
+| `checkable`, `not-gated` | 1194 |
+| `checkable`, `owner` | 21 |
+| `judgment` | 1092 |
+| Total | 2836 |
+
+The 21 `owner` rows state 6 distinct rules, because a rule that several files state gets a row in each:
+the one-commit rule (9 rows), the delta snapshot before a fix (5 rows), the todo check-off (3 rows), the summary timestamp (2 rows), the summary slug (1 row), and the saved block before `validate-findings.py` has run (1 row).
+`python3 tests/rules/render_inventory.py --owner` prints one item per row, so each of those rules prints once per file that states it.
+
 ## What Counts as One Row
 
 A row is one normative statement: a must, a never, an only, an exactly, a required field or format, or a numbered procedure step that can be done wrong.
