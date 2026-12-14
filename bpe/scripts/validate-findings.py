@@ -342,6 +342,8 @@ def check_finding(idx: int, finding: object) -> None:
     for opt in ("rule", "suggested_fix", "reference"):
         if opt in finding and not isinstance(finding[opt], str):
             fail(f"{prefix}.{opt}: must be a string, got {type(finding[opt]).__name__}")
+    if "rule" in finding and not finding["rule"].strip():
+        fail(f"{prefix}.rule: must be a non-empty string when present")
     if "evidence" in finding:
         check_evidence(prefix, finding["evidence"])
     check_scope(prefix, finding)

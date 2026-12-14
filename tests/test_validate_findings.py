@@ -695,6 +695,18 @@ class TestBlockRuleRequired:
     def test_warn_without_rule_validates(self) -> None:
         assert run_block(make_block([make_finding()])).returncode == 0
 
+    def test_empty_rule_on_a_warn_exits_one(self) -> None:
+        result = run_block(make_block([make_finding(rule="")]))
+
+        assert result.returncode == 1
+        assert "findings[0].rule" in result.stderr
+
+    def test_blank_rule_on_an_info_exits_one(self) -> None:
+        result = run_block(make_block([make_info_finding(rule="  ")]))
+
+        assert result.returncode == 1
+        assert "findings[0].rule" in result.stderr
+
 
 class TestShippedBlocks:
     """Every block the loop harness and the seeded fixtures build validates."""

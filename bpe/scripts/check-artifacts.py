@@ -17,6 +17,8 @@ A PATH that does not exist is the no-file case below.
 The artifact type comes from the filename: plan.md, todo.md, or spec.md.
 Any other filename is a hard failure with rule `artifact-type`, and a path that does not exist is a hard failure
 with rule `artifact-missing`.
+A file that cannot be read as UTF-8 text is a hard failure with rule `artifact-unreadable`, at line 1; that covers
+a given artifact and the plan.md read beside a todo.md.
 
 A todo.md is compared against the plan.md in its own directory.
 That plan is parsed silently when it was not also given; its own problems print only when it is given.
@@ -122,7 +124,8 @@ Each rule is hard on a strict spec.
                         `Withdraws:` line names, and whose entry is not itself a withdrawing entry.
                         One problem per id, at line 1 of the spec, naming the id.
     decision-unknown    A tag names an id that is not in the decisions file; reported at the tag's line.
-    decisions-format    The decisions file is malformed, reported at the offending line of that file:
+    decisions-format    The decisions file cannot be read as UTF-8 text (reported at its line 1), or it is
+                        malformed, reported at the offending line of that file:
                         a line after the first entry that is neither an entry header nor indented (an entry whose
                         header has no date, no colon, or a `*` bullet; a code fence), an entry header whose
                         date is not a calendar date, an id that is not `D-` and four digits, a repeated id,
@@ -551,6 +554,24 @@ def parse_decisions(path: Path, text: str) -> tuple[list[Decision], list[Problem
     return entries, problems
 
 
+UNREADABLE = "the file cannot be read as UTF-8 text"
+
+
+def read_utf8(path: Path) -> str | None:
+    """Read a file as UTF-8 text.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The file's text, or None when it cannot be opened or is not UTF-8.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def check_decisions(path: Path, lines: list[tuple[int, str]], decisions: Path) -> list[Problem]:
     """Report decision-uncited, decision-unknown, and decisions-format.
 
@@ -564,7 +585,10 @@ def check_decisions(path: Path, lines: list[tuple[int, str]], decisions: Path) -
     """
     if not decisions.is_file():
         return []
-    entries, problems = parse_decisions(decisions, decisions.read_text())
+    text = read_utf8(decisions)
+    if text is None:
+        return [Problem(decisions, 1, "decisions-format", UNREADABLE)]
+    entries, problems = parse_decisions(decisions, text)
     known = {entry.identifier for entry in entries}
     tags = [
         (line_number, tag[1]) for line_number, line in lines for tag in DECISION_TAG.finditer(strip_code_spans(line))
@@ -940,6 +964,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     problems: list[Problem] = []
     plan_cache: dict[Path, list[PlanSection]] = {}
+    unreadable: set[Path] = set()
 
     for path in args.paths:
         if path.name not in {"plan.md", "todo.md", "spec.md"}:
@@ -949,7 +974,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             problems.append(Problem(path, 1, "artifact-missing", "file does not exist"))
             continue
 
-        text = path.read_text()
+        text = read_utf8(path)
+        if text is None:
+            unreadable.add(path.resolve())
+            problems.append(Problem(path, 1, "artifact-unreadable", UNREADABLE))
+            continue
         if path.name == "plan.md":
             sections, plan_problems = parse_plan(path, text)
             plan_cache[path.resolve()] = sections
@@ -963,8 +992,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         # todo.md: compare against the plan.md beside it, parsing it silently when it was not given.
         plan_path = (path.parent / "plan.md").resolve()
-        if plan_path not in plan_cache and plan_path.is_file():
-            plan_cache[plan_path], _ = parse_plan(plan_path, plan_path.read_text())
+        if plan_path not in plan_cache and plan_path not in unreadable and plan_path.is_file():
+            plan_text = read_utf8(plan_path)
+            if plan_text is None:
+                unreadable.add(plan_path)
+                problems.append(Problem(plan_path, 1, "artifact-unreadable", UNREADABLE))
+            else:
+                plan_cache[plan_path], _ = parse_plan(plan_path, plan_text)
         problems.extend(check_todo(path, text, plan_cache.get(plan_path)))
 
     for problem in problems:

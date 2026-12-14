@@ -362,7 +362,7 @@ They are hard on a strict spec and warnings on a legacy one, and a pre-0.7 spec 
 
 - `decision-uncited`: an id in the file that no tag cites and no later entry supersedes or withdraws.
 - `decision-unknown`: a tag whose id is not in the file.
-- `decisions-format`: a malformed file, reported at the offending line: a line after the first entry that is neither an entry header nor indented (an entry header with no date, no colon, or a `*` bullet, or a code fence), an entry header whose date is not a calendar date, a bad or repeated id, an id that does not count up by one, an entry with no `Answer:`, both link lines or more than one, or a link to an id that is absent or not earlier.
+- `decisions-format`: a file that cannot be read as UTF-8 text, reported at its line 1, or a malformed file, reported at the offending line: a line after the first entry that is neither an entry header nor indented (an entry header with no date, no colon, or a `*` bullet, or a code fence), an entry header whose date is not a calendar date, a bad or repeated id, an id that does not count up by one, an entry with no `Answer:`, both link lines or more than one, or a link to an id that is absent or not earlier.
 
 Skills that check a scratch `spec.md` pass `--decisions` after the spec path, naming a scratch copy of the file when the run appends entries to it.
 

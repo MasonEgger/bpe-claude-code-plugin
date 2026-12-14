@@ -424,6 +424,40 @@ class TestOutputAndExit:
         assert exit_code == 1
         assert rules_of(printed) == ["artifact-missing"]
 
+    @pytest.mark.parametrize("name", ["plan.md", "todo.md", "spec.md"])
+    def test_a_file_that_is_not_utf8_is_one_problem_line(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str
+    ) -> None:
+        (tmp_path / name).write_bytes(b"# Title\n\xff\n")
+
+        exit_code, printed = run_checker(checker, capsys, [tmp_path / name])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["artifact-unreadable"]
+
+    def test_a_sibling_plan_that_is_not_utf8_is_reported_once(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        (tmp_path / "plan.md").write_bytes(b"\xff\n")
+        (tmp_path / "todo.md").write_text("# Todo\n")
+
+        exit_code, printed = run_checker(checker, capsys, [tmp_path / "plan.md", tmp_path / "todo.md"])
+
+        assert exit_code == 1
+        assert rules_of(printed).count("artifact-unreadable") == 1
+
+    def test_a_sibling_plan_that_was_not_given_and_is_not_utf8_is_reported(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        (tmp_path / "plan.md").write_bytes(b"\xff\n")
+        (tmp_path / "todo.md").write_text("# Todo\n")
+
+        exit_code, printed = run_checker(checker, capsys, [tmp_path / "todo.md"])
+
+        assert exit_code == 1
+        assert "artifact-unreadable" in rules_of(printed)
+        assert any("plan.md" in line for line in printed)
+
 
 def repo_plan_dirs() -> list[Path]:
     """Directories holding a real plan.md and todo.md pair written for this repo.
@@ -1589,6 +1623,19 @@ class TestDecisionRules:
 
         assert exit_code == 0
         assert printed == []
+
+    def test_a_decisions_file_that_is_not_utf8_is_one_format_problem(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        write_spec(tmp_path, spec_citing())
+        path = decisions_file(tmp_path, "")
+        path.write_bytes(b"- D-0001 (2026-12-13): q?\n  Answer: \xff\n")
+
+        exit_code, printed = run_checker(checker, capsys, [tmp_path / "spec.md"])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["decisions-format"]
+        assert printed[0].startswith(f"{path}:1:")
 
     def test_an_uncited_id_fires_once_at_line_one_naming_the_id(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
