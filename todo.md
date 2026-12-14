@@ -34,3 +34,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 - [x] Step 1: Add the untied-block Scenario and the Report Read
 - [x] Step 2: Update the Docs and Bump the Version
+
+## Section 7: The Rule Audit as a One-Time Record
+
+- [ ] Step 1: Replace the Tested Inventory With an Audit Note

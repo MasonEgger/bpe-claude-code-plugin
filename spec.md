@@ -38,7 +38,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - A `check-artifacts.py` rule that compares exact strings is a hard failure and a rule that guesses is a warning; the only way past a hard spec rule is the legacy line, which is visible in the file.
 - A report or a findings block is accepted on a script's exit code (`validate-report.py`, `validate-findings.py`), never by reading it. [D-0012]
 - An entry in `.ai-sessions/decisions.md` is never edited or deleted; a later decision supersedes it. [D-0012]
-- Every row of `tests/rules/inventory.json` quotes its source, and a change that alters a quoted sentence updates the inventory in the same change. [D-0012]
+- A gate goes only where a gap could lead to a wrong implementation; most rules stay prose, and no file that an agent must read or update grows with the size of the plugin. [D-0017]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -86,7 +86,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - no-hydra-0.7.9: owner-only `info` with a required `owner_reason`, a `warn` floor for a defect the run introduced or can fix in a few lines, the `Known-defects:` line on executor reports, the `Needs you` list at the end of a run, the rule for when not to file an issue, the `fix-now` fixture, and the `owner-item` loop scenario; converged, 11 of 11 (.ai-sessions/no-hydra-0.7.9/)
 
 **Upcoming:**
-- rule gates: the rule inventory, four gates chosen from what went wrong in the 0.7.7 to 0.7.9 runs, and a recorded decision for every checkable rule left ungated, which closes #65
+- rule gates: a one-time rule audit, four gates chosen from what went wrong in the 0.7.7 to 0.7.9 runs, and the rest of #65 closed
 
 0.7.9 shipped on 2026-12-12, so a run no longer parks a finding it could fix; `rule gates` is the last package of #65, and the backlog after it is the `**Deferred:**` list below and issue #74.
 
@@ -113,11 +113,11 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - `goal-state.py run-tests` for linter and other Self-check commands: the `Tests:` line is the one a recorded run got wrong; revisit when a Self-check exit code turns out to be wrong. [D-0013]
 - Decision ids for spec edits made by `/bpe:gh-issue` and `/bpe:apply-review`: those edits come from an issue or a review file, which is its own record; revisit if a decision made there is lost. [D-0013]
 - Backfilling decision ids for releases before 0.7.10: the archives hold those decisions; revisit if one is disputed. [D-0013]
-- A gate on the orchestrator's one-dispatch-at-a-time rule: no script sees the orchestrator's calls, so the inventory classes it as needing judgment; revisit if a hook event can observe a dispatch without denying it. [D-0013]
+- A gate on the orchestrator's one-dispatch-at-a-time rule: no script sees the orchestrator's calls, so it needs judgment; revisit if a hook event can observe a dispatch without denying it. [D-0013]
 - A per-project `bpe.toml`: nothing needs a setting today, and an opt-in file cannot be the signal for a repo where no skill ran; revisit when a second per-project setting appears.
 - Hook coverage for a `plan.md` or `todo.md` written before the repo has a spec: revisit if it happens.
 - A git pre-commit or CI check that runs `check-artifacts.py` on committed artifacts: revisit if a broken artifact is committed from a session without the plugin.
-- Hooks that check session summaries, `lessons.md`, handoffs, or `commit-msg.md`: the rule inventory records a decision for each; revisit when one has a recorded failure. [D-0013]
+- Hooks that check session summaries, `lessons.md`, handoffs, or `commit-msg.md`: a broken one leaves an untidy record and not wrong work, so none earns a gate; revisit if one causes a wrong implementation. [D-0013] [D-0017]
 - Rendering the `/bpe:review` page from a contract instead of model-written HTML (#17): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
 
 ## Goals
@@ -149,7 +149,7 @@ The decisions behind each release, and the full text of the work package that dr
 | Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
 | Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
 | Validator Eval | Development only | rule gates | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
-| Rule Inventory | Development only | rule gates | `tests/rules/README.md` | `tests/rules/inventory.json`, `tests/rules/render_inventory.py`, `tests/test_rule_inventory.py` |
+| Rule Audit | Development only | rule gates | `.ai-sessions/research/rule-audit-0.7.10.md` | none |
 
 ### Rules Every Feature Follows
 
@@ -259,7 +259,7 @@ The decisions behind each release, and the full text of the work package that dr
   The spec a skill saves cites every id the session added that no later entry supersedes or withdraws.
   The fold-in, resync, and merge mode keep the tags on the sentences they rewrite.
   When a rewrite drops a decision, the diff names the id, and on the user's confirmation the skill appends an entry with a `Withdraws:` line and the reason; that entry settles the id and needs no tag itself. [D-0014]
-- Planned (rule gates): this repo's `.ai-sessions/decisions.md` starts with the fifteen decisions of the brainstorm of 2026-12-12 and its review on 2026-12-13, `D-0001` to `D-0015`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
+- Planned (rule gates): this repo's `.ai-sessions/decisions.md` starts with the eighteen decisions of the brainstorm of 2026-12-12, its review on 2026-12-13, and the owner's rulings during and after the run, `D-0001` to `D-0018`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
 
 ### Planning
 
@@ -387,7 +387,7 @@ The decisions behind each release, and the full text of the work package that dr
   A tag is `[D-NNNN]` outside a code fence and outside an inline code span, anywhere in the spec.
   With no decisions file all three are silent, so a spec that has none is untouched.
   A skill that checks a scratch copy of the spec passes `--decisions` with the repo's file, after the spec path, and the `artifact-check` hook's run reads the default path.
-  This repo's `spec.md` passes with its fifteen ids, and a test asserts that it fails with `decision-uncited` when one tag is removed. [D-0009]
+  This repo's `spec.md` passes with its decision ids, and a test asserts that it fails with `decision-uncited` when one tag is removed. [D-0009]
 
 ### External Research
 
@@ -938,25 +938,18 @@ The decisions behind each release, and the full text of the work package that dr
 
 - Planned (rule gates): the validator eval runs live on opus after the loop with the five fixtures unchanged, and the result is recorded in `.ai-sessions/research/validator-eval-0.7.10.md`: at least 2 good runs of 3 for each fixture. [D-0010]
 
-### Rule Inventory
+### Rule Audit
 
-- Planned (rule gates): `tests/rules/inventory.json` is the one committed inventory of every rule the skills, references, agents, templates, and hook docs state (`bpe/skills/*/SKILL.md`, `bpe/references/*.md`, `bpe/agents/*.md`, the files in `bpe/templates/`, and `bpe/hooks/*.md`); it is development material and does not ship. [D-0001] [D-0002] [D-0015]
-- Planned (rule gates): a row is one normative statement: a must, a never, an only, an exactly, a required field or format, or a numbered procedure step that can be done wrong. [D-0003]
-  Each row has `id` (kebab-case, unique), `source` (the file's repo path), `section`, `quote`, and `class`: `enforced` (by code), `checkable` (a script could check it and only prose does), or `judgment` (it needs a reader).
-  `section` is the heading line as written, with its `#` marks, or an empty string for text before the file's first heading (frontmatter and an intro); where a file repeats a heading line, the row adds `occurrence` (2 for the second, and so on).
-  `quote` is an exact substring of the source, at least 20 characters long, that occurs exactly once in the file and sits under the section the row names.
-  An `enforced` row has `gate`: a script path with an optional rule name (`bpe/scripts/check-artifacts.py:plan-step-order`) or a test (`tests/test_x.py::test_name`); the gate fails when the rule is broken, so a test that only pins the sentence's wording is not a gate.
-  A `checkable` row has `decision`, which reads `not-gated` with a `reason`, or `owner` with a `reason` and an `evidence` path or issue number; a `judgment` row has a `reason`.
-  A top-level `no_rules` list names each section (`source`, `section`, and `occurrence` where needed) that was read and states no rule.
-- Planned (rule gates): `tests/test_rule_inventory.py`, part of `just check`, fails when a row's source file is gone, its quote is no longer in that file exactly once and under its section, its quote is under 20 characters, its section is not a heading of that file, its class is not one of the three, its gate names a script, rule, or test that does not exist, a `checkable` row has no decision, an `owner` row's evidence does not exist, or an id repeats. [D-0002]
-  It also fails when a `##` or `###` section of a covered file, read outside code fences, has neither a row nor a `no_rules` entry, so a new section cannot go unread and a changed sentence forces the inventory to change with it; the text before a file's first heading needs no entry. [D-0003]
-- Planned (rule gates): `tests/rules/render_inventory.py` renders the JSON as `tests/rules/inventory.md`, one table per source file, a test keeps the committed view byte-identical to the script's output, and `tests/rules/README.md` documents the keys, the classes, and the gating criteria. [D-0002]
-- Planned (rule gates): the gating criteria: a `checkable` rule fits when a script can decide it by exact comparison from an artifact, a report, or state that already exists; the check can run at a point that already runs (a script a skill or the orchestrator already calls, the `artifact-check` hook, or a test) without denying a tool call; and a recorded run broke it, cited as a session summary, an eval note, or an issue. [D-0004]
-  A rule that meets the first two and has no recorded failure gets `not-gated` with the reason "no recorded failure".
-- Planned (rule gates): the four gates this item builds (the report gate with its recorded test run, `tree` and `batch` in a goal run's findings block, the stale-install warning, and the decision ids) are `enforced` rows; every other `checkable` rule gets a decision, and one that fits the gating criteria is an `owner` row. [D-0001]
-  An `owner` row is never added to the plan's scope and no issue is filed for it.
-  `tests/rules/render_inventory.py --owner` prints the `owner` rows as a `Needs you` list, and the session that ran the loop puts that list in its closing message and in the pull request; a validator may also report a row as an `info` finding with `owner_reason: decision`, and the list is the inventory's either way.
-- Planned (rule gates): #65 is closed by the release's pull request, which says that the issue's last criterion (one issue filed per package) is replaced by the recorded decisions and the `Needs you` list. [D-0001]
+- Planned (rule gates): the rule audit is a one-time record and not a standing artifact: `.ai-sessions/research/rule-audit-0.7.10.md` holds what an audit of every skill, reference, agent file, template, and hook doc found. [D-0001] [D-0016]
+  The note is not tested, kept current, or read by a skill or an agent; a later audit is a new dated note.
+  The 2,836 rows it was drawn from are not kept in the tree; they stay in the branch's history at commit `81e0bd0` (`tests/rules/inventory.json`). [D-0018]
+- Planned (rule gates): a rule gets a gate only where a gap could lead to a wrong implementation. [D-0017]
+  Most rules stay prose: gating every rule would make a deterministic engine that hinders the model and that nobody can read, so the aim is just enough guardrails to build with.
+  Among the rules that pass that test, a gate also needs a script that can decide it by exact comparison from an artifact, a report, or state that already exists; a point that already runs where the check fits (a script a skill or the orchestrator already calls, the `artifact-check` hook, or a test) without denying a tool call; and a recorded run that broke it. [D-0004]
+- Planned (rule gates): the note holds the audit's counts by class, the candidates sorted by that test (the ones a gap in which could cause a wrong implementation, each with its evidence, and the ones that only leave an untidy record, each with the reason it earns no gate), the paths the audit found untested or unchecked, and the method: class a rule by where its trace is, and call a rule enforced only after breaking it in a scratch copy and seeing its gate fail.
+  It names for the owner only the candidates that pass the test; none is added to the plan's scope and no issue is filed for one.
+- Planned (rule gates): no test, checker, renderer, or rendered view of the audit is kept: `tests/rules/` and `tests/test_rule_inventory.py` are removed, so no executor or validator has to read or update a file that grows with the plugin. [D-0016] [D-0017]
+- Planned (rule gates): #65 is closed by the release's pull request: its inventory criterion is met by the note and the rows in the branch's history, and the pull request says that its last criterion (one issue filed per package) is replaced by the note's list for the owner. [D-0001]
 
 ## Non-goals
 

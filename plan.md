@@ -29,7 +29,9 @@ todo.md has one checkbox per step, rendered by `python3 bpe/scripts/render-artif
 The plan sanctions no write outside the spec's `paths:` Invariant.
 The scratch repos and scratch plugin directories the tests build live under `tmp_path`.
 
-The decisions behind this plan are D-0001 to D-0015 in `.ai-sessions/decisions.md`, and spec.md cites each one.
+The decisions behind this plan are D-0001 to D-0018 in `.ai-sessions/decisions.md`, and spec.md cites each one that is not superseded.
+On 2026-12-13, with Sections 1 to 6 built, the owner saw the branch at 33,900 added lines, 27,000 of them the rule inventory, and ruled (D-0016, D-0017, D-0018): the inventory becomes a one-time audit note, its rows are not kept in the tree, and a gate goes only where a gap could lead to a wrong implementation.
+Section 7 applies that; Section 5 stays in this plan as the record of what was built first.
 An independent review on 2026-12-13 found six defects in the first draft of the spec and this plan; D-0014 and D-0015 and the corrected Planned sentences are the result.
 Design choices that are the plan writer's and are stated in spec.md as decided: a findings block that fails only the `tree` or `batch` check exits 4 and takes the untied-block path; a Finalize-Report is compared on command and exit code only; `validate-report.py` reads the report tables from `step-executor-protocol.md` at run time; every executor dispatch carries a `Test:` line; and the `Needs you` list of `owner` rows is printed from the inventory by a script.
 
@@ -41,6 +43,7 @@ Design choices that are the plan writer's and are stated in spec.md as decided: 
 - [ ] Section 4: The Stale Install Warning
 - [ ] Section 5: The Rule Inventory
 - [ ] Section 6: Evals, Docs, and Release
+- [ ] Section 7: The Rule Audit as a One-Time Record
 
 ## Section 1: The Report Gate
 
@@ -656,6 +659,55 @@ spec.md is not edited; its `## Component boundaries` is brought up to date by th
    - none
 ```
 
+## Section 7: The Rule Audit as a One-Time Record
+
+**Tools:**
+- Skills: python:python, plugin-dev:plugin-structure
+- MCPs: none
+- Linters: uv run ruff check ., uv run ruff format --check .
+
+**Batch:** audit-note
+
+### Step 1: Replace the Tested Inventory With an Audit Note (task)
+
+**NOTE**: Section 5 built `tests/rules/` (inventory.json with 2,836 rows, inventory.md, README.md, check_inventory.py, render_inventory.py) and `tests/test_rule_inventory.py`.
+The owner's rulings D-0016, D-0017, and D-0018 in `.ai-sessions/decisions.md`, and spec.md's `### Rule Audit` entry and its Invariant citing D-0017, replace that design: the audit is one dated note under `.ai-sessions/research/`, the rows are not kept in the tree (they stay in history at commit `81e0bd0`), and nothing an agent must read or update grows with the plugin.
+The six rules the inventory marks `owner`, and the paths its mutation sweeps found untested, are recorded in the five inventory batch summaries (`.ai-sessions/session-20261213-1506-goal-batch-inventory-a.md`, `-1621-...-inventory-b.md`, `-1750-...-inventory-c.md`, `-1933-...-inventory-d.md`, `-2103-...-inventory-e.md`) and in `.ai-sessions/research/summary-timestamps-0.7.10.md`.
+The one Follow-Up the inventory-e summary records (whether an orchestrator rerun makes the pipe-the-report rows enforced) is a question about row classes, which no test reads after this step; the note records it as left open.
+
+```text
+1. Scope:
+   - Artifact(s): .ai-sessions/research/rule-audit-0.7.10.md (new), tests/rules/ (removed), tests/test_rule_inventory.py (removed), CLAUDE.md, bpe/README.md, README.md, justfile
+   - Desired end state: the audit's conclusions are one short note, no inventory file, test, or script is left in the tree, and no doc describes a tested inventory
+
+2. Tooling:
+   - Skills: python:python
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - Before removing anything, capture what the note needs: run `python3 tests/rules/render_inventory.py --owner`, and count the rows by class and decision from tests/rules/inventory.json.
+   - Remove with `git rm`: tests/rules/inventory.json, tests/rules/inventory.md, tests/rules/README.md, tests/rules/check_inventory.py, tests/rules/render_inventory.py, and tests/test_rule_inventory.py. Write no snapshot of the rows anywhere in the tree; they stay in history at commit `81e0bd0`. The directory tests/rules/ must not exist afterward. Grep tests/, the justfile, pyproject.toml, and .github/ for `tests/rules`, `test_rule_inventory`, `check_inventory`, `render_inventory`, and `inventory.json`, and remove each reference.
+   - Write .ai-sessions/research/rule-audit-0.7.10.md, in the style of the other notes in that directory (Title Case headings, one sentence per line, no em or en dashes), at most about 150 lines, with these sections:
+     - What Was Audited: the 30 source files in five groups, the date, and that the 2,836 rows the note was drawn from are in the branch's history at commit `81e0bd0` (`tests/rules/inventory.json`), not in the tree.
+     - Counts: rows by class (enforced, checkable not gated, checkable owner, judgment) and the `no_rules` count, as counted from tests/rules/inventory.json before you remove it.
+     - The Test for a Gate: the owner's rule from D-0017, quoted from .ai-sessions/decisions.md, then the three further tests from spec.md's Rule Audit entry.
+     - Candidates That Pass the Test: the rules where a gap could lead to a wrong implementation, each with the files that state it, its evidence path, and what a gate would compare. Apply the test yourself to the six rules the inventory marks `owner`: one commit per finalize (a second commit lands unreviewed work) and saving the validated findings block before check-block (an unvalidated block can drive a fix round) pass it; the tree snapshot before a fix's first edit passes it in part (without it the confirm cannot see what the fix changed), so say so.
+     - Candidates That Do Not: implement checking the step off in todo.md (finalize verification already catches an unchecked step), the summary filename timestamp, and the summary slug length (both leave an untidy record and not wrong work; for the slug, say that session-management.md and step-executor-protocol.md state it differently and the two should be made to agree). Give the reason for each.
+     - Untested or Unchecked Paths: the list the inventory batch summaries record under Observations, one line each with the file it concerns: validate-report.py checks that a field is present and not its value; goal-state.py compare does not see a ref-only change; validate-findings.py accepts a multi-line message, and has no test for a wrong type on validator, findings, message, line, rule, or notes, for an uppercase tree id or patch digest, for sites_command on an instance finding, or for the required file key; nothing tests review-server.py's request handling or the review page's script; no test compares the tier map in model-tiers.md with the shipped model: lines; nothing shows whether an executor or the orchestrator ran validate-report.py. Read the five summaries and add any the list misses. Say that none is a gate proposal: each is a place a test could be added when that code is next touched.
+     - One Question Left Open: whether the orchestrator's rerun of validate-report.py makes the executor's pipe-the-report rule enforced; the inventory classed those seven rows not gated, and nothing depends on the answer now.
+     - The Method: class a rule by where its trace is (none or a reader's judgment; the session transcript only; a file on disk, a commit, or a report a script already reads), and call a rule enforced only after breaking it in a scratch copy and seeing its named gate fail, one mutation per clause.
+     - What the Standing Version Cost: 27,000 lines under tests/, three review passes on each of five batches, and a rule that every later contract edit update quoted rows; this is why the audit is a note.
+   - Docs: in CLAUDE.md, bpe/README.md, and README.md, replace every description of the tested inventory under tests/rules/ with one or two sentences: the rule audit of 2026-12-13 is recorded in .ai-sessions/research/rule-audit-0.7.10.md, and gates go only where a gap could lead to a wrong implementation. Fix any count of tests or files that the removal changes. In the justfile, remove any comment that names the inventory.
+   - Check that nothing else on the branch still depends on the inventory: `grep -rn "tests/rules\|test_rule_inventory\|inventory.json\|render_inventory\|check_inventory" bpe tests README.md CLAUDE.md justfile pyproject.toml .github` prints only lines you mean to keep (none is expected).
+
+4. Verify:
+   - `just check` exits 0; `test ! -e tests/rules && test ! -e tests/test_rule_inventory.py` exits 0; `test -s .ai-sessions/research/rule-audit-0.7.10.md` exits 0 and `ls .ai-sessions/research/ | grep -c 'rule-audit.*json'` prints 0; and `python3 bpe/scripts/check-artifacts.py spec.md plan.md todo.md` exits 0 with nothing printed
+
+5. Document:
+   - none beyond the note
+```
+
 ## After the Loop
 
 The loop ends with the final sweep.
@@ -670,8 +722,7 @@ Before the PR, the session that ran the loop does these by hand, with `--model o
 - In that same scratch session, cover the open half of the `artifact-check` Known gap: have the model put a `spec.md` with a hard failure in place through Bash (`cp` from a file outside the repo, no Write or Edit call), end the turn, and record in the same note whether the Stop hook held the turn once with the failure lines and let the second stop through.
   A hook that stays silent there is a defect of the 0.7.8 hook, fixed on this branch with a test.
   The other half (the hook inside a `/bpe:goal` run) stays open: the loop eval's scratch repos hold no `spec.md`, so the hook is silent there by design.
-- Run `python3 tests/rules/render_inventory.py --owner`, put its list in this session's closing message and in the PR body under `Needs you`, and add any owner item the final sweep reported that is not an inventory row.
-  The inventory is the source of the list: this run's validators are the 0.7.9 ones and are not relied on to report each row.
+- Put the candidates that pass the gate test, from `.ai-sessions/research/rule-audit-0.7.10.md`, in this session's closing message and in the PR body under `Needs you`, with any owner item the final sweep reported.
   Nothing on it is added to scope or filed.
 - This branch follows its own rule: a defect either eval shows, or that this session finds, is fixed on the branch before the PR, and only an owner item is left for the owner.
 - Run `just check` on the final branch and open the PR.
@@ -685,7 +736,7 @@ Before the PR, the session that ran the loop does these by hand, with `--model o
 - An agent file holds the role, the hard invariants, which mode does what, and the report formats; procedure goes in the protocol reference. `tests/test_agent_prompts.py` trips at 15,000 bytes, and wording is never shortened to fit it.
 - A hook prints nothing and exits 0 outside a BPE repo and whenever it cannot run its check, and no hook denies a tool call.
 - A `check-artifacts.py` rule that compares exact strings is hard on a strict spec and a warning on a legacy one.
-- From Section 5 Step 1 on, an edit that changes a sentence `tests/rules/inventory.json` quotes updates the row and rerenders `tests/rules/inventory.md` in the same step.
+- A gate goes only where a gap could lead to a wrong implementation; no step adds a check for a rule that only leaves an untidy record, and no step creates a file an agent must read or update that grows with the plugin.
 - Nothing in `just check` calls a model, and no test starts a real `claude` session: the harnesses are tested with a fake claude and `--dry-run`.
 - Test repos live under `tmp_path` and commit with `git -c core.hooksPath=/dev/null -c commit.gpgsign=false`; a global pre-commit hook rejects commits without a session summary.
 - Never run `goal-state.py` against this repo outside the goal loop; its tests use `tmp_path` repos.
@@ -703,7 +754,7 @@ Before the PR, the session that ran the loop does these by hand, with `--model o
 - `validate-findings.py --batch <name>` exits 4 on a block with no `tree` or another `batch`, and the script exits 1 on a `block` finding with no `rule`.
 - `check-artifacts.py spec.md` exits 0 on this repo's spec with D-0001 to D-0015, and exits 1 with `decision-uncited` when one tag is removed.
 - `install-check.py` prints one JSON object in a BPE repo when the checkout is newer, and nothing in every other case its tests list.
-- `tests/rules/inventory.json` covers every skill, reference, agent, template, and hook doc, every section has a row or a `no_rules` entry, and every `checkable` row has a decision.
+- `.ai-sessions/research/rule-audit-0.7.10.md` holds the audit's conclusions, `tests/rules/` and `tests/test_rule_inventory.py` are gone, and the branch adds under 8,000 lines.
 - `! grep -rn "Self-check return\|Known-defects return" bpe README.md CLAUDE.md` exits 0.
 - `just loop-eval --dry-run` lists eleven scenarios.
 - The live validator eval is good on at least 2 of 3 runs for each of the five fixtures, and the live loop eval reaches all eleven scenarios' paths with no report failing `--shape-only`.
