@@ -92,8 +92,8 @@ Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
 
-`tests/rules/` holds the rule inventory (`inventory.json`, 2,836 rows over 30 sources), its checker, its renderer, and the view `inventory.md`; `tests/test_rule_inventory.py` runs in `just check`.
-An edit to a covered file that changes a quoted sentence updates its row and rerenders the view in the same step.
+The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
+A gate goes only where a gap could lead to a wrong implementation.
 
 `tests/retired-phrases.txt` lists wording a contract change retired, and a test fails when a listed phrase reappears under `bpe/`, `README.md`, or `CLAUDE.md`.
 A step that retires wording adds its phrase to that list and fixes every hit in the same step.

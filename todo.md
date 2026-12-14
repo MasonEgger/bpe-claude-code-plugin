@@ -37,4 +37,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 7: The Rule Audit as a One-Time Record
 
-- [ ] Step 1: Replace the Tested Inventory With an Audit Note
+- [x] Step 1: Replace the Tested Inventory With an Audit Note
