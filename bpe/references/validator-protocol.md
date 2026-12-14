@@ -114,7 +114,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    The return is the next dispatch; `iter` and the agent id do not change.
    There is one send-back per dispatch.
    A report that answers a return and exits 1 again is a Failure: echo the script's stderr, echo RESUME, STOP.
-   Exit 2: the orchestrator's own error (a missing argument or an unreadable state file): echo the stderr message, echo RESUME, STOP, with no send-back.
+   Exit 2: the orchestrator's own error (a missing argument, a report or protocol the script cannot read, or a state file or recorded run it cannot read or that has the wrong shape, or a `--repo` that is not a git repository): echo the stderr message, echo RESUME, STOP, with no send-back.
    A `Failure:` block is handled by its kind, as the Failure rules say, whether the script exits 0 or 1 on it: it gets no Report return, because a send-back cannot repair a failure.
    A Finalize-Report that exits 1 gets no Report return either, since its commit is already made: it is a rule violation (`BPE rule violation: <script's stderr>`, echo RESUME, STOP).
    The Report return is cold in a final sweep fix, since the sweep has no warm agent.
@@ -310,6 +310,7 @@ Every path that ends a batch or a run, and who acts next.
 | A findings block fails `validate-findings.py` with a structural error (exit 1) | none | Read the validator's output, fix the validator prompt or the plan's Tools block, then resume. |
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
 | The validator returns `Validator-Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
+| `validate-report.py` exits 2 (a missing argument, a report it cannot read, or a state file, recorded run, or `--repo` it cannot use, Per Turn step 4) | none | Read the stderr message, repair or remove the state file (`goal-state.py path` prints it), then resume. |
 | A second report that fails validate-report.py (Per Turn step 4) | one send-back per dispatch | Read the script's stderr in the Failure block, fix the failing linter, Verify command, or test run, the plan's Linters entry, or the defect it names, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |

@@ -429,7 +429,7 @@ def canonicalize(data: dict[str, object]) -> dict[str, object]:
     return canon
 
 
-USAGE = "usage: validate-findings.py [--batch NAME] [PATH | -]   (default: stdin)"
+USAGE = "usage: validate-findings.py [--batch NAME | --batch=NAME] [PATH | -]   (default: stdin)"
 
 
 def parse_args(argv: list[str]) -> tuple[str, str | None]:
@@ -449,6 +449,12 @@ def parse_args(argv: list[str]) -> tuple[str, str | None]:
             batch = next(args, None)
             if not batch:
                 fail(f"--batch needs a name; {USAGE}")
+        elif arg.startswith("--batch="):
+            batch = arg.removeprefix("--batch=")
+            if not batch:
+                fail(f"--batch needs a name; {USAGE}")
+        elif arg.startswith("-") and arg != "-":
+            fail(f"unknown option {arg!r}; {USAGE}")
         elif source is None:
             source = arg
         else:

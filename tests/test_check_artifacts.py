@@ -1753,11 +1753,12 @@ class TestDecisionRules:
         [
             "- D-0002: Q?\n  Answer: A.\n",
             "- D-0002 (12/13/2026): Q?\n  Answer: A.\n",
+            "- D-0002 (2026-13-45): Q?\n  Answer: A.\n",
             "- D-0002 (2026-12-13) Q?\n  Answer: A.\n",
             "* D-0002 (2026-12-13): Q?\n  Answer: A.\n",
             "```text\n- D-0002 (2026-12-13): Q?\n  Answer: A.\n",
         ],
-        ids=["no-date", "bad-date", "no-colon", "star-bullet", "unclosed-fence"],
+        ids=["no-date", "bad-date", "not-a-calendar-date", "no-colon", "star-bullet", "unclosed-fence"],
     )
     def test_an_appended_entry_that_does_not_parse_is_a_format_error(
         self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, appended: str

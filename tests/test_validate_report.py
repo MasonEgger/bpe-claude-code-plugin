@@ -3,6 +3,7 @@
 """Tests for validate-report.py against throwaway git repositories."""
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -228,6 +229,243 @@ class TestKnownDefectsAndSelfCheck:
         assert "Self-check" in capsys.readouterr().err
 
 
+class TestHiddenSelfCheckExits:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "ruff check . → 1 (3 errors); ruff format --check . → 0",
+            "ruff check . → 1, text; ruff format --check . → 0",
+            "ruff check .; ruff format --check . → 0",
+            "ruff check . → 1 (3 errors), ruff format --check . → 0",
+            "ruff check . → 1\nruff format --check . → 0",
+            "ruff check . → 1 and ruff format --check . → 0",
+            'echo "(" → 1; ruff format --check . → 0',
+        ],
+        ids=[
+            "noted-nonzero",
+            "trailing-text",
+            "entry-without-exit",
+            "comma-joined",
+            "one-per-line",
+            "and-joined",
+            "unbalanced-parenthesis",
+        ],
+    )
+    def test_a_bad_entry_is_not_folded_into_a_later_zero(self, repo: Path, value: str) -> None:
+        assert validate(repo, make_report("implement", Self_check=value), "--shape-only") == EXIT_PROBLEM
+
+    @pytest.mark.parametrize(
+        "value",
+        ["ruff check . → 0 (clean); mypy → 0", "just check → 0", "a → 0; b → 0; c → 0 (3 passed)"],
+    )
+    def test_the_documented_forms_still_pass(self, repo: Path, value: str) -> None:
+        assert validate(repo, make_report("implement", Self_check=value), "--shape-only") == EXIT_OK
+
+
+class TestSelfCheckClosure:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "ruff check . -> 1, ruff format --check . → 0",
+            "ruff check . →\t1, ruff format --check . → 0",
+            "ruff check . →\u00a01 | ruff format --check . → 0",
+            "ruff check . ⟶ 1, ruff format --check . → 0",
+            "ruff check . => 1 then ruff format --check . → 0",
+            "ruff check . → 0, ruff format --check . → 1",
+            "ruff check . → 0 (see → 1); mypy → 0",
+            "ruff check . → 0\nmypy → 2",
+            "ruff check . → 0 mypy →1",
+            "ruff check . → -1",
+            "ruff check . → 01",
+            "ruff check . → 0x1",
+            "ruff check . → 0; →0",
+            "ruff check . → 0; mypy →",
+            "ruff check . → 0; mypy",
+            "→ 0; ruff check . → 0",
+            ";",
+            " ; ; ",
+        ],
+        ids=[
+            "ascii-arrow",
+            "tab-spacing",
+            "nbsp-pipe",
+            "lookalike-arrow",
+            "fat-arrow-then",
+            "nonzero-last",
+            "nonzero-in-note",
+            "newline-nonzero",
+            "tight-arrow",
+            "signed",
+            "leading-zero",
+            "hex",
+            "no-command",
+            "no-exit-at-end",
+            "no-arrow-at-end",
+            "no-command-at-start",
+            "only-a-separator",
+            "only-separators",
+        ],
+    )
+    def test_no_nonzero_or_missing_exit_gets_through(self, repo: Path, value: str) -> None:
+        assert validate(repo, make_report("fix", Self_check=value), "--shape-only") == EXIT_PROBLEM
+
+    def test_an_empty_self_check_value_fails(self, repo: Path) -> None:
+        assert validate(repo, make_report("fix", Self_check=""), "--shape-only") == EXIT_PROBLEM
+
+    @pytest.mark.parametrize("kind", ["implement", "fix"])
+    def test_every_self_check_form_the_protocol_and_agent_show_passes(self, repo: Path, kind: str) -> None:
+        shown = [
+            "just check → 0",
+            "uv run ruff check . → 0; uv run ruff format --check . → 0",
+            "cmd → 0; cmd → 0",
+            "test -f a → 0 (checked a); (test -f b; test -f c) → 0",
+        ]
+        for value in shown:
+            assert validate(repo, make_report(kind, Self_check=value), "--shape-only") == EXIT_OK, value
+
+
+class TestRedTests:
+    @pytest.mark.parametrize("kind", ["implement", "fix", "finalize"])
+    def test_a_report_and_a_record_that_agree_on_a_red_exit_fail(self, repo: Path, kind: str) -> None:
+        record(repo, "exit 1")
+        report = make_report(kind, Tests="exit 1 → 1 (1 failed)")
+        assert (
+            validate(
+                repo, report, "--state", str(repo.parent / "state.json"), "--repo", str(repo), "--test-cmd", "exit 1"
+            )
+            == EXIT_PROBLEM
+        )
+
+    def test_shape_only_refuses_a_red_exit_too(self, repo: Path) -> None:
+        assert validate(repo, make_report("fix", Tests="x → 2 (bad)"), "--shape-only") == EXIT_PROBLEM
+
+
+class TestUsageErrors:
+    def test_a_record_with_no_exit_or_tree_is_a_usage_error(self, repo: Path) -> None:
+        state = repo.parent / "state.json"
+        state.write_text(json.dumps({"test_runs": [{"command": TEST_CMD}]}))
+        assert validate(repo, make_report("implement")) == EXIT_USAGE
+
+    def test_a_state_file_that_cannot_be_read_is_a_usage_error(self, repo: Path) -> None:
+        state = repo.parent / "state.json"
+        state.mkdir()
+        assert validate(repo, make_report("implement")) == EXIT_USAGE
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            "[]",
+            '"text"',
+            "null",
+            '{"test_runs": "x"}',
+            '{"test_runs": {"a": 1}}',
+            '{"test_runs": null}',
+            '{"test_runs": ["x"]}',
+            '{"test_runs": [[]]}',
+            '{"test_runs": [{"command": "echo ok", "exit": "0", "tree": "t"}]}',
+            '{"test_runs": [{"command": "echo ok", "exit": true, "tree": "t"}]}',
+            '{"test_runs": [{"command": "echo ok", "exit": 0, "tree": 5}]}',
+            '{"test_runs": [{"command": "echo ok", "exit": 0}]}',
+            '{"test_runs": [{"command": "echo ok", "tree": "t"}]}',
+        ],
+        ids=[
+            "list",
+            "string",
+            "null",
+            "runs-string",
+            "runs-object",
+            "runs-null",
+            "record-string",
+            "record-list",
+            "exit-string",
+            "exit-bool",
+            "tree-number",
+            "no-tree",
+            "no-exit",
+        ],
+    )
+    def test_a_state_file_with_the_wrong_shape_is_a_usage_error(self, repo: Path, state: str) -> None:
+        (repo.parent / "state.json").write_text(state)
+        assert validate(repo, make_report("implement")) == EXIT_USAGE
+
+    def test_a_state_file_that_is_not_utf8_is_a_usage_error(self, repo: Path) -> None:
+        (repo.parent / "state.json").write_bytes(b"\xff\xfe{")
+        assert validate(repo, make_report("implement")) == EXIT_USAGE
+
+    def test_a_state_file_with_no_test_runs_key_is_a_refused_report(self, repo: Path) -> None:
+        (repo.parent / "state.json").write_text("{}")
+        assert validate(repo, make_report("implement")) == EXIT_PROBLEM
+
+    def test_a_state_file_that_is_missing_is_a_refused_report(self, repo: Path) -> None:
+        assert validate(repo, make_report("implement")) == EXIT_PROBLEM
+
+    def test_a_report_that_is_a_directory_is_a_usage_error(self, repo: Path) -> None:
+        assert VR.main(["--shape-only", str(repo)]) == EXIT_USAGE
+
+    def test_a_report_that_is_missing_is_a_usage_error(self, repo: Path) -> None:
+        assert VR.main(["--shape-only", str(repo.parent / "nope.txt")]) == EXIT_USAGE
+
+    def test_an_empty_report_is_a_refused_report(self, repo: Path) -> None:
+        assert validate(repo, "", "--shape-only") == EXIT_PROBLEM
+
+    def test_a_protocol_that_is_missing_is_a_usage_error(self, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(VR, "PROTOCOL_PATH", repo.parent / "nope.md")
+        assert validate(repo, make_report("implement"), "--shape-only") == EXIT_USAGE
+
+    def test_a_protocol_that_is_not_utf8_is_a_usage_error(self, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        bad = repo.parent / "protocol.md"
+        bad.write_bytes(b"\xff\xfe\x00")
+        monkeypatch.setattr(VR, "PROTOCOL_PATH", bad)
+        assert validate(repo, make_report("implement"), "--shape-only") == EXIT_USAGE
+
+    @pytest.mark.parametrize(
+        "body", ["", "### Implement-Report\n\nno table here\n", "### Implement-Report\n| a | b |\n"]
+    )
+    def test_a_protocol_table_that_cannot_be_parsed_is_a_usage_error(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, body: str
+    ) -> None:
+        bad = repo.parent / "protocol.md"
+        bad.write_text(body)
+        monkeypatch.setattr(VR, "PROTOCOL_PATH", bad)
+        assert validate(repo, make_report("implement"), "--shape-only") == EXIT_USAGE
+
+    def test_a_repo_that_is_not_a_repo_is_a_usage_error(self, repo: Path) -> None:
+        plain = repo.parent / "plain"
+        plain.mkdir()
+        assert validate(repo, make_report("implement"), "--repo", str(plain), "--test-cmd", TEST_CMD) == EXIT_USAGE
+
+    def test_a_repo_that_is_a_file_is_a_usage_error(self, repo: Path) -> None:
+        options = ["--repo", str(repo / "a.txt"), "--test-cmd", TEST_CMD]
+        assert validate(repo, make_report("implement"), *options) == EXIT_USAGE
+
+    def test_a_repo_that_is_missing_is_a_usage_error(self, repo: Path) -> None:
+        options = ["--repo", str(repo.parent / "gone"), "--test-cmd", TEST_CMD]
+        assert validate(repo, make_report("implement"), *options) == EXIT_USAGE
+
+    @pytest.mark.parametrize("target", ["repo/a.txt", "gone", "plain"])
+    def test_a_bad_repo_with_a_state_file_is_a_usage_error(self, repo: Path, target: str) -> None:
+        record(repo)
+        (repo.parent / "plain").mkdir()
+        options = ["--state", str(repo.parent / "state.json"), "--repo", str(repo.parent / target)]
+        assert validate(repo, make_report("implement"), *options, "--test-cmd", TEST_CMD) == EXIT_USAGE
+
+    def test_a_goal_state_script_that_is_missing_is_a_usage_error(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        record(repo)
+        monkeypatch.setattr(VR, "GOAL_STATE_PATH", repo.parent / "nope.py")
+        assert validate(repo, make_report("implement")) == EXIT_USAGE
+
+    def test_a_huge_exit_number_is_a_refused_report(self, repo: Path) -> None:
+        report = make_report("implement", Tests=f"{TEST_CMD} → {'9' * 5000} (x)")
+        assert validate(repo, report, "--shape-only") == EXIT_PROBLEM
+
+    def test_a_report_that_is_not_utf8_is_a_usage_error(self, repo: Path) -> None:
+        report = repo.parent / "bad.txt"
+        report.write_bytes(b"\xff\xfe\x00bad")
+        assert VR.main(["--shape-only", str(report)]) == EXIT_USAGE
+
+
 class TestTestsLine:
     def test_a_tests_line_without_an_integer_exit_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         record(repo)
@@ -295,6 +533,11 @@ class TestInput:
     def test_a_fenced_report_validates_like_a_bare_one(self, repo: Path) -> None:
         record(repo)
         assert validate(repo, f"```\n{make_report('fix')}```\n") == EXIT_OK
+
+    def test_a_trailing_fenced_block_does_not_replace_a_failing_report(self, repo: Path) -> None:
+        report = make_report("implement", Self_check="ruff check . → 1")
+        failure = "```\nMode: implement\nStep: 1: x\nFailure: y\nAction: z\n```\n"
+        assert validate(repo, report + "\n" + failure, "--shape-only") == EXIT_PROBLEM
 
     def test_an_indented_report_validates_like_a_bare_one(self, repo: Path) -> None:
         record(repo)

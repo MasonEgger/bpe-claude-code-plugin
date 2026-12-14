@@ -124,11 +124,11 @@ Each rule is hard on a strict spec.
     decision-unknown    A tag names an id that is not in the decisions file; reported at the tag's line.
     decisions-format    The decisions file is malformed, reported at the offending line of that file:
                         a line after the first entry that is neither an entry header nor indented (an entry whose
-                        header has no date, a bad date, no colon, or a `*` bullet; a code fence),
-                        an id that is not `D-` and four digits, a repeated id, an id that does not count up by
-                        one from D-0001, an entry with no `Answer:` line, an entry with both a `Supersedes:` and a
-                        `Withdraws:` line or with more than one of either, or a `Supersedes:` or `Withdraws:` that
-                        names an absent id or one that is not earlier.
+                        header has no date, no colon, or a `*` bullet; a code fence), an entry header whose
+                        date is not a calendar date, an id that is not `D-` and four digits, a repeated id,
+                        an id that does not count up by one from D-0001, an entry with no `Answer:` line,
+                        an entry with both a `Supersedes:` and a `Withdraws:` line or with more than one of either,
+                        or a `Supersedes:` or `Withdraws:` that names an absent id or one that is not earlier.
 
 Exit codes:
     0  No hard failure was found; warnings, if any, were printed.
@@ -140,6 +140,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import re
 import sys
 from dataclasses import dataclass, field
@@ -191,7 +192,7 @@ STATUS_HEADING = "### Feature Status"
 ISSUE_REFERENCE = re.compile(r"#\d+")
 DECISION_ID = re.compile(r"D-\d{4}")
 DECISION_TAG = re.compile(r"\[(D-\d{4})\]")
-DECISION_ENTRY = re.compile(r"^- (\S+) \(\d{4}-\d{2}-\d{2}\): ")
+DECISION_ENTRY = re.compile(r"^- (\S+) \((\d{4}-\d{2}-\d{2})\): ")
 DECISION_LINK = re.compile(r"^\s+(Supersedes|Withdraws): (.*)$")
 DEFAULT_DECISIONS = Path(".ai-sessions") / "decisions.md"
 
@@ -238,6 +239,7 @@ class Decision:
 
     line: int
     identifier: str
+    date: str = ""
     has_answer: bool = False
     supersedes: list[str] = field(default_factory=list)
     withdraws: list[str] = field(default_factory=list)
@@ -494,7 +496,7 @@ def parse_decisions(path: Path, text: str) -> tuple[list[Decision], list[Problem
             continue
         header = DECISION_ENTRY.match(line)
         if header:
-            current = Decision(line_number, header[1])
+            current = Decision(line_number, header[1], header[2])
             raw.append(current)
         elif current is not None and line[:1].isspace():
             link = DECISION_LINK.match(line)
@@ -522,6 +524,10 @@ def parse_decisions(path: Path, text: str) -> tuple[list[Decision], list[Problem
 
     previous_number = 0
     for entry in raw:
+        try:
+            datetime.date.fromisoformat(entry.date)
+        except ValueError:
+            flag(entry, "the date is not a calendar date")
         if not DECISION_ID.fullmatch(entry.identifier):
             flag(entry, "the id is not `D-` and four digits")
             continue

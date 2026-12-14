@@ -657,6 +657,18 @@ class TestBatchDispatch:
     def test_flag_without_a_name_is_a_usage_error(self) -> None:
         assert run_script("{}", "--batch").returncode == 1
 
+    def test_the_equals_form_names_the_batch(self) -> None:
+        result = run_block(make_block(batch="owner-info", tree=TREE_ID), "--batch=owner-info")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_an_unknown_option_is_a_usage_error_not_a_path(self) -> None:
+        result = run_script("{}", "--bogus")
+
+        assert result.returncode == 1
+        assert "usage" in result.stderr
+        assert "cannot read" not in result.stderr
+
 
 class TestBlockRuleRequired:
     """A block finding carries a non-empty `rule`."""

@@ -11,7 +11,7 @@ Usage:
     validate-report.py --shape-only [FILE]
 
 The report is read from FILE, or from stdin when FILE is absent or "-".
-A surrounding code fence and leading whitespace are ignored.
+A code fence that wraps the whole report and leading whitespace are ignored.
 A report is an Implement-Report, a Fix-Report, a Finalize-Report (named by its
 first line), or a Failure block (a block with a Failure: field). Anything else,
 the bundled flow's report included, is not a report and fails.
@@ -24,8 +24,12 @@ lines under the field line (TodoDelta does).
 
 Shape checks, every report:
     Known-defects must read none on a report with a Ready: line.
-    Self-check entries read "<command> -> <exit>", separated by semicolons, and every exit is 0.
-    Tests reads "<command> -> <exit> (<result>)", parsed on its last arrow.
+    Self-check entries read "<command> -> <exit>" with an optional parenthesised note, separated by
+    semicolons outside parentheses, and every exit is 0. An entry holds one arrow and exit: any arrow
+    in an entry ("->", "=>", or an arrow character, with any spacing) must be followed by a bare 0, so
+    a comma, a newline, "and", or a pipe cannot hide a non-zero exit. A value with no entry fails.
+    Tests reads "<command> -> <exit> (<result>)", parsed on its last arrow, and the exit is 0
+    on an Implement-, Fix-, or Finalize-Report (a Failure block is exempt).
 
 Comparison with the recorded run, unless --shape-only (a Failure block is never compared):
     The newest test_runs record in the state file (default <git-dir>/bpe/goal-state.json,
@@ -38,7 +42,10 @@ Comparison with the recorded run, unless --shape-only (a Failure block is never 
 Every problem is printed on stderr, one per line.
 
 Exit codes: 0 (the report passes), 1 (the report has problems), 2 (the script was misused or could not run:
-no --test-cmd without --shape-only, an unreadable file, or a state file that is not JSON).
+no --test-cmd without --shape-only, an unreadable report, state file, or protocol, a state file that is not
+a JSON object, a test_runs that is not a list of objects, a recorded run with a missing or mistyped key,
+a --repo that is not a git repository, or a goal-state.py that cannot be loaded). A report that is empty
+or is no report is a problem (1), as is a state file with no record of the test command.
 """
 
 import argparse
@@ -66,7 +73,9 @@ HEADERS = {"Implement-Report:": "implement", "Fix-Report:": "fix", "Finalize-Rep
 TREE_COMPARED = frozenset({"implement", "fix"})
 FIELD_TOKEN = re.compile(r"`([A-Za-z][A-Za-z-]*:)`")
 FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n?```", re.DOTALL)
-SELF_CHECK_ENTRY = re.compile(r"\s*(.+?) → (\d+)\s*(?:;|$)", re.DOTALL)
+SELF_CHECK_ENTRY = re.compile(r"(.+?) → (\d+)(?:\s*\(.*\))?", re.DOTALL)
+ARROW = re.compile(r"->|=>|[→⟶⟹⇒⇨⇾➔➙➜➝➞➡➤⟼↦⇢↣]")
+ZERO_EXIT = re.compile(r"\s*0(?![\w.+-])")
 RECORD_HINT = 'run the tests with: python3 goal-state.py run-tests -- "<command>"'
 
 
@@ -88,7 +97,7 @@ def report_fields(kind: str) -> list[str]:
     """
     try:
         lines = PROTOCOL_PATH.read_text().splitlines()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise ReportUsageError(f"cannot read {PROTOCOL_PATH}: {error}") from error
     heading = HEADINGS[kind]
     if heading not in lines:
@@ -114,7 +123,7 @@ def clean(text: str) -> list[str]:
     Returns:
         The lines, with blank lines at the ends removed.
     """
-    fenced = FENCE.search(text)
+    fenced = FENCE.fullmatch(text.strip())
     body = fenced.group(1) if fenced else text
     return [line.strip() for line in body.strip().splitlines()]
 
@@ -196,16 +205,45 @@ def check_self_check(values: dict[str, str]) -> list[str]:
     if not text:
         return []
     problems: list[str] = []
-    position = 0
-    while position < len(text):
-        match = SELF_CHECK_ENTRY.match(text, position)
+    for entry in split_entries(text):
+        match = SELF_CHECK_ENTRY.fullmatch(entry)
         if match is None:
-            problems.append(f"Self-check: entry {text[position:].strip()!r} has no ' → <exit>' part")
-            break
-        if match.group(2) != "0":
+            problems.append(f"Self-check: entry {entry!r} has no ' → <exit>' part")
+        elif match.group(2) != "0":
             problems.append(f"Self-check: {match.group(1)!r} exited {match.group(2)}")
-        position = match.end()
+        elif any(ZERO_EXIT.match(entry, arrow.end()) is None for arrow in ARROW.finditer(entry)):
+            problems.append(
+                f"Self-check: entry {entry!r} holds an arrow not followed by exit 0; "
+                "write one entry per semicolon, and shorten a command or note that itself holds "
+                "'->', '=>', or an arrow so it ends before it"
+            )
+    if not problems and not split_entries(text):
+        problems.append("Self-check: the value holds no '<command> → <exit>' entry")
     return problems
+
+
+def split_entries(text: str) -> list[str]:
+    """Split a Self-check value on the semicolons outside parentheses.
+
+    Args:
+        text: The Self-check value.
+
+    Returns:
+        The stripped, non-empty entries.
+    """
+    entries: list[str] = []
+    depth = 0
+    start = 0
+    for index, character in enumerate(text):
+        if character == "(":
+            depth += 1
+        elif character == ")":
+            depth = max(depth - 1, 0)
+        elif character == ";" and depth == 0:
+            entries.append(text[start:index])
+            start = index + 1
+    entries.append(text[start:])
+    return [entry.strip() for entry in entries if entry.strip()]
 
 
 def parse_tests(values: dict[str, str]) -> tuple[tuple[str, int] | None, list[str]]:
@@ -221,7 +259,7 @@ def parse_tests(values: dict[str, str]) -> tuple[tuple[str, int] | None, list[st
     if not text:
         return None, []
     command, arrow, rest = text.rpartition(" → ")
-    match = re.match(r"(\d+)(?:\s|$)", rest)
+    match = re.match(r"(\d{1,9})(?:\s|$)", rest)
     if not arrow or match is None:
         return None, [f"Tests: {text!r} does not read '<command> → <exit-code> (<result>)'"]
     return (command, int(match.group(1))), []
@@ -240,7 +278,10 @@ def load_goal_state() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ReportUsageError(f"cannot load {GOAL_STATE_PATH}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, SyntaxError, ImportError) as error:
+        raise ReportUsageError(f"cannot load {GOAL_STATE_PATH}: {error}") from error
     return module
 
 
@@ -255,18 +296,27 @@ def newest_record(state_path: Path, test_cmd: str) -> dict[str, object] | None:
         The record, or None when there is none.
 
     Raises:
-        ReportUsageError: When the state file is not JSON.
+        ReportUsageError: When the state file cannot be read, is not JSON, is not an object,
+            holds a test_runs that is not a list, or holds a record that is not an object.
     """
     if not state_path.exists():
         return None
     try:
         state = json.loads(state_path.read_text())
-    except json.JSONDecodeError as error:
+    except OSError as error:
+        raise ReportUsageError(f"cannot read {state_path}: {error}") from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise ReportUsageError(f"{state_path} is not valid JSON: {error}") from error
-    runs = state.get("test_runs") if isinstance(state, dict) else None
-    if not isinstance(runs, list):
+    if not isinstance(state, dict):
+        raise ReportUsageError(f"{state_path} is not a JSON object")
+    if "test_runs" not in state:
         return None
-    matching = [run for run in runs if isinstance(run, dict) and run.get("command") == test_cmd]
+    runs = state["test_runs"]
+    if not isinstance(runs, list):
+        raise ReportUsageError(f"{state_path}: test_runs is not a list")
+    if not all(isinstance(run, dict) for run in runs):
+        raise ReportUsageError(f"{state_path}: a test_runs record is not an object")
+    matching = [run for run in runs if run.get("command") == test_cmd]
     return matching[-1] if matching else None
 
 
@@ -292,6 +342,14 @@ def check_against_run(
         return [f"no recorded run of {test_cmd!r}; {RECORD_HINT}"]
     problems: list[str] = []
     command, exit_code = tests
+    for key in ("command", "exit", "tree"):
+        if key not in record:
+            raise ReportUsageError(f"the recorded run of {test_cmd!r} has no {key!r} key; run-tests wrote a bad record")
+    exit_value, tree_value = record["exit"], record["tree"]
+    if not isinstance(exit_value, int) or isinstance(exit_value, bool) or not isinstance(tree_value, str):
+        raise ReportUsageError(
+            f"the recorded run of {test_cmd!r} has a bad 'exit' or 'tree' value; run-tests wrote a bad record"
+        )
     if command != record["command"]:
         problems.append(f"Tests: command {command!r} is not the recorded command {record['command']!r}")
     if exit_code != record["exit"]:
@@ -300,7 +358,7 @@ def check_against_run(
         goal_state = load_goal_state()
         try:
             current = goal_state.tree_id(repo)
-        except goal_state.GoalStateError as error:
+        except (goal_state.GoalStateError, OSError) as error:
             raise ReportUsageError(str(error)) from error
         if current != record["tree"]:
             problems.append(
@@ -321,9 +379,12 @@ def default_state_path(repo: Path) -> Path:
     Raises:
         ReportUsageError: When git cannot name the git dir.
     """
-    result = subprocess.run(
-        ["git", "rev-parse", "--absolute-git-dir"], cwd=repo, capture_output=True, text=True, check=False
-    )
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--absolute-git-dir"], cwd=repo, capture_output=True, text=True, check=False
+        )
+    except OSError as error:
+        raise ReportUsageError(f"cannot run git in {repo}: {error}") from error
     if result.returncode != 0:
         raise ReportUsageError(f"cannot find the git dir in {repo}: {result.stderr.strip()}")
     return Path(result.stdout.strip()) / "bpe" / "goal-state.json"
@@ -355,6 +416,8 @@ def validate(text: str, *, shape_only: bool, test_cmd: str | None, state: Path |
     problems += check_known_defects(values) + check_self_check(values)
     tests, tests_problems = parse_tests(values)
     problems += tests_problems
+    if tests is not None and tests[1] != 0:
+        problems.append(f"Tests: exit {tests[1]} is not 0; the tests must be green")
     if shape_only or tests is None or test_cmd is None:
         return problems
     path = state if state is not None else default_state_path(repo)
@@ -393,7 +456,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ReportUsageError("--test-cmd is required unless --shape-only is given")
         try:
             text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
-        except OSError as error:
+        except (OSError, UnicodeDecodeError) as error:
             raise ReportUsageError(f"cannot read the report: {error}") from error
         repo = args.repo if args.repo is not None else Path.cwd()
         problems = validate(text, shape_only=args.shape_only, test_cmd=args.test_cmd, state=args.state, repo=repo)

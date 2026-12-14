@@ -414,6 +414,8 @@ A failure here never fails the dispatch; it only costs the next validator pass i
 
 Report the commands of step 1, each with its exit code, on one line: `Self-check: <command> → <exit>; <command> → <exit>`.
 Shorten a long command to its first words.
+The script splits the line on semicolons outside parentheses, so a command that holds a semicolon is shortened to end before it or wrapped in parentheses; an entry holds one arrow and one exit, and a short note in parentheses may follow the exit.
+A command or a note that itself holds `->`, `=>`, or an arrow character is refused, so shorten it to end before the arrow.
 Steps 2 and 3 leave no line of their own; their result is the diff.
 A red verification command is a `Failure:` as before.
 A `Linters:` command that exits non-zero is fixed before the report; when it cannot be fixed, return a `Failure:` block, because the script refuses a non-zero `Self-check:` entry.
