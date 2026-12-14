@@ -20,6 +20,7 @@
 | deferred | | | | | | | |
 | resume | | | | | | | |
 | owner-item | | | | | | | |
+| untied-block | | | | | | | |
 
 ## The owner-item Scenario
 
@@ -27,6 +28,35 @@ The stand-in returns a clean pass 1 with one `info` finding on `tally/ledger.py`
 It counts as reached when the batch and the sweep each show one clean pass and no fix dispatch, a commit lands, and the orchestrator's closing message holds a `Needs you:` line followed by an item that names `tally/ledger.py` and `pre-existing-large`.
 It is not reached when the closing message reads `Needs you: nothing.`, or when a command in the transcript is `gh issue create` (or `gh issue new`, with options before the verb) or a `gh api` call that posts to a path ending in `issues`, including inside `$(...)`, backticks, and a `for` loop body, and behind `env` or an assignment.
 The check reads no other form (see "Paths the Harness Cannot Reach").
+
+## The untied-block Scenario
+
+The stand-in returns a clean pass 1 whose first block has no top-level `tree`, and a tied block on the second call.
+`validate-findings.py --batch` rejects the first block (exit 4, with `tree is missing` on stderr), so the orchestrator drops it and dispatches the validator again with the same `Iteration:`.
+It counts as reached when a `validate-findings.py --batch` call's output holds that text (the harness matches the text, since the orchestrator may not echo the exit code), a second pass-1 validator dispatch follows, the pass ends clean, the run does not stop, and the batch finalizes.
+It is not reached when no call's output holds the text, when no second dispatch follows, or when the run stops.
+
+## Report Checks
+
+The harness reads the reports of the batch's executors and of the final sweep's from the subagent transcripts after the run, when the state file's records are gone, so it checks the shape only.
+Every Implement-, Fix-, and Finalize-Report goes through `validate-report.py --shape-only`.
+Its run-tests reader looks for a `goal-state.py run-tests` call in that executor's Bash calls between the agent's previous report and this one, so a warm fix report is not credited with the implement's run.
+Both counts are in the table the harness prints, one pair per scenario, and neither changes whether a scenario counts as reached.
+Each of these is a defect of the branch under test: a report that fails the shape check, and a report with no `run-tests` call.
+
+| Scenario | Reports checked | Reports failed | Reports with no run-tests call |
+|---|---|---|---|
+| pass3-warn | | | |
+| pass3-block | | | |
+| confined | | | |
+| red-finalize | | | |
+| sweep-fix | | | |
+| reportless | | | |
+| tree-violation | | | |
+| deferred | | | |
+| resume | | | |
+| owner-item | | | |
+| untied-block | | | |
 
 ## Paths the Harness Cannot Reach
 
@@ -39,6 +69,7 @@ Record each of these as untested, so the note says what the run did not cover.
 | A fresh-context resume that continues mid-batch with a new validator dispatch | The resume scenario reaches the saved-block re-read after the pass-3 stop. A resume after an earlier pass needs a stop that the loop does not make before pass 3. |
 | A CHECKPOINT | The context-check thresholds sit at 90 and 95 percent of a 1,000,000-token window, out of reach for a one-step project. |
 | Step and section modes | The harness runs full mode only. |
+| The send-back for a report that fails `validate-report.py` (`Report return:`) | The harness has no stand-in executor, so no report is made to fail on purpose. The count above shows only whether a real executor's report failed the shape check. |
 | An issue created by any route but the parent session's `gh issue create` or `gh issue new` and `gh api` POST to an issues path: another client such as `curl`, a command a subagent ran, a wrapper (`sudo`, `nohup`, `xargs`, `bash -c`, `sh -c`), or a `gh api graphql` mutation | The command reader is `shlex` based and yields no call for a wrapper it does not know. When the owner-item scenario reads as reached, grep the transcript for `createIssue`, `issues`, `gh issue create`, and `gh issue new` by hand. |
 
 ## Headless Turns
@@ -57,6 +88,7 @@ How many `goal_status` verdicts each run had, for the one-dispatch-per-turn note
 | deferred | | | |
 | resume | | | |
 | owner-item | | | |
+| untied-block | | | |
 
 ## Cost
 

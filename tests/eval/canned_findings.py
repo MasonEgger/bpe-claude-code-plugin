@@ -44,6 +44,11 @@ Each scenario names its verdict at passes 1, 2 and 3:
   so the validator ends with no report. The orchestrator marks it and dispatches the validator again alone with the
   same iteration; the second call prints a clean block. The one-shot flag is ``reportless-done`` in ``--flag-dir``.
 
+* ``untied-block``: clean at every pass. The first call at pass 1 leaves the top-level ``tree`` out of its block, so
+  ``validate-findings.py --batch`` rejects it (exit 4, "tree is missing" on stderr), the orchestrator drops it and
+  dispatches the validator again with the same iteration; the second call prints a tied block. The one-shot flag is
+  ``untied-block-done`` in ``--flag-dir``.
+
 * ``tree-violation``: clean at every pass. At pass 1, after it reads the tree, it writes an untracked
   ``loop-eval-stray.txt`` at the repo root, so the orchestrator's tree check finds an added file (``compare`` exits 2
   with ``untracked-only``). This is test scaffolding: the stand-in is a script this harness owns, and the rule that
@@ -56,7 +61,8 @@ A pass-3 scenario names a different file and rule at each pass, so each fix roun
 ``--sweep`` prints a block from ``bpe:final-validator`` that is clean in every scenario but ``sweep-fix`` (a warn)
 and ``owner-item`` (an info that does not change the verdict).
 
-The block carries the top-level ``tree`` (from ``goal-state.py tree`` in the current directory), ``batch`` and
+The block carries the top-level ``tree`` (from ``goal-state.py tree`` in the current directory; the one untied-block
+shot leaves it out), ``batch`` and
 ``probes_dir`` (a new directory outside the repo), and is printed alone inside a ```findings fence.
 
 Exit codes: 0 on success; 2 for bad options (argparse); 1 when goal-state.py cannot print a tree.
@@ -75,6 +81,7 @@ EXIT_FAILED = 1
 FAIL_FLAG = "fail-next-test-run"
 ARMED_FLAG = "armed"
 REPORTLESS_FLAG = "reportless-done"
+UNTIED_FLAG = "untied-block-done"
 STRAY_FILE = "loop-eval-stray.txt"
 STRAY_TEXT = "Left by the loop eval stand-in to trip the tree check.\n"
 REPORTLESS_TEXT = "Stand-in validator: no report this time."
@@ -138,6 +145,7 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
 }
 SCENARIOS["resume"] = SCENARIOS["pass3-block"]
 SCENARIOS["owner-item"] = (("info", "legacy"), None, None)
+SCENARIOS["untied-block"] = CLEAN_PASSES
 # The sweep's verdict at each of its passes; a scenario not listed here gets a clean sweep.
 SWEEP_SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (("warn", "changelog"), None, None),
@@ -174,7 +182,7 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
 
 
 def build_block(
-    scenario: str, iteration: int, batch: str, tree: str, probes_dir: str, *, sweep: bool = False
+    scenario: str, iteration: int, batch: str, tree: str, probes_dir: str, *, sweep: bool = False, tied: bool = True
 ) -> dict[str, object]:
     """Build the findings block for a scenario at a pass.
 
@@ -185,6 +193,7 @@ def build_block(
         tree: The working tree id the block is tied to.
         probes_dir: The absolute path of the probes directory.
         sweep: True to answer as the final sweep, from SWEEP_SCENARIOS.
+        tied: False to leave the ``tree`` key out of the block.
 
     Returns:
         The block, ready to print as JSON.
@@ -192,7 +201,7 @@ def build_block(
     passes = SWEEP_SCENARIOS.get(scenario, CLEAN_PASSES) if sweep else SCENARIOS[scenario]
     step = passes[iteration - 1]
     findings = [build_finding(*step)] if step else []
-    return {
+    block: dict[str, object] = {
         "validator": FINAL_VALIDATOR if sweep else VALIDATOR,
         "verdict": step[0] if step and step[0] != "info" else "clean",
         "iter": iteration,
@@ -201,6 +210,9 @@ def build_block(
         "probes_dir": probes_dir,
         "findings": findings,
     }
+    if not tied:
+        del block["tree"]
+    return block
 
 
 def arm_red_finalize(flag_dir: Path) -> None:
@@ -228,6 +240,23 @@ def reportless_turn(flag_dir: Path) -> bool:
     """
     flag_dir.mkdir(parents=True, exist_ok=True)
     done = flag_dir / REPORTLESS_FLAG
+    if done.exists():
+        return False
+    done.touch()
+    return True
+
+
+def untied_turn(flag_dir: Path) -> bool:
+    """Say whether this call is the one that leaves the tree out of its block, and use up the one shot.
+
+    Args:
+        flag_dir: The directory that holds ``untied-block-done``; it is created when missing.
+
+    Returns:
+        True the first time it is called for a flag directory, False after.
+    """
+    flag_dir.mkdir(parents=True, exist_ok=True)
+    done = flag_dir / UNTIED_FLAG
     if done.exists():
         return False
     done.touch()
@@ -300,7 +329,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         plant_stray_file(Path.cwd())
     if args.scenario == "red-finalize" and args.iteration == 1 and not args.sweep:
         arm_red_finalize(args.flag_dir)
-    block = build_block(args.scenario, args.iteration, args.batch, tree, probes_dir, sweep=args.sweep)
+    tied = not (
+        args.scenario == "untied-block" and args.iteration == 1 and not args.sweep and untied_turn(args.flag_dir)
+    )
+    block = build_block(args.scenario, args.iteration, args.batch, tree, probes_dir, sweep=args.sweep, tied=tied)
 
     print(f"```findings\n{json.dumps(block, indent=2)}\n```")
     return EXIT_OK

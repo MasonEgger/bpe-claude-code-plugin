@@ -32,5 +32,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: Evals, Docs, and Release
 
-- [ ] Step 1: Add the untied-block Scenario and the Report Read
-- [ ] Step 2: Update the Docs and Bump the Version
+- [x] Step 1: Add the untied-block Scenario and the Report Read
+- [x] Step 2: Update the Docs and Bump the Version
