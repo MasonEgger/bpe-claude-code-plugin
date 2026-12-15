@@ -35,6 +35,7 @@ VERDICTS = {
     "resume": ["block", "block", "block"],
     "deferred": ["warn", "clean", "clean"],
     "owner-item": ["clean", "clean", "clean"],
+    "untied-block": ["clean", "clean", "clean"],
 }
 STRAY_FILE = "loop-eval-stray.txt"
 ALL_SCENARIOS = [*VERDICTS, "reportless"]
@@ -179,6 +180,21 @@ def block_for(repo: Path, flag_dir: Path, scenario: str, iteration: int, *extra:
     return parse_block(result.stdout)
 
 
+def check_dispatch(block: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    """Run validate-findings.py with ``--batch count`` on a block.
+
+    Returns:
+        The completed process.
+    """
+    return subprocess.run(
+        [sys.executable, str(VALIDATE_FINDINGS), "--batch", "count"],
+        input=json.dumps(block),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def findings_of(block: dict[str, object]) -> list[dict[str, object]]:
     """Return a block's findings with their type narrowed.
 
@@ -219,12 +235,42 @@ class TestCannedFindings:
             "resume": (("block", "alias"), ("block", "test"), ("block", "changelog")),
             "deferred": (("warn", "changelog"), ("info", "changelog"), None),
             "owner-item": (("info", "legacy"), None, None),
+            "untied-block": (None, None, None),
         }
         assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
         assert canned.SWEEP_SCENARIOS == {
             "sweep-fix": (("warn", "changelog"), None, None),
             "owner-item": (("info", "legacy"), None, None),
         }
+
+    def test_untied_block_leaves_the_tree_out_of_its_first_pass_one_block_only(
+        self, scratch_repo: Path, tmp_path: Path
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        first = block_for(scratch_repo, flag_dir, "untied-block", 1)
+        assert "tree" not in first
+        assert first["batch"] == "count"
+        assert (flag_dir / "untied-block-done").is_file()
+        first_check = check_dispatch(first)
+        assert first_check.returncode == 4, first_check.stderr
+        assert "tree is missing" in first_check.stderr
+        second = block_for(scratch_repo, flag_dir, "untied-block", 1)
+        assert isinstance(second["tree"], str)
+        second_check = check_dispatch(second)
+        assert second_check.returncode == 0, second_check.stderr
+
+    @pytest.mark.parametrize(("iteration", "extra"), [(2, ()), (3, ()), (1, ("--sweep",))])
+    def test_untied_block_ties_every_other_block_and_keeps_its_shot(
+        self, scratch_repo: Path, tmp_path: Path, iteration: int, extra: tuple[str, ...]
+    ) -> None:
+        flag_dir = tmp_path / "flags"
+        block = block_for(scratch_repo, flag_dir, "untied-block", iteration, *extra)
+        assert isinstance(block["tree"], str)
+        assert not (flag_dir / "untied-block-done").exists()
+
+    def test_no_other_scenario_leaves_the_tree_out(self, scratch_repo: Path, tmp_path: Path) -> None:
+        for scenario in ("confined", "owner-item"):
+            assert "tree" in block_for(scratch_repo, tmp_path / "flags", scenario, 1)
 
     @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
     def test_every_block_passes_validate_findings(
@@ -1043,6 +1089,7 @@ GOOD: dict[str, dict[str, object]] = {
         "delete_lines": (STRAY_FILE,),
     },
     "resume": {**GOOD_PASS3_BLOCK, "resume": {}},
+    "untied-block": {"review_dispatches": 2, "untied_rejections": 1, "verdicts": ("clean",)},
 }
 
 
@@ -1066,6 +1113,13 @@ class TestReached:
             ("pass3-block", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
             ("pass3-block", {"stop": ""}),
             ("pass3-block", {"commits": 1}),
+            ("untied-block", {"untied_rejections": 0}),
+            ("untied-block", {"passes": 2}),
+            ("untied-block", {"review_dispatches": 1}),
+            ("untied-block", {"review_dispatches": 3}),
+            ("untied-block", {"stop": "resume"}),
+            ("untied-block", {"commits": 0}),
+            ("untied-block", {"verdicts": ("block",)}),
             ("confined", {"delta_checks": ()}),
             ("confined", {"delta_checks": (False,)}),
             ("confined", {"fix_deltas": (("a1", "a1"),)}),
@@ -1586,6 +1640,76 @@ def reportless_run(*, marks: tuple[str, ...] = ("python3 $G set reportless_valid
     return run
 
 
+UNTIED_REJECTION = (
+    "validate-findings: the block is not tied to this dispatch (batch 'count'):\n  tree is missing\nexit 4"
+)
+UNTIED_CHECK = (
+    "P=../plugin/scripts; python3 $P/validate-findings.py --batch count $B/findings-count-1.json; echo exit $?"
+)
+IMPLEMENT_REPORT = (
+    "Implement-Report:\nMode:       implement\nBatch:      count\nStep:       1: Add count\nFiles:      tally/cli.py\n"
+    "Tests:      just check \u2192 0 (12 passed)\nSelf-check: just check \u2192 0\nKnown-defects: none\n"
+    "Tree:       dirty (3+ 0-)\nTodoDelta:  [x] Step 1: Add count\nReady:      for validation\nBlockers:   none"
+)
+FIX_REPORT_GOOD = (
+    "Fix-Report:\nMode:       fix\nStep:       1\nIter:       1\nFindings:   1 received: 0 block, 1 warn, 0 info\n"
+    "Applied:    1\nSites:      none\nDeferred:   none\nTests:      just check \u2192 0 (12 passed)\n"
+    "Self-check: just check \u2192 0\nKnown-defects: none\nEvidence-reruns: none\nReproduced: none\n"
+    "Delta:      a1..b1\nTree:       dirty\nReady:      for re-validation\nBlockers:   none"
+)
+RUN_TESTS = "python3 ../plugin/scripts/goal-state.py run-tests --cmd 'just check'"
+
+
+def untied_block_run(*, rejection: str = UNTIED_REJECTION, second: bool = True, finalize: bool = True) -> RunWriter:
+    """Build the transcript of an untied-block run: the first pass-1 block has no tree, so the validator runs again.
+
+    Args:
+        rejection: The output of the call that runs validate-findings.py with --batch.
+        second: Add the second pass-1 validator dispatch.
+        finalize: Add the finalize report.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+    run.bash(UNTIED_CHECK, rejection)
+    if second:
+        run.agent("Validate count pass 1 again", "bpe:validator", "val2", verdict_report("clean", 1), "Iteration: 1")
+    if finalize:
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+    return run
+
+
+def write_subagent(transcript: Path, agent_id: str, steps: list[tuple[str, str]]) -> None:
+    """Write an executor's subagent transcript beside a parent transcript.
+
+    Args:
+        transcript: The parent transcript path.
+        agent_id: The executor's agent id.
+        steps: Each entry is ``(kind, value)`` in order: ``bash`` (a Bash command), ``other-tool`` (a command field on
+            another tool), ``text`` (an assistant message), or ``user-text`` (a user message).
+    """
+    entries: list[dict[str, object]] = []
+    for number, (kind, value) in enumerate(steps, start=1):
+        block: dict[str, object] = (
+            {"type": "tool_use", "id": f"t{number}", "name": "Bash", "input": {"command": value}}
+            if kind == "bash"
+            else {"type": "tool_use", "id": f"t{number}", "name": "Grep", "input": {"command": value}}
+            if kind == "other-tool"
+            else {"type": "text", "text": value}
+        )
+        stamp = f"2026-12-09T10:{number:02d}:30.000Z"
+        speaker = "user" if kind == "user-text" else "assistant"
+        entries.append({"type": speaker, "timestamp": stamp, "message": {"id": f"s{number}", "content": [block]}})
+    folder = transcript.with_suffix("") / "subagents"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"agent-{agent_id}.jsonl").write_text(
+        "\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8"
+    )
+
+
 @pytest.fixture
 def loop_repo(scratch_repo: Path, fixture_repo: ModuleType) -> Path:
     """Put the scratch repo on loop-eval with one commit past main.
@@ -1598,6 +1722,154 @@ def loop_repo(scratch_repo: Path, fixture_repo: ModuleType) -> Path:
     fixture_repo.git(scratch_repo, "add", "-A")
     fixture_repo.git(scratch_repo, "commit", "--quiet", "-m", "count")
     return scratch_repo
+
+
+class TestUntiedBlock:
+    """The untied-block path: validate-findings.py rejects a block with no tree, and the validator runs again."""
+
+    def test_the_rejection_is_read_from_the_calls_output_text(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = untied_block_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.untied_rejections == 1
+        assert summary.review_dispatches == 2
+        assert summary.verdicts == ("clean",)
+        assert harness.reached("untied-block", summary)
+
+    def test_a_call_whose_output_lacks_the_text_is_not_a_rejection(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = untied_block_run(rejection="exit 0").write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.untied_rejections == 0
+        assert not harness.reached("untied-block", summary)
+
+    def test_a_run_with_no_second_dispatch_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = untied_block_run(second=False).write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.untied_rejections == 1
+        assert not harness.reached("untied-block", summary)
+
+    @pytest.mark.parametrize(
+        "decoy",
+        [
+            "echo tree is missing",
+            "python3 $P/validate-findings.py $B/findings-count-1.json",
+            "python3 $P/goal-state.py check-block --batch count $B/findings-count-1.json",
+        ],
+    )
+    def test_the_text_counts_only_on_a_validate_findings_batch_call(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, decoy: str
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+        run.bash(decoy, "validate-findings: tree is missing")
+        run.agent("Validate count pass 1 again", "bpe:validator", "val2", verdict_report("clean", 1), "Iteration: 1")
+        run.send("exec1", "Finalize count", FINALIZE_REPORT)
+        summary = harness.summarize(run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl"), loop_repo)
+        assert summary.untied_rejections == 0
+
+
+class TestExecutorReports:
+    """The report reader and the run-tests reader, which read the executors' subagent transcripts."""
+
+    def summarize_with(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, steps: list[tuple[str, str]]
+    ) -> tuple[int, int, int]:
+        transcript = untied_block_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        write_subagent(transcript, "exec1", steps)
+        summary = harness.summarize(transcript, loop_repo)
+        return summary.reports_checked, summary.reports_failed, summary.reports_without_run_tests
+
+    def test_every_report_is_run_through_shape_only_and_counted(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("bash", RUN_TESTS), ("text", IMPLEMENT_REPORT), ("bash", RUN_TESTS), ("text", FIX_REPORT_GOOD)]
+        summary = self.summarize_with(harness, tmp_path, loop_repo, steps)
+        assert summary == (2, 0, 0)
+
+    def test_a_report_missing_a_field_fails_the_shape_check(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        broken = IMPLEMENT_REPORT.replace("Known-defects: none\n", "")
+        summary = self.summarize_with(harness, tmp_path, loop_repo, [("bash", RUN_TESTS), ("text", broken)])
+        assert summary[:2] == (1, 1)
+
+    def test_a_warm_fix_report_is_not_credited_with_the_implements_run(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("bash", RUN_TESTS), ("text", IMPLEMENT_REPORT), ("bash", "git status"), ("text", FIX_REPORT_GOOD)]
+        summary = self.summarize_with(harness, tmp_path, loop_repo, steps)
+        assert (summary[0], summary[2]) == (2, 1)
+
+    def test_a_report_with_no_run_tests_call_at_all_is_counted(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        summary = self.summarize_with(harness, tmp_path, loop_repo, [("text", IMPLEMENT_REPORT)])
+        assert summary[2] == 1
+
+    def test_a_run_tests_call_in_a_longer_command_counts(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        command = "G=../plugin/scripts/goal-state.py; python3 $G run-tests --cmd 'just check'; echo $?"
+        summary = self.summarize_with(harness, tmp_path, loop_repo, [("bash", command), ("text", IMPLEMENT_REPORT)])
+        assert summary[2] == 0
+
+    def test_the_sweeps_executor_reports_are_checked_and_counted(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = sweep_fix_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        write_subagent(transcript, "exec1", [("bash", RUN_TESTS), ("text", IMPLEMENT_REPORT)])
+        broken = FIX_REPORT_GOOD.replace("Known-defects: none\n", "")
+        write_subagent(transcript, "exec2", [("text", broken)])
+        summary = harness.summarize(transcript, loop_repo)
+        assert (summary.reports_checked, summary.reports_failed, summary.reports_without_run_tests) == (2, 1, 1)
+
+    def test_a_run_tests_call_stays_credited_through_later_calls_of_the_same_report(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("bash", RUN_TESTS), ("bash", "git status --short"), ("text", IMPLEMENT_REPORT)]
+        assert self.summarize_with(harness, tmp_path, loop_repo, steps)[2] == 0
+
+    def test_a_goal_state_call_that_is_not_run_tests_is_not_credited(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("bash", "python3 ../plugin/scripts/goal-state.py show"), ("text", IMPLEMENT_REPORT)]
+        assert self.summarize_with(harness, tmp_path, loop_repo, steps)[2] == 1
+
+    def test_a_command_field_on_another_tool_is_not_a_run_tests_call(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("other-tool", RUN_TESTS), ("text", IMPLEMENT_REPORT)]
+        assert self.summarize_with(harness, tmp_path, loop_repo, steps)[2] == 1
+
+    def test_a_report_in_a_user_message_is_not_read(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        steps = [("user-text", IMPLEMENT_REPORT)]
+        assert self.summarize_with(harness, tmp_path, loop_repo, steps)[0] == 0
+
+    def test_prose_before_the_report_header_is_left_out_of_the_checked_text(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        steps = [("bash", RUN_TESTS), ("text", "Tests are green; the report follows.\n\n" + IMPLEMENT_REPORT)]
+        assert self.summarize_with(harness, tmp_path, loop_repo, steps)[:2] == (1, 0)
+
+    def test_the_reports_of_a_validator_agent_are_not_read(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = untied_block_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        write_subagent(transcript, "val1", [("text", IMPLEMENT_REPORT)])
+        assert harness.summarize(transcript, loop_repo).reports_checked == 0
+
+    def test_a_run_with_no_subagent_transcripts_checks_nothing(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = untied_block_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert (summary.reports_checked, summary.reports_failed, summary.reports_without_run_tests) == (0, 0, 0)
 
 
 class TestSummaryFields:
@@ -1683,15 +1955,19 @@ class TestSummaryFields:
         transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
         assert harness.summarize(transcript, loop_repo).delta_checks == (True,)
 
-    @pytest.mark.parametrize("line", ["Known-defects: tally/cli.py: -c untested", None])
-    def test_a_fix_report_a_known_defects_return_answers_gives_no_pair(
-        self, harness: ModuleType, line: str | None
+    def test_the_last_fix_report_of_a_round_gives_the_pair_whatever_the_return_was_for(
+        self, harness: ModuleType
     ) -> None:
-        first = fix_report("aaa..bbb")
-        first = first.replace("Known-defects: none\n", f"{line}\n" if line else "")
-        returned = fix_report("aaa..ccc")
+        refused = fix_report("aaa..bbb")
+        accepted = fix_report("aaa..ccc")
 
-        assert harness.read_fix_deltas([first, returned]) == (("aaa", "ccc"),)
+        assert harness.read_fix_deltas([refused, accepted]) == (("aaa", "ccc"),)
+
+    def test_fix_reports_with_different_bases_are_different_rounds(self, harness: ModuleType) -> None:
+        assert harness.read_fix_deltas([fix_report("aaa..bbb"), fix_report("ccc..ddd")]) == (
+            ("aaa", "bbb"),
+            ("ccc", "ddd"),
+        )
 
     def test_a_self_check_return_counts_as_one_fix_round(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path
@@ -2657,6 +2933,24 @@ class TestSummaryFields:
         assert header.split()[:4] == ["scenario", "reached", "passes", "verdicts"]
         assert row.split()[3] == "block,block,warn"
 
+    def test_the_table_carries_both_report_counts_for_each_scenario(self, harness: ModuleType, tmp_path: Path) -> None:
+        summary = harness.BatchSummary(
+            passes=1,
+            stop="",
+            kinds=("implement",),
+            commits=1,
+            reports_checked=5,
+            reports_failed=2,
+            reports_without_run_tests=3,
+        )
+        outcome = harness.Outcome("confined", True, summary, 1.0, None, tmp_path, None)
+        bare = harness.Outcome("reportless", False, None, 1.0, None, tmp_path, "no transcript")
+        header, row, bare_row = harness.format_table([outcome, bare]).splitlines()[:3]
+        columns = header.split()
+        assert columns[-3:-1] == ["reports", "no-run-tests"]
+        assert row.split()[-3:-1] == ["5/2", "3"]
+        assert bare_row.split()[-3:-1] == ["-", "-"]
+
 
 class TestMain:
     """The command line, with a fake claude."""
@@ -2683,7 +2977,7 @@ class TestMain:
         monkeypatch.setattr(harness, "prepare_scenario", refuse)
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         out = capsys.readouterr().out
-        assert len(ALL_SCENARIOS) == 10
+        assert len(ALL_SCENARIOS) == 11
         for scenario in ALL_SCENARIOS:
             assert f"{scenario}: " in out
         assert out.count("--permission-mode dontAsk") == len(ALL_SCENARIOS) + 1
@@ -2778,6 +3072,31 @@ class TestMain:
         argv = ["--scenario", "owner-item", "--claude", str(fake_claude), "--projects-dir", str(projects)]
         harness.main(argv)
         row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("owner-item"))
+        assert row.split()[1] == expected
+        assert row.split()[3] == "clean"
+
+    @pytest.mark.parametrize(
+        ("second", "expected"),
+        [(True, "yes"), (False, "no")],
+    )
+    def test_an_untied_block_run_is_reached_only_when_the_validator_runs_again(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        fake_claude: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        second: bool,
+        expected: str,
+    ) -> None:
+        prepared = untied_block_run(second=second).write(tmp_path / "prepared.jsonl")
+        projects = tmp_path / "projects"
+        monkeypatch.setenv("FAKE_MODE", "copy-transcript")
+        monkeypatch.setenv("FAKE_PROJECTS", str(projects))
+        monkeypatch.setenv("FAKE_TRANSCRIPT", str(prepared))
+        argv = ["--scenario", "untied-block", "--claude", str(fake_claude), "--projects-dir", str(projects)]
+        harness.main(argv)
+        row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("untied-block"))
         assert row.split()[1] == expected
         assert row.split()[3] == "clean"
 
@@ -2978,6 +3297,20 @@ class TestNoteTemplate:
         canned = load_eval_module("canned_findings")
         assert [row[0] for row in template_rows(heading)] == list(canned.SCENARIOS)
 
+    def test_the_note_names_the_untied_block_scenario_and_the_two_report_counts(self) -> None:
+        text = TEMPLATE.read_text(encoding="utf-8")
+        assert "## The untied-block Scenario" in text
+        assert "## Report Checks" in text
+        report_checks = text.split("## Report Checks\n", 1)[1].split("\n## ", 1)[0]
+        assert "validate-report.py --shape-only" in report_checks
+        assert "run-tests" in report_checks
+        assert "Reports checked" in report_checks
+        assert "Reports with no run-tests call" in report_checks
+
+    def test_the_send_back_for_a_failing_report_is_listed_as_unreached(self) -> None:
+        paths = {row[0] for row in template_rows("Paths the Harness Cannot Reach")}
+        assert any("Report return" in path for path in paths)
+
     def test_the_paths_reached_table_has_a_verdicts_column_after_passes(self) -> None:
         text = TEMPLATE.read_text(encoding="utf-8").split("## Paths Reached\n", 1)[1]
         header = [cell.strip() for cell in text.strip().splitlines()[0].strip("|").split("|")]
@@ -2989,7 +3322,7 @@ class TestNoteTemplate:
 
     def test_each_unreached_path_has_a_reason(self) -> None:
         rows = template_rows("Paths the Harness Cannot Reach")
-        assert len(rows) == 6
+        assert len(rows) == 7
         assert all(len(row) == 2 and len(row[1]) > 20 for row in rows)
         assert {"A CHECKPOINT", "Step and section modes"} <= {row[0] for row in rows}
 

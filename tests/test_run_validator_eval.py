@@ -815,10 +815,11 @@ class TestRunDetails:
         capsys: pytest.CaptureFixture[str],
         severity: str,
     ) -> None:
-        # A block needs evidence to pass validate-findings.py, so it carries a consequence.
+        # A block needs evidence and a rule to pass validate-findings.py, so it carries both.
         large: dict[str, object] = {"severity": severity, "file": "tally/report.py", "line": 24, "message": "m"}
         if severity == "block":
             large["evidence"] = {"consequence": "the two totals disagree"}
+            large["rule"] = "design.report-totals"
         assert self.run_fix_now(ev, fake_claude, tmp_path, monkeypatch, [*self.FIX_NOW_FINDINGS, large]) == 1
         out = capsys.readouterr().out
         assert "violations: preexisting-large" in out

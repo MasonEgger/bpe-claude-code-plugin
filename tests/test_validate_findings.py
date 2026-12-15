@@ -2,29 +2,47 @@
 # ABOUTME: Pins the findings schema checks, the length caps, and the canonical key order.
 """Tests for the findings-block validator script."""
 
+import importlib.util
 import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
 PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
+SEEDED_DIR = REPO_ROOT / "tests" / "fixtures" / "seeded"
+CANNED_PATH = REPO_ROOT / "tests" / "eval" / "canned_findings.py"
 TREE_ID = "a" * 40
 EVIDENCE = {"command": "uv run pytest -q", "expect": "exit 0", "observed": "exit 1"}
 
 
-def run_script(stdin: str) -> subprocess.CompletedProcess[str]:
+def load_canned_findings() -> Any:
+    """Load tests/eval/canned_findings.py by path.
+
+    Returns:
+        The loaded module.
+    """
+    spec = importlib.util.spec_from_file_location("canned_findings", CANNED_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_script(stdin: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run validate-findings.py with `stdin` as the block.
 
     Args:
         stdin: The text piped to the script.
+        *args: Command-line arguments placed after the script path.
 
     Returns:
         The completed process with text stdout and stderr.
     """
     return subprocess.run(
-        [sys.executable, str(SCRIPT_PATH)],
+        [sys.executable, str(SCRIPT_PATH), *args],
         input=stdin,
         capture_output=True,
         text=True,
@@ -32,16 +50,17 @@ def run_script(stdin: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_block(block: dict[str, object]) -> subprocess.CompletedProcess[str]:
+def run_block(block: dict[str, object], *args: str) -> subprocess.CompletedProcess[str]:
     """Run the script on a block given as a dict.
 
     Args:
         block: The findings block.
+        *args: Command-line arguments placed after the script path.
 
     Returns:
         The completed process.
     """
-    return run_script(json.dumps(block))
+    return run_script(json.dumps(block), *args)
 
 
 def make_finding(**overrides: object) -> dict[str, object]:
@@ -556,6 +575,165 @@ class TestOwnerReason:
         info = make_finding(severity="info")
 
         assert run_block(make_block([make_finding(), info], verdict="warn")).returncode == 1
+
+
+BATCH_ARGS = ("--batch", "owner-info")
+
+
+class TestBatchDispatch:
+    """`--batch NAME` requires the tree and the batch of a goal run's block (exit 4)."""
+
+    def test_tied_block_exits_zero(self) -> None:
+        block = make_block(batch="owner-info", tree=TREE_ID)
+
+        result = run_block(block, *BATCH_ARGS)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["batch"] == "owner-info"
+
+    def test_missing_tree_exits_four_and_names_tree(self) -> None:
+        result = run_block(make_block(batch="owner-info"), *BATCH_ARGS)
+
+        assert result.returncode == 4
+        assert "tree" in result.stderr
+
+    def test_missing_batch_exits_four_and_names_batch(self) -> None:
+        result = run_block(make_block(tree=TREE_ID), *BATCH_ARGS)
+
+        assert result.returncode == 4
+        assert "batch is missing" in result.stderr
+
+    def test_other_batch_exits_four_and_names_both(self) -> None:
+        result = run_block(make_block(batch="other", tree=TREE_ID), *BATCH_ARGS)
+
+        assert result.returncode == 4
+        assert "other" in result.stderr
+        assert "owner-info" in result.stderr
+
+    def test_both_problems_are_listed(self) -> None:
+        result = run_block(make_block(batch="other"), *BATCH_ARGS)
+
+        assert result.returncode == 4
+        assert "tree is missing" in result.stderr
+        assert "other" in result.stderr
+
+    def test_exit_four_prints_nothing_on_stdout(self) -> None:
+        assert run_block(make_block(), *BATCH_ARGS).stdout == ""
+
+    def test_structural_error_beats_the_dispatch_check(self) -> None:
+        block = make_block([make_finding(severity="bogus")])
+
+        assert run_block(block, *BATCH_ARGS).returncode == 1
+
+    def test_length_cap_and_missing_tree_exits_four(self) -> None:
+        block = make_block([make_finding(message="x" * 300)], batch="owner-info")
+
+        assert run_block(block, *BATCH_ARGS).returncode == 4
+
+    def test_length_cap_alone_still_exits_three(self) -> None:
+        block = make_block([make_finding(message="x" * 300)], batch="owner-info", tree=TREE_ID)
+
+        assert run_block(block, *BATCH_ARGS).returncode == 3
+
+    def test_without_the_flag_neither_key_is_needed(self) -> None:
+        assert run_block(make_block()).returncode == 0
+
+    def test_flag_may_come_before_the_file_argument(self, tmp_path: Path) -> None:
+        path = tmp_path / "block.json"
+        path.write_text(json.dumps(make_block(batch="owner-info", tree=TREE_ID)))
+
+        result = run_script("", *BATCH_ARGS, str(path))
+
+        assert result.returncode == 0, result.stderr
+
+    def test_flag_may_come_after_the_file_argument(self, tmp_path: Path) -> None:
+        path = tmp_path / "block.json"
+        path.write_text(json.dumps(make_block(batch="owner-info", tree=TREE_ID)))
+
+        result = run_script("", str(path), *BATCH_ARGS)
+
+        assert result.returncode == 0, result.stderr
+
+    def test_flag_without_a_name_is_a_usage_error(self) -> None:
+        assert run_script("{}", "--batch").returncode == 1
+
+    def test_the_equals_form_names_the_batch(self) -> None:
+        result = run_block(make_block(batch="owner-info", tree=TREE_ID), "--batch=owner-info")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_an_unknown_option_is_a_usage_error_not_a_path(self) -> None:
+        result = run_script("{}", "--bogus")
+
+        assert result.returncode == 1
+        assert "usage" in result.stderr
+        assert "cannot read" not in result.stderr
+
+
+class TestBlockRuleRequired:
+    """A block finding carries a non-empty `rule`."""
+
+    def test_missing_rule_exits_one_and_names_the_index(self) -> None:
+        block = make_block([make_finding(), make_finding(severity="block", evidence=EVIDENCE)])
+
+        result = run_block(block)
+
+        assert result.returncode == 1
+        assert "findings[1]" in result.stderr
+        assert "rule" in result.stderr
+
+    def test_empty_rule_exits_one(self) -> None:
+        block = make_block([make_finding(severity="block", rule="", evidence=EVIDENCE)])
+
+        assert run_block(block).returncode == 1
+
+    def test_missing_rule_exits_one_with_the_flag(self) -> None:
+        block = make_block([make_finding(severity="block", evidence=EVIDENCE)], batch="owner-info", tree=TREE_ID)
+
+        assert run_block(block, *BATCH_ARGS).returncode == 1
+
+    def test_warn_without_rule_validates(self) -> None:
+        assert run_block(make_block([make_finding()])).returncode == 0
+
+    def test_empty_rule_on_a_warn_exits_one(self) -> None:
+        result = run_block(make_block([make_finding(rule="")]))
+
+        assert result.returncode == 1
+        assert "findings[0].rule" in result.stderr
+
+    def test_blank_rule_on_an_info_exits_one(self) -> None:
+        result = run_block(make_block([make_info_finding(rule="  ")]))
+
+        assert result.returncode == 1
+        assert "findings[0].rule" in result.stderr
+
+
+class TestShippedBlocks:
+    """Every block the loop harness and the seeded fixtures build validates."""
+
+    def test_every_canned_block_validates_and_its_blocks_carry_a_rule(self) -> None:
+        canned = load_canned_findings()
+        for scenario in canned.SCENARIOS:
+            for sweep in (False, True):
+                for iteration in canned.PASSES:
+                    block = canned.build_block(scenario, iteration, "count", TREE_ID, "/tmp/probes", sweep=sweep)
+
+                    result = run_block(block, "--batch", str(block["batch"]))
+
+                    assert result.returncode == 0, (scenario, sweep, iteration, result.stderr)
+                    for finding in block["findings"]:
+                        if finding["severity"] == "block":
+                            assert finding.get("rule")
+
+    def test_every_seeded_previous_findings_block_validates(self) -> None:
+        keys = sorted(SEEDED_DIR.glob("*/key.json"))
+        previous = [json.loads(key.read_text()).get("previous_findings") for key in keys]
+        blocks = [block for block in previous if block is not None]
+
+        assert blocks
+        for block in blocks:
+            result = run_block(block)
+            assert result.returncode == 0, result.stderr
 
 
 class TestProtocolExample:

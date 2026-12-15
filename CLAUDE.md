@@ -9,7 +9,7 @@ A single-plugin Claude Code marketplace.
 Everything under `bpe/` ships to users; everything outside it (tests, `pyproject.toml`, `justfile`, `spec.md`, `.ai-sessions/`, `.github/ISSUE_TEMPLATE/`) is development material and does not ship.
 
 Most of the plugin is Markdown that instructs an agent: skills, agent prompts, and reference files.
-The only executable code is six Python scripts in `bpe/scripts/` and two hooks in `bpe/hooks/`.
+The only executable code is seven Python scripts in `bpe/scripts/` and three hooks in `bpe/hooks/`.
 
 ## Commands
 
@@ -19,7 +19,7 @@ just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
 just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the five seeded fixtures, 3 runs each on opus by default; not part of check
-just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator, ten scenarios; not part of check
+just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator, eleven scenarios; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
 ```
@@ -46,8 +46,9 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
 - `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
-- `hooks/`: `hooks.json` wires two Python hooks, `context-check` and `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`); each has a sibling `.md` that documents its behavior.
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, and the confined-delta check), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
+- `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
+  `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
 
 ### Tests and the Validator Eval
@@ -62,7 +63,9 @@ The scorer reads `owner_reason` and `min_severity` on expected entries, and a fo
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
 `run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
-The harness has ten scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, `resume`, `deferred`, and `owner-item`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+The harness has eleven scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-finalize`, `sweep-fix`, `reportless`, `tree-violation`, `resume`, `deferred`, `owner-item`, and `untied-block`), and a scenario counts as reached when the transcript shows its verdicts, delta checks, fix deltas, and (for `red-finalize`) the red test output.
+`untied-block` is reached when a `validate-findings.py --batch` call's output holds the missing-tree text (the stand-in leaves `tree` out of its first pass-1 block once; the harness reads the text, not the exit code), a second pass-1 validator dispatch follows, and the batch finalizes.
+The harness also reads each executor's reports from the subagent transcripts, runs them through `validate-report.py --shape-only`, and counts the reports that fail and the reports with no `goal-state.py run-tests` call since that agent's previous report; the table prints both counts, and neither changes whether a scenario counts as reached.
 `owner-item` is reached when an owner item (an `info` with owner reason `pre-existing-large`) reaches the closing `Needs you` list with no fix dispatch and no `gh issue create|new` or `gh api` post to an issues path in the parent session's Bash calls (every other route is unread: another client such as `curl`, a subagent's command, a wrapper such as `sudo` or `bash -c`, and a `gh api graphql` mutation; the note template lists them and says to grep by hand for `issues` and `issue new` too).
 `run_validator_eval.py` ran against a live model on 2026-12-05, when it had four fixtures (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
 The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
@@ -83,11 +86,14 @@ A rule that more than one skill or agent depends on lives in exactly one referen
 The same holds for the agent files: an agent file holds the role, the hard invariants, which mode does what, and the report formats it emits, and procedure lives in its protocol reference.
 Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 characters so growth is noticed, and wording is never shortened to fit it.
 
-- `session-management.md`: formats for everything in `.ai-sessions/`, plus the spec.md section order and the plan-archive layout.
+- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the spec.md section order and the plan-archive layout.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
-- `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes.
+- `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
+
+The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
+A gate goes only where a gap could lead to a wrong implementation.
 
 `tests/retired-phrases.txt` lists wording a contract change retired, and a test fails when a listed phrase reappears under `bpe/`, `README.md`, or `CLAUDE.md`.
 A step that retires wording adds its phrase to that list and fixes every hit in the same step.
@@ -113,6 +119,7 @@ The parent session is the orchestrator and makes exactly one dispatch at a time.
 In a headless run the evaluator need not end the turn between dispatches, and the sequential rule still holds.
 On a context's first turn, and after a `/clear` or a compaction, the orchestrator runs `goal-state.py show`, which prints the state and the branch and exits 3 on main or master.
 `goal-state.py check-block` records each block's probes directory in the state file.
+The executor runs the dispatch's `Test:` command only through `goal-state.py run-tests`, and the orchestrator runs every executor report through `validate-report.py` against that record: a report that fails gets one `Report return:` send-back per dispatch, a failing Finalize-Report is a rule violation with no send-back, and a validator's block in a goal run must carry `tree` and `batch` (`validate-findings.py --batch` exits 4, and the block is dropped and the validator runs again once).
 A headless run that stopped ends on Claude Code's cap of 9 stop-hook blocks.
 `goal.md` carries no clause that counts a stop as met: a stop is ended by the user (`/goal clear`, or an instruction to continue), and a stop-hook re-prompt gets the same block again and nothing else.
 

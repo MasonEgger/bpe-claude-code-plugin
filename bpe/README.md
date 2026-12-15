@@ -10,8 +10,8 @@ This plugin packages the BPE loop - a structured workflow for building software 
 
 | Command | Purpose |
 |---|---|
-| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (and refresh vendored rules), or `--replace` to replace it after showing a diff and getting your confirmation |
+| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question. Records each answer as a decision the spec cites (see "Decisions") |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (and refresh vendored rules), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
 | `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to preserve it under `.ai-sessions/` before regenerating, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
@@ -85,6 +85,23 @@ The hook acts only in a repo whose root holds a 0.7-layout `spec.md`, which is t
 It never denies or rewrites a write, and it prints nothing when it cannot run its check.
 If you own a spec from before these rules, run `/bpe:retrofit --resync`: it offers to rebuild Goals into entries, or to add the legacy line, restoring the canonical section order when `spec-section-order` fails, and change nothing else.
 `hooks/artifact-check.md` has the full behavior.
+
+## Decisions
+
+`/bpe:brainstorm` and `/bpe:retrofit` record each answer you give as an entry in `.ai-sessions/decisions.md`, numbered `D-0001`, `D-0002`, and so on, and the spec sentences that state a decision end with its tag, `[D-0001]`.
+While a session runs, entries wait in `.ai-sessions/decisions-pending.md`, which is gitignored; the skill adds that line to `.gitignore` when it is missing.
+`check-artifacts.py` holds the two files to each other with three rules: `decision-uncited` (an id no tag cites), `decision-unknown` (a tag with no entry), and `decisions-format` (a malformed file).
+They are hard failures on a strict spec and warnings on a legacy one.
+A spec is saved through a scratch directory, and in new-spec and merge mode alike the pending entries move into `decisions.md` in the same step as the spec, so the committed spec never cites an id the committed file lacks.
+The plan fold-in stops when a pending decisions file exists and the fold-in would drop a tagged decision, because a committed entry cannot skip the ids the pending file holds; resume or discard that brainstorm or retrofit first.
+`references/session-management.md` holds the format.
+
+## Stale Install Warning
+
+A `SessionStart` hook, `hooks/install-check.py`, warns when the marketplace checkout on your machine holds a newer version of this plugin than the installed copy, which happens after a marketplace refresh that did not update the plugin.
+It prints one line naming both versions and the `claude plugin update bpe@bpe` command, only in a BPE repo, and it is silent in every other case.
+It makes no network call, so it cannot see a release the checkout does not hold; it cannot fire in a session that loads the plugin with `--plugin-dir`; it cannot warn from an installed copy older than 0.7.10, which has no such hook; and it never updates anything.
+`hooks/install-check.md` has the full behavior.
 
 ## Vendored Rules
 
@@ -173,7 +190,12 @@ The playbook's `## Stops` table lists every path that ends a batch or a run, wit
 A defect the run introduced, or whose fix is small, is at least a `warn`, so the pass that finds it also fixes it.
 `info` is for the owner only: it never triggers a fix and carries an `owner_reason` of `pre-existing-large`, `decision`, or `environment`.
 A preference is not a finding at all.
-Both executor reports carry a `Known-defects:` line, and a report that reads anything but `none` is sent back once; a second such report stops the run.
+Every executor report goes through `scripts/validate-report.py` before the orchestrator acts on it.
+The script checks the required fields, that `Known-defects:` reads `none`, that every `Self-check:` exit is 0, and that the `Tests:` line matches the run `goal-state.py run-tests` recorded for the dispatch's `Test:` command (a command piped to something else, a different exit code, or a tree edited after the last recorded run fails).
+A report that fails is sent back once, in the same mode, with a `Report return:` line that quotes the script's stderr; a second failing report stops the run.
+A `Failure:` block gets no send-back, and neither does a failing Finalize-Report, whose commit is already made: that is a rule violation and stops the run.
+The executor runs the dispatch's `Test:` command only through `goal-state.py run-tests`, never bare or piped, so the record exists to compare against.
+A validator's findings block in a goal run must carry `tree` and `batch`: `validate-findings.py --batch NAME` exits 4 on a block with no `tree`, no `batch`, or another batch's name, and the orchestrator drops that block and dispatches the validator again once.
 
 Validators may run the code they review, in a probes directory and a scratch copy of the tree, and never edit the repo.
 Around each validator dispatch the orchestrator runs `goal-state.py snapshot` and `goal-state.py compare`: `compare` reports one of four statuses.
@@ -210,18 +232,21 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 `scripts/` holds the stdlib-only helpers that skills and the loop call:
 
 - `review-server.py`: serves the `/bpe:review` page.
-- `validate-findings.py`: schema and length-cap check for a validator's findings block.
-- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `validate-findings.py`: schema and length-cap check for a validator's findings block; `--batch NAME` also requires the block's `tree` and a matching `batch` (exit 4).
+- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check and `run-tests`, which records each test run (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `validate-report.py`: checks an executor report's fields and, unless `--shape-only`, its `Tests:` line against the test run `goal-state.py run-tests` recorded; the required fields are read from `references/step-executor-protocol.md` at run time.
 - `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize; it reads headless transcripts too, where reports arrive as Agent tool results and task notifications.
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.
   A 0.7-layout spec is held to hard rules (all nine sections, the Feature Status table, matching Upcoming items and Planned sentences, and status rows that match entries) unless it carries the legacy line `<!-- bpe-spec: legacy -->`, which turns them into warnings.
+  Its decision rules (`decision-uncited`, `decision-unknown`, `decisions-format`) read `.ai-sessions/decisions.md`, or the file `--decisions PATH` names.
   `--hard-only` prints only the hard failures.
 - `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
 
 ## Model Tiers
 
 A model comes from a skill's or agent's frontmatter, or from the session for the five skills with no `model:` line (apply-review, brainstorm, plan, retrofit, review).
-The other ten skills pin `sonnet`, and the four agents pin `opus` or `sonnet`.
+The other ten skills pin `sonnet`, and three agents pin `opus` or `sonnet`.
+`final-validator` runs on the goal session's model.
 Choose the session model with `/model` before invoking one of the five.
 The dated advice on which model to pick lives in [references/model-tiers.md](references/model-tiers.md).
 

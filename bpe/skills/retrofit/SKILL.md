@@ -1,6 +1,6 @@
 ---
 name: retrofit
-description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way, or marking a spec legacy when the user chooses that over a rebuild. Reads repo state and runs a shortened Q&A focused on gaps."
+description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way, or marking a spec legacy when the user chooses that over a rebuild. Reads repo state and runs a shortened Q&A focused on gaps, recording each answer as a decision the spec cites."
 disable-model-invocation: true
 argument-hint: "[--replace | --resync]"
 ---
@@ -14,6 +14,19 @@ The resulting spec.md matches the format `/bpe:brainstorm` produces, so `/bpe:pl
 With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, and refreshes any vendored rules (see Resync Mode at the end).
 When the existing spec fails the checker, resync can instead add the legacy line, restoring the canonical section order when `spec-section-order` is among the failures, only on the user's choice.
 Retrofit never writes the legacy line into a spec it creates.
+It records the user's answers as decisions and tags the spec with their ids (see "Recording Decisions" below).
+
+## Recording Decisions
+
+Retrofit records each answer the way `/bpe:brainstorm` does ("Recording Decisions" in its SKILL.md), in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines under "Decisions File (decisions.md)".
+After each answer (the blindspot answer, each shortened Q&A answer, each part of the single confirm, and each confirmation in resync steps 1 to 5, which come before the spec diff; the vendored-file confirmations of resync step 6 are not decisions and are not recorded), append one entry to `.ai-sessions/decisions-pending.md` before the next question, numbered from the highest id in `.ai-sessions/decisions.md` and the pending file.
+Add the pending file to `.gitignore` when the line is missing, and say so.
+At startup, when a pending file exists, show its entries and ask whether to resume from them or discard them.
+The spec's sentences carry the same `[D-NNNN]` tags, and every scratch check runs against a scratch decisions file, `<scratch-dir>/decisions.md`, built from the committed file plus the pending entries.
+Every exit that writes spec.md (new spec, `--replace`, resync) ends in one step: the entries the scratch decisions file adds beyond the committed file (the pending entries and any withdrawing entry, in id order) are appended to `.ai-sessions/decisions.md` (created with a `# Decisions` heading when absent), the scratch spec is moved to the repo root, and the pending file is removed.
+With `--replace` and in resync that step runs only after the user confirms the diff; a new spec with no spec.md shows no diff, so it runs as soon as the scratch check passes.
+A new entry takes the next id after the highest in the committed file and the pending file, so the committed file counts up by one with or without pending entries.
+On a declined diff the pending file stays.
 
 ## Procedure
 
@@ -60,10 +73,11 @@ Retrofit never writes the legacy line into a spec it creates.
    - Out of scope: what the project deliberately does not do, ever, and, for each goal, the three to five adjacent features an eager agent would bolt on without being asked (brainstorm's Adjacency pass, run against the goals the repo and the Q&A establish). Propose never, not now, or now for each, defaulting to not now; the single confirm carries the sort.
 
 5. **Write spec.md at the repo root.**
-   When spec.md does not exist, write it at the repo root.
-   With `--replace`, write it to `<scratch-dir>/spec.md` (a `mktemp -d` directory), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` and fix any hard failure, show `diff -u spec.md <scratch-dir>/spec.md`, and move it over spec.md only after the user confirms; on a no, leave spec.md as it was.
+   Every write of spec.md, a new spec included, goes through a scratch directory: write it to `<scratch-dir>/spec.md` (a `mktemp -d` directory), build `<scratch-dir>/decisions.md` as "Recording Decisions" says, and run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md --decisions <scratch-dir>/decisions.md`; fix any hard failure, and list warnings for the user.
+   Then, in one step, append the entries the scratch decisions file adds beyond the committed file to `.ai-sessions/decisions.md`, move the scratch spec to the repo root, and remove the pending file, so the root spec.md never cites an id the committed file lacks.
+   When spec.md does not exist, that step runs as soon as the check passes, since there is no diff to confirm.
+   With `--replace`, show `diff -u spec.md <scratch-dir>/spec.md` first and run the step only after the user confirms; on a no, leave spec.md as it was.
    With `--replace`, the Invariants pointer bullets go into the scratch spec, and the Vendoring writes (the vendored files and the `claudeMdExcludes` entry in settings.local.json) run only after the user confirms the diff; on a no, write none of them.
-   Once it is written, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md`; fix any hard failure, and list warnings for the user.
    Write the sections in the canonical order defined under "Spec Section Order (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`, the same order `/bpe:brainstorm` writes, under `# <title>`: `## Starting context`, `## Project overview`, `## Invariants`, `## Available tooling`, `## Roadmap / phase log`, `## Goals`, `## Non-goals`, `## Component boundaries`, `## Success criteria`.
    `## Starting context` records the step 3 context answer verbatim.
    `## Goals`, `## Component boundaries`, and `## Success criteria` describe the project as it behaves today, not the first build's wish list; "Goals Section (spec.md)" in the same reference is the canonical definition, so follow it instead of restating it here.
@@ -117,8 +131,12 @@ spec.md is permanent and edited in place, so drift accumulates between phases; r
 4. Ask only about contradictions, one question at a time: a goal the code has plainly delivered or abandoned, an invariant the code no longer honors, a tool that no longer applies.
    Do not re-run the blindspot pass or the full Q&A; resync confirms reality, it does not re-plan intent.
    The one exception is the migration of a phase-shaped spec (Structure Migration step 4), which may re-open the Q&A topics the old file cannot answer.
-5. Write the reconciled spec to `<scratch-dir>/spec.md` (the checker reads the artifact type from the filename), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md` on it (fix any hard failure before going on), show `diff -u spec.md <scratch-dir>/spec.md` with the checker's warnings listed beside it, and move it over spec.md only after the user confirms.
+5. Write the reconciled spec to `<scratch-dir>/spec.md` (the checker reads the artifact type from the filename), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md --decisions <scratch-dir>/decisions.md` on it (fix any hard failure before going on), show `diff -u spec.md <scratch-dir>/spec.md` with the checker's warnings listed beside it, and move it over spec.md only after the user confirms.
    Superseded text is rewritten in place, never appended.
+   On confirmation, the one step of "Recording Decisions" runs: append the new decisions entries, move the scratch spec over spec.md, and remove the pending file.
+   A rewrite keeps the `[D-NNNN]` tag on each sentence it rewrites.
+   When a rewrite drops a tagged decision, the diff names the id, and the skill adds an entry with a `Withdraws:` line and the reason to the scratch decisions file, at the next id after the committed file and the pending entries, so the scratch check sees it.
+   On confirmation it is appended to `.ai-sessions/decisions.md` with the pending entries, in id order.
 6. If `.claude/rules/vendored/` exists, refresh it: for each vendored file, obtain the current source text per brainstorm's Vendoring step 3, write it to the scratch directory, and show `diff -u` against the vendored copy.
    Replace only the files the user confirms.
    Report any vendored file whose source can no longer be found (a renamed skill, a deleted rules file) rather than deleting it.

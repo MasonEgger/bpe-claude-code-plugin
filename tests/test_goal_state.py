@@ -861,3 +861,90 @@ class TestStateIntegration:
         result = run_script(repo, "delta", "not-a-tree", head, "--findings", str(block), "--bound", "40")
         assert result.returncode == EXIT_ERROR
         assert "tree id" in result.stderr
+
+
+def recorded_runs(repo: Path) -> list[dict[str, object]]:
+    """Read the recorded test runs from the state file.
+
+    Args:
+        repo: The repo whose sibling state file to read.
+
+    Returns:
+        The `test_runs` list.
+    """
+    runs = state_of(repo)["test_runs"]
+    assert isinstance(runs, list)
+    return runs
+
+
+class TestRunTests:
+    def test_a_passing_command_returns_0_and_records_one_run(self, gs: ModuleType, repo: Path) -> None:
+        assert run_main(gs, repo, "run-tests", "--", "exit 0") == EXIT_OK
+        runs = recorded_runs(repo)
+        assert len(runs) == 1
+        assert set(runs[0]) == {"command", "exit", "tree", "time"}
+        assert runs[0]["exit"] == 0
+
+    def test_a_failing_command_returns_its_own_code_and_records_it(self, gs: ModuleType, repo: Path) -> None:
+        assert run_main(gs, repo, "run-tests", "--", "exit 7") == 7
+        assert recorded_runs(repo)[0]["exit"] == 7
+
+    def test_the_command_is_recorded_unchanged_and_quoting_survives(self, gs: ModuleType, repo: Path) -> None:
+        command = 'python3 -c "print(1)"'
+        assert run_main(gs, repo, "run-tests", "--", command) == EXIT_OK
+        assert recorded_runs(repo)[0]["command"] == command
+
+    def test_the_command_runs_under_bash(self, gs: ModuleType, repo: Path) -> None:
+        command = "set -o pipefail; false | cat"
+        assert run_main(gs, repo, "run-tests", "--", command) == 1
+
+    def test_several_arguments_after_the_separator_are_refused(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "run-tests", "--", "touch", "ran.txt") == EXIT_ERROR
+        assert "quote the whole command" in capsys.readouterr().err
+        assert not (repo / "ran.txt").exists()
+        assert "test_runs" not in (state_of(repo) if (repo.parent / "state.json").exists() else {})
+
+    def test_no_command_is_refused_and_records_nothing(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert run_main(gs, repo, "run-tests", "--") == EXIT_ERROR
+        assert capsys.readouterr().err != ""
+        assert "test_runs" not in (state_of(repo) if (repo.parent / "state.json").exists() else {})
+
+    def test_the_recorded_tree_is_the_tree_after_the_command_ended(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "run-tests", "--", "echo two > a.txt")
+        capsys.readouterr()
+        run_main(gs, repo, "tree")
+        assert recorded_runs(repo)[0]["tree"] == capsys.readouterr().out.strip()
+
+    def test_a_second_run_appends_and_keeps_the_first(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "run-tests", "--", "exit 0")
+        run_main(gs, repo, "run-tests", "--", "exit 3")
+        assert [run["exit"] for run in recorded_runs(repo)] == [0, 3]
+
+    def test_start_batch_clears_the_runs(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "run-tests", "--", "exit 0")
+        run_main(gs, repo, "start-batch", "next")
+        assert "test_runs" not in state_of(repo)
+
+    def test_the_command_output_reaches_the_callers_descriptors(
+        self, gs: ModuleType, repo: Path, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "run-tests", "--", "echo to-out; echo to-err >&2")
+        captured = capfd.readouterr()
+        assert "to-out" in captured.out
+        assert "to-err" in captured.err
+
+    def test_show_prints_the_recorded_run(self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        run_main(gs, repo, "run-tests", "--", "exit 0")
+        capsys.readouterr()
+        assert run_main(gs, repo, "show") == EXIT_OK
+        assert json.loads(capsys.readouterr().out)["test_runs"][0]["command"] == "exit 0"
+
+    def test_a_signal_death_records_128_plus_the_signal(self, gs: ModuleType, repo: Path) -> None:
+        assert run_main(gs, repo, "run-tests", "--", "kill -TERM $$") == 128 + 15
+        assert recorded_runs(repo)[0]["exit"] == 128 + 15

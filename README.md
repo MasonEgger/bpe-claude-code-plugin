@@ -32,6 +32,7 @@ Everything else in the table serves that spine.
 The spec is permanent and edited in place; it carries the project's invariants, its non-goals, and the work deferred for later, which together fence every phase.
 On shared repos brainstorm can vendor your own rules into the repo so contributors' agents follow them; the plugin README's "The Spec" and "Vendored Rules" sections have the details.
 A hook checks `spec.md`, `plan.md`, and `todo.md` against the same rules the skills write by, after each write and at the end of a turn, in repos that have a 0.7-layout spec; the plugin README's "Artifact Gate" section has the details.
+A third hook warns at session start when the marketplace checkout holds a newer plugin version than the installed copy; it warns only in a BPE repo and only once the installed copy is 0.7.10 or later.
 `/bpe:review` and `/bpe:apply-review` give you an interactive HTML pass over the BPE artifacts themselves.
 `/bpe:handoff` and `/bpe:wtf-wid` exist because a run outlives any single context window.
 Format specs and workflow rules for `.ai-sessions/` live in `bpe/references/session-management.md`, read directly by the relevant skills.
@@ -53,6 +54,7 @@ It never edits, never commits, and its findings route back to a `fix` dispatch b
 The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
 The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in a follow-ups commit.
+The orchestrator accepts an executor report only when `validate-report.py` passes it, and a validator's findings block only when it carries a `tree` and the dispatch's `batch`.
 A finished run ends with a `Needs you` list, and nothing is filed as an issue: in full and section runs it holds every owner item the final sweep reported (ones already recorded as follow-ups included), and in step mode the step's own `info` findings.
 A stop is ended by the user.
 `/bpe:goal` refuses to run on `main`, requires a clean tree, and enforces exactly one commit per batch (a batch of one is a step).
@@ -110,8 +112,8 @@ Remove the old one and re-add:
 - `bpe/.claude-plugin/plugin.json`: BPE plugin manifest
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
 - `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
-- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
-- `bpe/hooks/`: the `context-check` hook and the `artifact-check` hook, each with a sibling `.md`
+- `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `validate-report.py` for executor reports (checked against the test run `goal-state.py run-tests` recorded), `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
+- `bpe/hooks/`: the `context-check`, `artifact-check`, and `install-check` hooks, each with a sibling `.md`
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)
 
 ## Prerequisites

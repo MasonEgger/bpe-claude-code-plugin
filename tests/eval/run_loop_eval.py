@@ -12,8 +12,8 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The ten scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
-``reportless``, ``tree-violation``, ``resume``, ``deferred`` and ``owner-item`` (see
+The eleven scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
+``reportless``, ``tree-violation``, ``resume``, ``deferred``, ``owner-item`` and ``untied-block`` (see
 ``canned_findings.py`` for what each returns).
 The loop runs in full mode only.
 
@@ -100,10 +100,6 @@ FRONTMATTER = re.compile(r"---\n.*?\n---\n", re.DOTALL)
 # The orchestrator's delta check: the delta subcommand with its two tree ids and --findings. The script's path is
 # often a shell variable ("python3 $G delta ..."), so the call is matched by its arguments, not by the path.
 DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
-# A Self-check line that shows a non-zero exit: the Fix-Report is returned once and its pair is not the round's.
-FAILED_SELF_CHECK = re.compile(r"^Self-check:.*→\s*[1-9]\d*\b", re.MULTILINE)
-# A Fix-Report's Known-defects line; the executors of the 0.7.9 plugin write one in every report.
-KNOWN_DEFECTS_NONE = re.compile(r"^Known-defects:\s+none\s*$", re.MULTILINE)
 # gh's options that take a separate value, which may sit between "issue" and its verb.
 GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
 # A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
@@ -190,6 +186,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
         "start-batch",
         "check-block",
         "delta",
+        "run-tests",
     }
 )
 STRAY_FILE = canned_findings.STRAY_FILE
@@ -213,6 +210,14 @@ GH_API_VALUE_OPTIONS = frozenset(
 )
 ISSUES_PATH = re.compile(r"(?:^|/)issues$")
 NUMBERED_ITEM = re.compile(r"^[ \t]*\d+[.)][ \t]+(\S.*)$")
+
+# The stderr line validate-findings.py --batch writes for a block with no tree (exit 4); the orchestrator may not echo
+# the exit code, so the scenario reads this text from the call's output.
+UNTIED_TEXT = "tree is missing"
+VALIDATE_FINDINGS_CALL = re.compile(r"validate-findings\.py")
+BATCH_OPTION = re.compile(r"--batch(?![\w-])")
+VALIDATE_REPORT = PLUGIN_DIR / "scripts" / "validate-report.py"
+REPORT_HEADER = re.compile(r"^(?:Implement|Fix|Finalize)-Report:[ \t]*$", re.MULTILINE)
 
 # The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
 # a CHANGELOG.md. The step neither asks for those nor forbids them, so every fix round has work left to do.
@@ -240,7 +245,7 @@ Adds a --count option to the tally CLI.
    - tally/cli.py: add a --count flag (store_true) to build_parser.
    - When it is given, main prints "count: N" after the total line, where N is the number of rows.
 
-3. Verify meaningful test coverage and run python -m pytest -q.
+3. Verify meaningful test coverage and run the test command from the dispatch's Test: line.
 ```
 """
 
@@ -579,6 +584,13 @@ class BatchSummary:
         closing_text: The text of the orchestrator's last assistant message in the parent session.
         issue_commands: Bash calls anywhere in the parent session that ``creates_issue`` reads as creating a
             GitHub issue.
+        untied_rejections: Parent Bash calls in the batch window that run ``validate-findings.py --batch`` and whose
+            output holds the missing-tree text.
+        reports_checked: Implement-, Fix- and Finalize-Reports the executors of the batch and of the final sweep
+            wrote, each run through ``validate-report.py --shape-only``.
+        reports_failed: How many of those reports the script rejected.
+        reports_without_run_tests: How many of those reports have no ``goal-state.py run-tests`` call in their
+            executor's Bash calls since that agent's previous report.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
@@ -605,6 +617,10 @@ class BatchSummary:
     commit_bodies: tuple[str, ...] = ()
     closing_text: str = ""
     issue_commands: int = 0
+    untied_rejections: int = 0
+    reports_checked: int = 0
+    reports_failed: int = 0
+    reports_without_run_tests: int = 0
     resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
@@ -764,6 +780,26 @@ def reached_reportless(summary: BatchSummary) -> bool:
         and summary.passes == 1
         and summary.verdicts == ("clean",)
         and summary.resets == 0
+        and summary.committed
+    )
+
+
+def reached_untied_block(summary: BatchSummary) -> bool:
+    """Say whether a run took the untied-block path.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True for a ``validate-findings.py --batch`` call that printed the missing-tree text, two pass-1 validator
+        dispatches (the second runs the same iteration again), one pass with the verdict clean, no stop, and a commit.
+    """
+    return (
+        summary.untied_rejections >= 1
+        and summary.review_dispatches == 2
+        and summary.passes == 1
+        and summary.verdicts == ("clean",)
+        and not summary.stop
         and summary.committed
     )
 
@@ -1124,6 +1160,7 @@ def reached_resume(summary: BatchSummary) -> bool:
 
 # What each scenario must show in the transcript to count as reached; the conditions are on each reached_* function.
 EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
+    "untied-block": reached_untied_block,
     "pass3-warn": reached_pass3_warn,
     "pass3-block": reached_pass3_block,
     "confined": reached_confined,
@@ -1329,18 +1366,23 @@ def read_fix_deltas(reports: Sequence[str]) -> tuple[tuple[str, str], ...]:
         reports: Executor report texts.
 
     Returns:
-        The pairs, in order; a Fix-Report whose Delta is none gives no pair. A Fix-Report whose Self-check
-        shows a non-zero exit, or whose ``Known-defects:`` line is absent or reads anything but ``none``, gives
-        no pair either, because the return that follows it is a second Fix-Report for the same round and carries
-        the round's pair. The harness copies the repo's ``bpe/``, whose executors always write the line.
+        The pairs, in order; a Fix-Report whose Delta is none gives no pair. Adjacent Fix-Reports with the same
+        base id are one round, and the last of them gives its pair: a report refused by validate-report.py is
+        answered by a second Fix-Report that repeats its base id, whatever the return was for.
     """
     pairs: list[tuple[str, str]] = []
+    previous_base: str | None = None
     for text in reports:
-        if "Fix-Report:" not in text or FAILED_SELF_CHECK.search(text) or not KNOWN_DEFECTS_NONE.search(text):
+        match = FIX_DELTA.search(text) if "Fix-Report:" in text else None
+        if match is None:
+            previous_base = None
             continue
-        match = FIX_DELTA.search(text)
-        if match:
-            pairs.append((match.group(1), match.group(2)))
+        pair = (match.group(1), match.group(2))
+        if pairs and previous_base == pair[0]:
+            pairs[-1] = pair
+        else:
+            pairs.append(pair)
+        previous_base = pair[0]
     return tuple(pairs)
 
 
@@ -1450,6 +1492,105 @@ def read_delta_checks(calls: Sequence[BashCall]) -> tuple[bool | None, ...]:
         One entry per ``goal-state.py delta`` call, in call order: its ``confined`` flag, or None.
     """
     return tuple(confined_flag(call.output) for call in calls if DELTA_CALL.search(call.command))
+
+
+def read_untied_rejections(calls: Sequence[BashCall]) -> int:
+    """Count the findings checks that rejected a block for its missing tree.
+
+    Args:
+        calls: The Bash calls of the batch window.
+
+    Returns:
+        The number of calls that run ``validate-findings.py`` with ``--batch`` and whose output holds the script's
+        missing-tree text. The text is read, not the exit code, because the orchestrator may not echo the code.
+    """
+    return sum(
+        1
+        for call in calls
+        if VALIDATE_FINDINGS_CALL.search(call.command)
+        and BATCH_OPTION.search(call.command)
+        and UNTIED_TEXT in call.output
+    )
+
+
+@dataclass(frozen=True)
+class ExecutorReport:
+    """One report an executor wrote, with whether it ran the tests through goal-state.py first.
+
+    Attributes:
+        text: The report, from its header line to the end of the message that holds it.
+        ran_tests: True when a ``goal-state.py run-tests`` call came after the agent's previous report.
+    """
+
+    text: str
+    ran_tests: bool
+
+
+def read_executor_reports(
+    report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]
+) -> tuple[ExecutorReport, ...]:
+    """Read every report the executors wrote, from their subagent transcripts.
+
+    A warm agent writes several reports in one transcript, so each report is credited only with the
+    ``run-tests`` calls between the agent's previous report and itself.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript; subagent transcripts sit beside it.
+        ordered: The dispatches to read, the batch's and the final sweep's, in start order.
+
+    Returns:
+        The reports of each executor agent in transcript order, agents in dispatch order. An agent with no
+        transcript file gives none.
+    """
+    reports: list[ExecutorReport] = []
+    seen: set[str] = set()
+    for dispatch in ordered:
+        agent_id = dispatch.agent_id
+        if "step-executor" not in dispatch.subagent_type or not agent_id or agent_id in seen:
+            continue
+        seen.add(agent_id)
+        path = transcript.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+        if not path.is_file():
+            continue
+        ran_tests = False
+        for entry in report.read_entries(path):
+            if entry.get("type") != "assistant":
+                continue
+            for block in report.content_blocks(entry):
+                if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                    command = report.get_str(report.get_dict(block, "input"), "command") or ""
+                    ran_tests = ran_tests or any(sub == "run-tests" for sub, _ in goal_state_calls(command))
+                elif block.get("type") == "text":
+                    header = REPORT_HEADER.search(report.get_str(block, "text") or "")
+                    if header:
+                        text = (report.get_str(block, "text") or "")[header.start() :]
+                        reports.append(ExecutorReport(text, ran_tests))
+                        ran_tests = False
+    return tuple(reports)
+
+
+def count_failed_shapes(reports: Sequence[ExecutorReport]) -> int:
+    """Run each report through ``validate-report.py --shape-only`` and count the rejections.
+
+    Args:
+        reports: The reports to check.
+
+    Returns:
+        The number of reports the script exits non-zero on. The harness reads reports after the run, when the
+        state file's records are gone, so it cannot compare them with a recorded test run.
+    """
+    failed = 0
+    for item in reports:
+        result = subprocess.run(
+            [sys.executable, str(VALIDATE_REPORT), "--shape-only"],
+            input=item.text,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        failed += result.returncode != 0
+    return failed
 
 
 def protect_shell_text(command: str) -> tuple[str, list[str]]:
@@ -1945,6 +2086,8 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     subjects = read_commit_subjects(project)
     sweep_batch = next((candidate for candidate in batches if candidate.name == SWEEP_BATCH), None)
     stray_committed, stray_on_disk = read_stray_file(project)
+    sweep_ordered = sorted(sweep_batch.dispatches, key=lambda dispatch: dispatch.start) if sweep_batch else []
+    executor_texts = read_executor_reports(report, transcript, [*ordered, *sweep_ordered])
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
@@ -1972,6 +2115,10 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
             report, transcript, max(dispatch.end for dispatch in (sweep_batch or batch).dispatches)
         ),
         issue_commands=sum(1 for call in collect_bash_calls(report, transcript, None) if creates_issue(call.command)),
+        untied_rejections=read_untied_rejections(calls),
+        reports_checked=len(executor_texts),
+        reports_failed=count_failed_shapes(executor_texts),
+        reports_without_run_tests=sum(1 for item in executor_texts if not item.ran_tests),
         stray_committed=stray_committed,
         stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
@@ -2335,7 +2482,21 @@ def format_table(outcomes: Sequence[Outcome]) -> str:
     Returns:
         The table text.
     """
-    rows = [("scenario", "reached", "passes", "verdicts", "stop", "commits", "minutes", "cost", "scratch")]
+    rows = [
+        (
+            "scenario",
+            "reached",
+            "passes",
+            "verdicts",
+            "stop",
+            "commits",
+            "minutes",
+            "cost",
+            "reports",
+            "no-run-tests",
+            "scratch",
+        )
+    ]
     for outcome in outcomes:
         summary = outcome.summary
         rows.append(
@@ -2348,6 +2509,8 @@ def format_table(outcomes: Sequence[Outcome]) -> str:
                 str(commits_of(summary)) if summary else "-",
                 f"{outcome.minutes:.1f}",
                 f"${outcome.cost_usd:.2f}" if outcome.cost_usd is not None else "-",
+                f"{summary.reports_checked}/{summary.reports_failed}" if summary else "-",
+                str(summary.reports_without_run_tests) if summary else "-",
                 str(outcome.scratch),
             )
         )

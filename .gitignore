@@ -1,5 +1,6 @@
 commit-msg.md
 goal.md
 .ai-sessions/implementation-notes.md
+.ai-sessions/decisions-pending.md
 .claude/*.local.md
 __pycache__/

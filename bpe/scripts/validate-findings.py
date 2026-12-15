@@ -8,6 +8,11 @@ Usage:
     validate-findings.py            # read JSON from stdin
     validate-findings.py FILE       # read JSON from FILE
     validate-findings.py -          # read JSON from stdin (explicit)
+    validate-findings.py --batch NAME [FILE | -]
+                                    # also require the block's `tree` and a `batch` equal to NAME
+
+`--batch NAME` is for a block a goal run dispatched: it must carry a `tree` and a `batch` that reads NAME.
+The option may come before or after the FILE argument.
 
 Length caps (CAPS holds them all):
     finding message       at most 240 characters
@@ -21,11 +26,17 @@ Owner reason (OWNER_REASONS holds the values):
     owner_reason  required on every info finding, refused on warn and block; one of
                   pre-existing-large, decision, environment
 
+Rule (required on a `block` finding, optional on the others):
+    rule  a non-empty string; a `block` finding without one exits 1, with or without --batch
+
 Exit codes:
     0  Input is well-formed; canonical JSON is written to stdout.
-    1  Input is malformed (structure); a human-readable error is written to stderr.
+    1  Input is malformed (structure), or the usage is wrong; a human-readable error is written to stderr.
     3  Structure is sound and only length caps are exceeded; every cap violation is
        written to stderr and nothing to stdout. Shorten the named fields and run again.
+    4  Structure is sound, `--batch NAME` was given, and the block has no `tree`, has no `batch`, or names
+       another batch; every problem is written to stderr and nothing to stdout. The dispatch check runs
+       after the structure checks and before the length caps, so a block over a cap with no `tree` exits 4.
 """
 
 from __future__ import annotations
@@ -155,6 +166,26 @@ def check_batch(data: dict[str, object]) -> None:
     """Check the optional top-level `batch` key: a non-empty string."""
     if "batch" in data and (not isinstance(data["batch"], str) or not data["batch"]):
         fail(f"batch: must be a non-empty string, got {data['batch']!r}")
+
+
+def dispatch_problems(data: dict[str, object], batch: str) -> list[str]:
+    """List what a block lacks to be tied to the dispatch of `batch`.
+
+    Args:
+        data: A block that passed the structure checks.
+        batch: The batch name the dispatch carried.
+
+    Returns:
+        One message per problem: a missing `tree`, a missing `batch`, or another batch name.
+    """
+    problems: list[str] = []
+    if "tree" not in data:
+        problems.append("tree is missing")
+    if "batch" not in data:
+        problems.append("batch is missing")
+    elif data["batch"] != batch:
+        problems.append(f"batch is {data['batch']!r}, expected {batch!r}")
+    return problems
 
 
 def check_tree(data: dict[str, object]) -> None:
@@ -302,6 +333,8 @@ def check_finding(idx: int, finding: object) -> None:
     if not isinstance(finding["message"], str) or not finding["message"]:
         fail(f"{prefix}.message: must be a non-empty string")
     check_cap(f"{prefix}.message", "message", finding["message"])
+    if finding["severity"] == "block" and not finding.get("rule"):
+        fail(f"{prefix}.rule: a block finding needs a non-empty rule")
     if "line" in finding and (
         not isinstance(finding["line"], int) or isinstance(finding["line"], bool) or finding["line"] < 1
     ):
@@ -309,6 +342,8 @@ def check_finding(idx: int, finding: object) -> None:
     for opt in ("rule", "suggested_fix", "reference"):
         if opt in finding and not isinstance(finding[opt], str):
             fail(f"{prefix}.{opt}: must be a string, got {type(finding[opt]).__name__}")
+    if "rule" in finding and not finding["rule"].strip():
+        fail(f"{prefix}.rule: must be a non-empty string when present")
     if "evidence" in finding:
         check_evidence(prefix, finding["evidence"])
     check_scope(prefix, finding)
@@ -396,10 +431,41 @@ def canonicalize(data: dict[str, object]) -> dict[str, object]:
     return canon
 
 
+USAGE = "usage: validate-findings.py [--batch NAME | --batch=NAME] [PATH | -]   (default: stdin)"
+
+
+def parse_args(argv: list[str]) -> tuple[str, str | None]:
+    """Read the source and the optional `--batch` name by hand.
+
+    Args:
+        argv: The arguments after the program name.
+
+    Returns:
+        The source (a path, or `-` for stdin) and the batch name, or None without the flag.
+    """
+    source: str | None = None
+    batch: str | None = None
+    args = iter(argv)
+    for arg in args:
+        if arg == "--batch":
+            batch = next(args, None)
+            if not batch:
+                fail(f"--batch needs a name; {USAGE}")
+        elif arg.startswith("--batch="):
+            batch = arg.removeprefix("--batch=")
+            if not batch:
+                fail(f"--batch needs a name; {USAGE}")
+        elif arg.startswith("-") and arg != "-":
+            fail(f"unknown option {arg!r}; {USAGE}")
+        elif source is None:
+            source = arg
+        else:
+            fail(USAGE)
+    return source or "-", batch
+
+
 def main() -> None:
-    if len(sys.argv) > 2:
-        fail("usage: validate-findings.py [PATH | -]   (default: stdin)")
-    source = sys.argv[1] if len(sys.argv) == 2 else "-"
+    source, batch = parse_args(sys.argv[1:])
     try:
         raw = sys.stdin.read() if source == "-" else Path(source).read_text()
     except OSError as e:
@@ -410,6 +476,13 @@ def main() -> None:
         fail(f"input is not valid JSON: {e}")
     data = check_top(data)
     check_consistency(data)
+    if batch is not None:
+        problems = dispatch_problems(data, batch)
+        if problems:
+            sys.stderr.write(f"validate-findings: the block is not tied to this dispatch (batch {batch!r}):\n")
+            for problem in problems:
+                sys.stderr.write(f"  {problem}\n")
+            sys.exit(4)
     if cap_violations:
         sys.stderr.write("validate-findings: length caps exceeded; shorten these and run again:\n")
         for violation in cap_violations:

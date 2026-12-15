@@ -41,7 +41,8 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 ## Output
 
 Your findings block uses `"validator": "bpe:final-validator"`.
-`Section:` is `all`, and your own pass count is `Iteration:`, as "## Rounds" defines it.
-The same caps and keys apply, enforced by `validate-findings.py`; exit 3 means shorten and run it again, as in the protocol's "### Procedure" step 8.
+`Section:` is `all`, `Batch:` is `sweep`, and your own pass count is `Iteration:`, as "## Rounds" defines it.
+Run `validate-findings.py --batch sweep` before you return, so the block carries the `batch` and the `tree` the protocol requires.
+The same caps and keys apply, enforced by `validate-findings.py`; exit 3 means shorten and run it again, and exit 4 means repair `tree` or `batch` and run it again, as in the protocol's "### Procedure" step 8.
 Severity follows "## Severity guidance" in validator-protocol.md.
 Everything else, including the `validate-findings.py` check and the Validator-Failure block, is as in validator.md.

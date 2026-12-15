@@ -7,13 +7,18 @@
 """Check BPE artifacts against the rules the skills write them by.
 
 Usage:
-    check-artifacts.py [--hard-only] PATH [PATH ...]
+    check-artifacts.py [--hard-only] [--decisions PATH] PATH [PATH ...]
 
 --hard-only prints only the hard failures, so a caller can tell them from warnings; the exit code does not change.
+--decisions PATH names the decisions file a spec.md is checked against; the default is
+`.ai-sessions/decisions.md` beside the spec.
+A PATH that does not exist is the no-file case below.
 
 The artifact type comes from the filename: plan.md, todo.md, or spec.md.
 Any other filename is a hard failure with rule `artifact-type`, and a path that does not exist is a hard failure
 with rule `artifact-missing`.
+A file that cannot be read as UTF-8 text is a hard failure with rule `artifact-unreadable`, at line 1; that covers
+a given artifact and the plan.md read beside a todo.md.
 
 A todo.md is compared against the plan.md in its own directory.
 That plan is parsed silently when it was not also given; its own problems print only when it is given.
@@ -104,6 +109,30 @@ With it, every problem except spec-section-order is a warning, and one warning i
     spec-legacy         Warning. The spec carries the legacy line, at that line's number.
 A pre-0.7 spec that carries the legacy line prints only spec-pre-0.7.
 
+Decision rules.
+They read the decisions file (references/session-management.md "Decisions File (decisions.md)").
+An entry is a line `- D-NNNN (YYYY-MM-DD): <question>`, then an indented `Answer: <answer>` line that further
+indented lines may continue, then at most one indented `Supersedes: D-NNNN[, D-NNNN]` or
+`Withdraws: D-NNNN[, D-NNNN]` line; lines before the first entry are free prose.
+A tag is `[D-NNNN]` in running text of the spec, outside a code fence and outside an inline code span; one sentence
+may carry several.
+`.ai-sessions/decisions-pending.md` is never read.
+With no decisions file all three rules are silent, tags included.
+A pre-0.7 spec gets none of them; a legacy spec gets all three as warnings.
+Each rule is hard on a strict spec.
+    decision-uncited    The decisions file has an id that no tag cites, that no later entry's `Supersedes:` or
+                        `Withdraws:` line names, and whose entry is not itself a withdrawing entry.
+                        One problem per id, at line 1 of the spec, naming the id.
+    decision-unknown    A tag names an id that is not in the decisions file; reported at the tag's line.
+    decisions-format    The decisions file cannot be read as UTF-8 text (reported at its line 1), or it is
+                        malformed, reported at the offending line of that file:
+                        a line after the first entry that is neither an entry header nor indented (an entry whose
+                        header has no date, no colon, or a `*` bullet; a code fence), an entry header whose
+                        date is not a calendar date, an id that is not `D-` and four digits, a repeated id,
+                        an id that does not count up by one from D-0001, an entry with no `Answer:` line,
+                        an entry with both a `Supersedes:` and a `Withdraws:` line or with more than one of either,
+                        or a `Supersedes:` or `Withdraws:` that names an absent id or one that is not earlier.
+
 Exit codes:
     0  No hard failure was found; warnings, if any, were printed.
     1  At least one hard failure was found.
@@ -114,6 +143,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import re
 import sys
 from dataclasses import dataclass, field
@@ -163,6 +193,11 @@ STATUS_COLUMNS = ["Feature", "State", "Open Work", "Docs", "Code"]
 NOT_ENTRIES = frozenset({"### Feature Status", "### Rules Every Feature Follows"})
 STATUS_HEADING = "### Feature Status"
 ISSUE_REFERENCE = re.compile(r"#\d+")
+DECISION_ID = re.compile(r"D-\d{4}")
+DECISION_TAG = re.compile(r"\[(D-\d{4})\]")
+DECISION_ENTRY = re.compile(r"^- (\S+) \((\d{4}-\d{2}-\d{2})\): ")
+DECISION_LINK = re.compile(r"^\s+(Supersedes|Withdraws): (.*)$")
+DEFAULT_DECISIONS = Path(".ai-sessions") / "decisions.md"
 
 
 @dataclass(frozen=True)
@@ -199,6 +234,19 @@ class Entry:
     line: int
     title: str
     markers: list[str]
+
+
+@dataclass
+class Decision:
+    """One entry of the decisions file."""
+
+    line: int
+    identifier: str
+    date: str = ""
+    has_answer: bool = False
+    supersedes: list[str] = field(default_factory=list)
+    withdraws: list[str] = field(default_factory=list)
+    link_lines: int = 0
 
 
 @dataclass
@@ -401,12 +449,13 @@ def find_legacy_line(lines: list[tuple[int, str]]) -> int | None:
     return None
 
 
-def check_spec(path: Path, text: str) -> list[Problem]:
+def check_spec(path: Path, text: str, decisions: Path | None = None) -> list[Problem]:
     """Report the spec.md rules, relaxed to warnings by the legacy line.
 
     Args:
         path: The spec file, used in the problem lines.
         text: The file contents.
+        decisions: The decisions file to check the spec's tags against; None when there is none.
 
     Returns:
         The problems found; a pre-0.7 spec yields one warning and nothing else.
@@ -414,7 +463,11 @@ def check_spec(path: Path, text: str) -> list[Problem]:
     lines = list(outside_fences(text))
     problems = check_spec_rules(path, lines)
     legacy_line = find_legacy_line(lines)
-    if legacy_line is None or any(problem.rule == "spec-pre-0.7" for problem in problems):
+    if any(problem.rule == "spec-pre-0.7" for problem in problems):
+        return problems
+    if decisions is not None:
+        problems.extend(check_decisions(path, lines, decisions))
+    if legacy_line is None:
         return problems
 
     relaxed = [
@@ -423,6 +476,141 @@ def check_spec(path: Path, text: str) -> list[Problem]:
     ]
     relaxed.append(Problem(path, legacy_line, "spec-legacy", "legacy layout; shape rules are warnings", hard=False))
     return relaxed
+
+
+def parse_decisions(path: Path, text: str) -> tuple[list[Decision], list[Problem]]:
+    """Read the decisions file into entries and report decisions-format.
+
+    Args:
+        path: The decisions file, used in the problem lines.
+        text: The file contents.
+
+    Returns:
+        The entries with a well-formed id, in file order, and the decisions-format problems.
+    """
+    entries: list[Decision] = []
+    raw: list[Decision] = []
+    current: Decision | None = None
+    problems: list[Problem] = []
+    # Prose and fenced examples before the first entry are free; from the first entry on, every line is read.
+    first = next((number for number, line in outside_fences(text) if DECISION_ENTRY.match(line)), None)
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if first is None or line_number < first:
+            continue
+        header = DECISION_ENTRY.match(line)
+        if header:
+            current = Decision(line_number, header[1], header[2])
+            raw.append(current)
+        elif current is not None and line[:1].isspace():
+            link = DECISION_LINK.match(line)
+            if link:
+                ids = [token.strip() for token in link[2].split(",")]
+                (current.supersedes if link[1] == "Supersedes" else current.withdraws).extend(ids)
+                current.link_lines += 1
+            elif line.strip().startswith("Answer:"):
+                current.has_answer = True
+        elif line.strip() and not line[:1].isspace():
+            # An unindented line that is not an entry header ends the entry above it, and it is no entry.
+            current = None
+            problems.append(
+                Problem(
+                    path,
+                    line_number,
+                    "decisions-format",
+                    "a line after the first entry is not an entry header "
+                    "(`- D-NNNN (YYYY-MM-DD): <question>`) or an indented line of an entry",
+                )
+            )
+
+    def flag(entry: Decision, message: str) -> None:
+        problems.append(Problem(path, entry.line, "decisions-format", f"{entry.identifier}: {message}"))
+
+    previous_number = 0
+    for entry in raw:
+        try:
+            datetime.date.fromisoformat(entry.date)
+        except ValueError:
+            flag(entry, "the date is not a calendar date")
+        if not DECISION_ID.fullmatch(entry.identifier):
+            flag(entry, "the id is not `D-` and four digits")
+            continue
+        number = int(entry.identifier[2:])
+        if any(known.identifier == entry.identifier for known in entries):
+            flag(entry, "the id repeats an earlier entry")
+        elif number != previous_number + 1:
+            flag(entry, f"the id does not count up by one (expected D-{previous_number + 1:04d})")
+        previous_number = max(previous_number, number)
+        if not entry.has_answer:
+            flag(entry, "the entry has no `Answer:` line")
+        if entry.supersedes and entry.withdraws:
+            flag(entry, "the entry has both a `Supersedes:` and a `Withdraws:` line")
+        elif entry.link_lines > 1:
+            flag(entry, "the entry has more than one `Supersedes:` or `Withdraws:` line")
+        earlier = {known.identifier for known in entries}
+        for target in [*entry.supersedes, *entry.withdraws]:
+            if target not in earlier:
+                flag(entry, f"names {target}, which is not an earlier id in the file")
+        entries.append(entry)
+    return entries, problems
+
+
+UNREADABLE = "the file cannot be read as UTF-8 text"
+
+
+def read_utf8(path: Path) -> str | None:
+    """Read a file as UTF-8 text.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The file's text, or None when it cannot be opened or is not UTF-8.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def check_decisions(path: Path, lines: list[tuple[int, str]], decisions: Path) -> list[Problem]:
+    """Report decision-uncited, decision-unknown, and decisions-format.
+
+    Args:
+        path: The spec file, used in the problem lines.
+        lines: The spec's lines from outside_fences, with line numbers.
+        decisions: The decisions file; a path that is not a file reads as no file.
+
+    Returns:
+        The problems found, none when the decisions file does not exist.
+    """
+    if not decisions.is_file():
+        return []
+    text = read_utf8(decisions)
+    if text is None:
+        return [Problem(decisions, 1, "decisions-format", UNREADABLE)]
+    entries, problems = parse_decisions(decisions, text)
+    known = {entry.identifier for entry in entries}
+    tags = [
+        (line_number, tag[1]) for line_number, line in lines for tag in DECISION_TAG.finditer(strip_code_spans(line))
+    ]
+    cited = {identifier for _, identifier in tags}
+    retired = {target for entry in entries for target in [*entry.supersedes, *entry.withdraws]}
+    problems.extend(
+        Problem(path, line_number, "decision-unknown", f"tag [{identifier}] names an id not in {decisions.name}")
+        for line_number, identifier in tags
+        if identifier not in known
+    )
+    problems.extend(
+        Problem(
+            path,
+            1,
+            "decision-uncited",
+            f"{entry.identifier} is cited by no tag and named by no Supersedes or Withdraws line",
+        )
+        for entry in entries
+        if entry.identifier not in cited and entry.identifier not in retired and not entry.withdraws
+    )
+    return problems
 
 
 def strip_code_spans(line: str) -> str:
@@ -766,10 +954,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--hard-only", action="store_true", help="print only hard failures; warnings are left out (exit code unchanged)"
     )
+    parser.add_argument(
+        "--decisions",
+        type=Path,
+        metavar="PATH",
+        help="decisions file for spec.md checks; default .ai-sessions/decisions.md beside the spec",
+    )
     args = parser.parse_args(argv)
 
     problems: list[Problem] = []
     plan_cache: dict[Path, list[PlanSection]] = {}
+    unreadable: set[Path] = set()
 
     for path in args.paths:
         if path.name not in {"plan.md", "todo.md", "spec.md"}:
@@ -779,7 +974,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             problems.append(Problem(path, 1, "artifact-missing", "file does not exist"))
             continue
 
-        text = path.read_text()
+        text = read_utf8(path)
+        if text is None:
+            unreadable.add(path.resolve())
+            problems.append(Problem(path, 1, "artifact-unreadable", UNREADABLE))
+            continue
         if path.name == "plan.md":
             sections, plan_problems = parse_plan(path, text)
             plan_cache[path.resolve()] = sections
@@ -787,13 +986,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             continue
 
         if path.name == "spec.md":
-            problems.extend(check_spec(path, text))
+            decisions = args.decisions if args.decisions is not None else path.parent / DEFAULT_DECISIONS
+            problems.extend(check_spec(path, text, decisions))
             continue
 
         # todo.md: compare against the plan.md beside it, parsing it silently when it was not given.
         plan_path = (path.parent / "plan.md").resolve()
-        if plan_path not in plan_cache and plan_path.is_file():
-            plan_cache[plan_path], _ = parse_plan(plan_path, plan_path.read_text())
+        if plan_path not in plan_cache and plan_path not in unreadable and plan_path.is_file():
+            plan_text = read_utf8(plan_path)
+            if plan_text is None:
+                unreadable.add(plan_path)
+                problems.append(Problem(plan_path, 1, "artifact-unreadable", UNREADABLE))
+            else:
+                plan_cache[plan_path], _ = parse_plan(plan_path, plan_text)
         problems.extend(check_todo(path, text, plan_cache.get(plan_path)))
 
     for problem in problems:
