@@ -155,7 +155,7 @@ Content is preserved or moved with the user's confirmation, never silently dropp
    Out-of-scope prose splits between `## Non-goals` (never) and `**Deferred:**` (not now); the user confirms that sort.
 2. Classify what maps nowhere.
    Dated addenda, work packages, interview agendas, and research notes are phase content, not project law.
-   Propose moving each into the `.ai-sessions/<slug>/` archive of the phase it drove (or `.ai-sessions/research/` for research material), one confirmation per section.
+   Propose moving each into the existing `.ai-sessions/<slug>/` archive of the phase it drove, or into `.ai-sessions/research/` when no archive exists for it and for research material, one confirmation per section.
    The moves are written only after the step 5 diff of the spec is confirmed; on a no, nothing moves.
 3. Create the missing sections.
    `## Starting context` absent: ask the one context question from Procedure step 3 now and record it with the dated lead line that "Starting Context Section" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines, so a later reader knows it was recorded at migration rather than at project start.
@@ -165,7 +165,7 @@ Content is preserved or moved with the user's confirmation, never silently dropp
    `## Roadmap / phase log`: build `**Shipped:**` from the `.ai-sessions/<slug>/` archives on disk, one line each summarized from the archive's accomplishment.md; take `**Upcoming:**` from the user; fill `**Deferred:**` from the sort in step 1.
 4. A phase-shaped spec, where the whole file describes one work package rather than the project, migrates the same way.
    The repo-state read and the Procedure step 4 topics supply the project-level content the old file cannot; this is the one case where resync re-opens the shortened Q&A, and only for those gaps.
-   The file's phase content moves to its archive per step 2, and nothing is dropped without the user seeing it in the diff.
+   The file's phase content moves out per step 2, and nothing is dropped without the user seeing it in the diff.
 
 ## Old Records (resync only)
 

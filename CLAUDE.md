@@ -48,8 +48,8 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
   `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies).
-- `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`, `accomplishment.md`).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, and issue bodies; the `accomplishment` kind is gone).
+- `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`).
 
 ### Tests and the Validator Eval
 
@@ -86,7 +86,7 @@ A rule that more than one skill or agent depends on lives in exactly one referen
 The same holds for the agent files: an agent file holds the role, the hard invariants, which mode does what, and the report formats it emits, and procedure lives in its protocol reference.
 Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 characters so growth is noticed, and wording is never shortened to fit it.
 
-- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the spec.md section order and the plan-archive layout.
+- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the notes file, the retro, the spec.md section order, and the plan-archive routine.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
@@ -106,8 +106,15 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 `/bpe:brainstorm` (or `/bpe:retrofit`) writes `spec.md`, which is permanent and edited in place.
 `/bpe:plan` turns a slice of it into `plan.md` and `todo.md`.
 `/bpe:execute-plan` implements the next unchecked todo item.
-`/bpe:plan --archive` retires a finished plan into `.ai-sessions/<slug>/` with an `accomplishment.md`.
-`/bpe:session-summary` writes `.ai-sessions/session-*.md` and appends to `.ai-sessions/lessons.md`; `/bpe:execute-plan` reads the newest summary at startup.
+`/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
+It folds the `Planned` sentences into Goals and places each notes entry through one diff (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` on confirmation.
+It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
+`.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
+`/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.
+`.ai-sessions/lessons.md` is frozen: `/bpe:lessons` reads, prunes, and promotes, and nothing appends.
+A lesson is kept by an edit to the file that acts on it, on the user's yes, or in a goal run as an owner item with `owner_reason: decision`.
+`/bpe:execute-plan` reads plan.md, todo.md, the notes file, and the last five commit subjects at startup, and no summary.
+`/bpe:retrofit --resync` offers to remove a repo's old session summaries and archived plan and todo copies on one yes, and leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone.
 
 ### The Goal Loop
 
@@ -123,15 +130,16 @@ The executor runs the dispatch's `Test:` command only through `goal-state.py run
 A headless run that stopped ends on Claude Code's cap of 9 stop-hook blocks.
 `goal.md` carries no clause that counts a stop as met: a stop is ended by the user (`/goal clear`, or an instruction to continue), and a stop-hook re-prompt gets the same block again and nothing else.
 
-Per batch: the executor implements (uncommitted), the validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that must include a new session summary.
+Per batch: the executor implements (uncommitted), the validator reviews the diff and returns a findings block, the executor fixes, a confirm pass re-checks any fix that was not confined, and a third pass is the last, then the executor finalizes with one commit that carries the work, the notes file when it changed, and its message, and no per-commit summary file.
 The loop is review, confirm, confirm, stop: pass 1 hunts, later passes are scoped to the fix delta and what is still open, and the only stop the loop itself produces is a `block` at pass 3 (every other stop is in the playbook's `## Stops` table).
 The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction does not lose it.
-At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, reads the `## Follow-Ups` sections of the branch's summaries, and reads the fix deltas that finalized unconfirmed.
+At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, checks every bullet under `## Owner Items` in the notes file against the branch, and reads the fix deltas that finalized unconfirmed.
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
-A sweep that ends clean with new info findings (owner items) commits them in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
+A sweep that ends clean with new info findings (owner items), or with bullets that no longer hold (the `Dropped bullets:` list), commits the notes file change in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `info` is owner-only and needs an `owner_reason`; a defect the run introduced, or whose fix is small, is at least a `warn` and is fixed in the pass that finds it.
-Executor reports carry a `Known-defects:` line, and a finished run ends with a `Needs you` list, with nothing filed: every owner item the final sweep reported (recorded Follow-Ups included), or in step mode the step's own `info` findings.
+Executor reports carry a `Known-defects:` line, and a finished run ends with a `Needs you` list, with nothing filed: every owner item the final sweep reported (bullets already in the notes file included), or in step mode the step's own `info` findings.
+The closing message then names `/bpe:plan --archive` as the next step.
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 
 ### Model Tiers
@@ -145,8 +153,8 @@ A model comes only from a skill's or agent's frontmatter or from the session; no
 ## Repo Conventions
 
 - This repo uses its own plugin on itself: `spec.md`, `plan.md`, `todo.md`, and `.ai-sessions/` here are BPE artifacts for developing BPE.
-- `spec.md` at the root is in the canonical layout: `## Goals` is indexed by feature, and a release's work is the `Planned (ITEM):` sentences of one `**Upcoming:**` item. The text of each past release's work package is in its archive at `.ai-sessions/<slug>/spec-package.md`.
+- `spec.md` at the root is in the canonical layout: `## Goals` is indexed by feature, and a release's work is the `Planned (ITEM):` sentences of one `**Upcoming:**` item. The text of each past release's work package is in its archive at `.ai-sessions/<slug>/spec-package.md`, and the archive directories that earlier releases wrote stay as they are.
 - Releases are patch bumps to `version` in `bpe/.claude-plugin/plugin.json`, one release branch and one squash-merged PR per release. A docs-only change does not bump the version.
 - The repo had no test harness before November 2026, so most plan steps are task-shaped and end in a concrete check (`grep`, an exit code, `claude plugin validate`). Python behavior changes are test-first.
-- `commit-msg.md`, `goal.md`, `.ai-sessions/implementation-notes.md`, and `.claude/*.local.md` are gitignored working files.
+- `commit-msg.md`, `goal.md`, `.ai-sessions/retro/`, and `.claude/*.local.md` are gitignored working files.
 - Handoff files in `.ai-sessions/handoffs/` are short-lived and are not committed.

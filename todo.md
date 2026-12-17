@@ -23,5 +23,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: Docs and Release
 
-- [ ] Step 1: Update the Docs and Bump the Version
-- [ ] Step 2: Sweep the Shipped Files for Stale Claims
+- [x] Step 1: Update the Docs and Bump the Version
+- [x] Step 2: Sweep the Shipped Files for Stale Claims
