@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: The Records Contract
 
-- [ ] Step 1: Define the Notes File and the Retro in the Reference
-- [ ] Step 2: Retire the Archive Layout, Lesson Capture, and the Summary Reads
+- [x] Step 1: Define the Notes File and the Retro in the Reference
+- [x] Step 2: Retire the Archive Layout, Lesson Capture, and the Summary Reads
 
 ## Section 2: The Executor, the Playbook, and the Validators
 

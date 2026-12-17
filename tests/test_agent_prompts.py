@@ -271,8 +271,104 @@ def test_the_needs_you_list_is_built_from_the_sweeps_info_findings() -> None:
 
 
 @pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, SESSION_MANAGEMENT_TEXT], ids=["executor", "session"])
-def test_follow_ups_bullet_shape_holds_the_owner_reason(text: str) -> None:
+def test_owner_item_bullet_shape_holds_the_owner_reason(text: str) -> None:
     assert FOLLOW_UP_BULLET in text
+
+
+def reference_section(heading: str) -> str:
+    """Return the body of a level-2 section, skipping headings inside code fences."""
+    lines = SESSION_MANAGEMENT_TEXT.split(f"\n{heading}\n", 1)[1].splitlines()
+    body: list[str] = []
+    in_fence = False
+    for line in lines:
+        if line.startswith("```"):
+            in_fence = not in_fence
+        elif line.startswith("## ") and not in_fence:
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def notes_section() -> str:
+    return reference_section("## Notes File (notes.md)")
+
+
+def retro_section() -> str:
+    return reference_section("## Retro Files")
+
+
+def test_the_reference_defines_the_notes_file() -> None:
+    section = notes_section()
+
+    assert "`.ai-sessions/notes.md`" in section
+    for needle in ("## Deviations", "## Owner Items", "- Plan said:", "- Deviated:", "- Impact:"):
+        assert needle in section
+
+
+def test_the_notes_file_owner_item_bullet_has_one_shape_and_a_pair_line_is_not_an_item() -> None:
+    section = notes_section()
+
+    assert "- <file>[:<line>] (<rule>, <owner_reason>): <message>" in section
+    assert "`<base>..<head>` pair line" in section
+    assert "is not an owner item" in section
+
+
+def test_the_notes_file_is_untouched_by_an_empty_batch_and_deleted_at_archive() -> None:
+    section = notes_section()
+
+    assert "does not touch the file" in section
+    assert "deletes it after the fold-in" in section
+
+
+def test_the_notes_file_points_at_the_needs_you_list() -> None:
+    assert "### The Needs-You List" in notes_section()
+
+
+def test_the_reference_defines_the_retro_directory_as_gitignored() -> None:
+    section = retro_section()
+
+    assert "`.ai-sessions/retro/`" in section
+    assert "gitignored" in section
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["## Session Summary Files", "### Suggested Skills Populating Rule", "## implementation-notes.md Format"],
+)
+def test_the_reference_no_longer_has_the_retired_headings(heading: str) -> None:
+    assert f"\n{heading}\n" not in SESSION_MANAGEMENT_TEXT
+
+
+def test_the_directory_structure_lists_the_current_records_and_no_summary() -> None:
+    block = reference_section("## Directory Structure")
+
+    for needle in ("notes.md", "retro/", "decisions.md", "research/", "handoffs/"):
+        assert needle in block
+    top_level = [line for line in block.splitlines() if line.startswith("- `.ai-sessions/session-")]
+    assert top_level == []
+
+
+def test_the_archive_routine_keeps_the_notes_file_when_the_fold_in_is_skipped() -> None:
+    section = reference_section("## Plan Archives")
+
+    assert "**A spec with no Feature Status table.**" in section
+    assert "skips the fold-in" in section
+    assert "lists every notes entry for the user" in section
+    assert "deletes `.ai-sessions/notes.md` only on an explicit yes" in section
+
+
+def test_the_reference_has_no_accomplishment_template() -> None:
+    assert "accomplishment.md Template" not in SESSION_MANAGEMENT_TEXT
+    assert "Archive Layout" not in SESSION_MANAGEMENT_TEXT
+
+
+def test_the_reference_freezes_lessons_and_reads_no_summary_at_startup() -> None:
+    assert "\n### Keeping a Lesson\n" in SESSION_MANAGEMENT_TEXT
+    assert "Capturing Lessons" not in SESSION_MANAGEMENT_TEXT
+    assert "Find the Most Recent Summary" not in SESSION_MANAGEMENT_TEXT
+    startup = SESSION_MANAGEMENT_TEXT.split("### `/bpe:execute-plan` Startup", 1)[1].split("\n### ", 1)[0]
+    assert "notes file" in startup
+    assert "git log -5" in startup
 
 
 def needs_you_section() -> str:
@@ -314,8 +410,8 @@ def test_an_unruled_deferral_is_carried_as_a_decision_owner_item_stated_once() -
     assert "with the executor's reason, so" not in PROTOCOL_TEXT
 
 
-def test_follow_ups_section_is_left_out_when_the_block_holds_only_a_pair_line() -> None:
-    assert "pair line" in SESSION_MANAGEMENT_TEXT.split("## Follow-Ups", 1)[1].split("\n## ", 1)[0]
+def test_no_owner_item_is_written_for_a_block_that_holds_only_a_pair_line() -> None:
+    assert "pair line" in notes_section()
     finalize = EXECUTOR_PROTOCOL_TEXT.split("### Finalize Procedure", 1)[1]
     assert "holds no finding" in finalize
 
@@ -329,11 +425,8 @@ def test_a_sweep_start_removes_the_earlier_sweeps_saved_blocks_before_start_batc
     assert line.index("findings-sweep-*.json") < line.index("goal-state.py start-batch sweep")
 
 
-def test_the_follow_ups_template_does_not_name_its_bullets_as_the_needs_you_source() -> None:
-    template = SESSION_MANAGEMENT_TEXT.split("\n## Follow-Ups\n", 1)[1].split("\n## ", 1)[0]
-
-    assert "### The Needs-You List" in template
-    assert "builds its `Needs you` list from these bullets" not in template
+def test_the_notes_file_does_not_name_its_bullets_as_the_needs_you_source() -> None:
+    assert "builds its `Needs you` list from these bullets" not in notes_section()
 
 
 def recheck_section() -> str:

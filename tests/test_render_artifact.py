@@ -16,8 +16,6 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RENDERER_PATH = REPO_ROOT / "bpe" / "scripts" / "render-artifact.py"
 CHECKER_PATH = REPO_ROOT / "bpe" / "scripts" / "check-artifacts.py"
-TEMPLATES_DIR = REPO_ROOT / "bpe" / "templates"
-SESSION_MANAGEMENT_PATH = REPO_ROOT / "bpe" / "references" / "session-management.md"
 ISSUE_FORMAT_PATH = REPO_ROOT / "bpe" / "references" / "issue-format.md"
 
 TWO_SECTION_PLAN = """# Plan: Demo Plan
@@ -422,18 +420,6 @@ class TestAccomplishment:
         assert code == 1
         assert out == ""
         assert "convergence" in err
-
-    def test_template_headings_match_the_session_management_reference(self) -> None:
-        reference = SESSION_MANAGEMENT_PATH.read_text()
-        block = re.search(r"### accomplishment\.md Template\n\n```markdown\n(.*?)\n```", reference, re.DOTALL)
-        assert block is not None
-
-        def headings(text: str) -> list[str]:
-            return [line.split(":")[0] for line in text.splitlines() if line.startswith("#")]
-
-        template = (TEMPLATES_DIR / "accomplishment.md.tmpl").read_text()
-
-        assert headings(template) == headings(block[1])
 
 
 class TestIssue:
