@@ -41,3 +41,37 @@ D-0001 to D-0015 were written by hand on 2026-12-12 and 2026-12-13, because the 
   Answer: We should only be adding gates to the most critical areas where a gap could lead us to improperly implement something. Every single rule in prose cannot possibly be a gate, that's a fully deterministic engine that hinders an LLM. It's about putting in just enough guardrails that we can build without overly limiting things or making them impossible to understand. Also if an agent has to read that massive file context is fucked in the future.
 - D-0018 (2026-12-14): Should the row-level snapshot of the audit stay in the repo?
   Answer: Note only. Delete the JSON. The PR adds about 7,000 lines in all. The rows stay recoverable from this branch's history (commit 81e0bd0) if you ever want them.
+- D-0019 (2026-12-16): What is the idea for this brainstorm?
+  Answer: Issue #82. "I think it's time to prune out .ai-sessions. I don't think anything uses them." And: "it's so cumbersome, wastes so much tokens, and makes a giant mess." Stop writing a session summary per commit, give the few things a summary still carries another home, and remove the session files from the tree.
+- D-0020 (2026-12-16): The on-request retro (`/bpe:session-summary` run by hand): tracked, untracked, or gone?
+  Answer: Untracked.
+- D-0021 (2026-12-16): The plan archive: `accomplishment.md` only, or keep copying `plan.md` and `todo.md`?
+  Answer: Sure (accomplishment.md only; drop the copies).
+- D-0022 (2026-12-16): The 234 existing session files in this repo: delete in one commit, or leave?
+  Answer: Yes, delete.
+- D-0023 (2026-12-16): Lessons: in this change or a separate one?
+  Answer: Sure (freeze lessons.md now and triage it separately).
+- D-0024 (2026-12-16): Where do the things a summary still carries go?
+  Answer: "This has just become cruft that little stuff uses, or we just added it for the first time. So the things we are using, put it in logical places. How much can we keep this in a spec? plan.md and todo.md already have a purpose. So don't overload those, but overall I agree. We also need to maybe include this in resync so we can update all my other projects that use this."
+- D-0025 (2026-12-16): During a goal run the loop cannot edit spec.md, so a deviation from the plan and an owner item need somewhere to sit until the fold-in. Where: the commit body, or one notes file per plan?
+  Answer: Not the commit body. "Won't I lose the commits when I squash the merge?" "Hiding things in git commits hides them in another tool, which seems foolish. What if that history is lost or squashed or reflog." "The whole point of the ai sessions was to keep a history but I've never used it and nothing else has either. So do we need it? ... it feels this is important stuff to record I just don't know where." The owner asked for a suggestion for the best process for agents.
+  Choice made: anything an agent must act on lives in a file in the working tree, and nothing an agent needs lives only in git. Deviations and owner items go in one notes file per plan, committed with each batch, read by every later step and by the sweep, moved into spec.md at the fold-in, and deleted when the plan is archived.
+- D-0026 (2026-12-16): Drop `accomplishment.md` too, so an archive is the `**Shipped:**` line and the fold-in?
+  Answer: "If you think dropping it is a good idea sure."
+  Choice made: a new release writes no archive directory. The existing archives keep `accomplishment.md` and `spec-package.md`, because the spec cites them and they hold the decisions made before decisions.md existed; their `plan.md` and `todo.md` copies are removed.
+  Supersedes: D-0021
+- D-0027 (2026-12-16): Does this match your concern, and is one notes file per plan the right home?
+  Answer: "It also seemed that we got a session per commit and that seemed excessive and bloated PRs. So much useless text. Only when something needs to change should it. It does match my concern, and I guess notes makes sense."
+- D-0028 (2026-12-16): With lessons.md frozen, what should happen when a session learns something worth keeping?
+  Answer: Change the rule itself. No lesson file. When a lesson would change behavior, the agent proposes the edit to the file that acts on it (the project CLAUDE.md, a rules file, or a skill or reference) and the owner confirms the diff. A goal run cannot ask, so it puts the proposed edit in the notes file as an owner item. /bpe:lessons stays only to read and prune the frozen file.
+  Supersedes: D-0023
+- D-0029 (2026-12-16): How should `/bpe:retrofit --resync` handle the old `.ai-sessions` content it finds in another repo?
+  Answer: One report, one yes. Resync lists what it found with counts and sizes, then removes the tracked session summaries and the archived plan.md and todo.md copies with `git rm` on a single confirmation. It leaves lessons.md, accomplishment.md, research/, and decisions.md alone, and it commits nothing.
+- D-0030 (2026-12-16): Tools: which should the validator consult for this change?
+  Answer: Same five skills: plugin-dev:skill-development, agent-development, hook-development, plugin-structure, and python:python, with the two ruff commands as linters on Python sections. No MCPs.
+- D-0031 (2026-12-16): Invariants: add two rules (anything an agent must act on lives in a file in the working tree, and nothing an agent needs lives only in git history; no skill or agent writes a record on a schedule) and drop accomplishment.md from the rendered-artifact rule?
+  Answer: Add both, make the edit.
+- D-0032 (2026-12-16): Scope: put these neighbors under Deferred? A checker rule for the notes file's format; mining the frozen lessons.md into rules; a command that runs the cleanup across every repo at once; carrying class rules in the notes file for later steps (#68); moving decisions.md beside spec.md or renaming .ai-sessions/; a generated changelog or release note in place of accomplishment.md.
+  Answer: All Deferred.
+- D-0033 (2026-12-16): Details: the notes file is `.ai-sessions/notes.md`, committed, and the gitignored implementation-notes.md is retired; the on-request retro writes to a gitignored `.ai-sessions/retro/`; the Upcoming item is `lean records` and ships as 0.7.11; the release also deletes this repo's session summaries and the archived plan.md and todo.md copies. OK?
+  Answer: All four as stated.

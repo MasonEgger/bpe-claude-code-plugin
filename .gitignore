@@ -4,3 +4,4 @@ goal.md
 .ai-sessions/decisions-pending.md
 .claude/*.local.md
 __pycache__/
+.ai-sessions/retro/

@@ -23,7 +23,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - Everything under `bpe/` ships to users; everything outside it is development material and does not ship.
 - Scripts and hooks under `bpe/` are Python 3.11 or later, standard library only, each with a PEP 723 header; the development dependencies are only the tools the gate runs (ruff, mypy, pytest, pytest-cov).
 - Script filenames are hyphenated and skills reference them by path, so a script is never renamed to make it importable.
-- A fixed-shape artifact (todo.md, goal.md, accomplishment.md, an issue body) is rendered by `render-artifact.py` and checked by `check-artifacts.py`, never written freehand.
+- A fixed-shape artifact (todo.md, goal.md, an issue body) is rendered by `render-artifact.py` and checked by `check-artifacts.py`, never written freehand. [D-0031]
 - A rule that more than one skill or agent depends on lives in exactly one reference file under `bpe/references/`, and skills and agents point at it instead of restating it.
 - An agent file holds the role, the hard invariants, which mode does what, and the report formats it emits; procedure lives in its protocol reference. Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 bytes so growth is noticed, and wording is never shortened to fit it.
 - Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`), and nothing in the plugin pins a model ID or reads a per-user model setting; a skill or agent with no `model:` line runs on the model of the session that invokes or dispatches it.
@@ -39,6 +39,8 @@ The author uses it daily for work that is about half code and half non-code, and
 - A report or a findings block is accepted on a script's exit code (`validate-report.py`, `validate-findings.py`), never by reading it. [D-0012]
 - An entry in `.ai-sessions/decisions.md` is never edited or deleted; a later decision supersedes it. [D-0012]
 - A gate goes only where a gap could lead to a wrong implementation; most rules stay prose, and no file that an agent must read or update grows with the size of the plugin. [D-0017]
+- Anything an agent must act on lives in a file in the working tree, in the place the agent already reads for that job; nothing an agent needs lives only in git history, which a squash merge or a deleted branch erases. [D-0025] [D-0031]
+- No shipped skill or agent writes a record on a schedule: a file is written only when it has a named reader and something to say, and a plan's working file is deleted once its content has moved into the spec. [D-0027] [D-0031]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -56,7 +58,7 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 - python:python
 
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011]
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030]
 The test command for a goal run here is `just check`; the manifest autodetect in `/bpe:goal` picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so the `Test:` line of goal.md is corrected by hand.
 
 ## External tool candidates
@@ -87,9 +89,9 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - rule-gates-0.7.10: executor reports checked by `validate-report.py` against a recorded test run, `validate-findings.py --batch`, decision ids with three checker rules, the `install-check` hook, the `untied-block` loop scenario, and a one-time rule audit note in place of a tested inventory; the last package of #65; converged, 16 of 16 (.ai-sessions/rule-gates-0.7.10/)
 
 **Upcoming:**
-- none
+- lean records: no session summary per commit, one notes file per plan that drains into the spec, no archive directory, no lesson file, and a resync cleanup for older repos; implements #82
 
-`rule gates` was the last package of #65, so the backlog is the `**Deferred:**` list below and issue #74.
+`lean records` is the only planned item; the backlog after it is the `**Deferred:**` list below and issue #74.
 
 **Deferred:**
 - Asking the owner about each owner item (fix it, file it, or drop it) at the end of an interactive run: the closing list comes first; revisit if the list is routinely acted on by hand.
@@ -120,6 +122,12 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - A git pre-commit or CI check that runs `check-artifacts.py` on committed artifacts: revisit if a broken artifact is committed from a session without the plugin.
 - Hooks that check session summaries, `lessons.md`, handoffs, or `commit-msg.md`: a broken one leaves an untidy record and not wrong work, so none earns a gate; revisit if one causes a wrong implementation. [D-0013] [D-0017]
 - Rendering the `/bpe:review` page from a contract instead of model-written HTML (#17): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
+- A `check-artifacts.py` rule for the format of `.ai-sessions/notes.md`: its readers are agents that read prose; revisit if a misread entry leads to wrong work. [D-0032]
+- Mining the frozen `lessons.md` into proposed rule edits, as a one-time note: revisit once `lean records` has shipped and the new lesson path has been used. [D-0032]
+- A command that runs the resync cleanup across every repo at once: resync runs per repo and shows its report first; revisit if the per-repo runs are a burden. [D-0032]
+- Carrying class rules in the notes file so a later implement dispatch sees them (#68): the notes file holds only deviations and owner items for now. [D-0032]
+- Moving `decisions.md` beside `spec.md`, or renaming `.ai-sessions/`: every existing repo and `paths:` line names the current places. [D-0032]
+- A generated changelog or release note in place of `accomplishment.md`: the `**Shipped:**` line and the squash commit carry the release; revisit if a release needs more. [D-0032]
 
 ## Goals
 
@@ -133,20 +141,20 @@ The decisions behind each release, and the full text of the work package that dr
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | none | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
-| Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
-| Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
+| Spec Authoring | Released | lean records | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Planning | Released | lean records | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
+| Artifact Checks and Rendering | Released | lean records | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
-| Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
-| Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
+| Interactive Execution | Released | lean records | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
+| Goal Loop | Released | lean records | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Validation | Released | lean records | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
 | Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Stale Install Warning | Released | none | `bpe/hooks/install-check.md` | `bpe/hooks/install-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
-| Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
+| Session Records | Released | lean records | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
+| Lessons | Released | lean records | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
 | Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
 | Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
 | Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
@@ -264,6 +272,11 @@ The decisions behind each release, and the full text of the work package that dr
   The plan fold-in stops instead, and tells the user to resume or discard the pending session, when `.ai-sessions/decisions-pending.md` exists and a tagged decision would be dropped.
 - This repo's `.ai-sessions/decisions.md` starts with the eighteen decisions of the brainstorm of 2026-12-12, its review on 2026-12-13, and the owner's rulings during and after the run, `D-0001` to `D-0018`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
 
+- Planned (lean records): `/bpe:retrofit --resync` reports the records an older repo still carries: the count and total size of tracked `.ai-sessions/session-*.md` files, the `plan.md` and `todo.md` copies inside `.ai-sessions/<slug>/` archives, `lessons.md`, and a leftover `implementation-notes.md`. [D-0024] [D-0029]
+  On one yes it removes the tracked session summaries and the archived `plan.md` and `todo.md` copies with `git rm`.
+  It leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone, it commits nothing, and with nothing to remove it prints nothing about records.
+  The report comes after the spec diff is settled, so a declined spec diff does not skip it.
+
 ### Planning
 
 - `/bpe:plan [--archive [--regen] | --regen] [--no-discover]` reads `spec.md` and writes `plan.md` and `todo.md` at the repo root.
@@ -324,6 +337,17 @@ The decisions behind each release, and the full text of the work package that dr
 - `plan` carries no `model:` line and runs on the session's model.
 - `/bpe:plan` runs `check-artifacts.py` on `spec.md` before it reads Goals and stops on exit 1, printing the failure lines and naming `/bpe:retrofit --resync` as the fix.
   On a spec without the table that passes (a legacy spec, or a pre-0.7 spec) it plans the section or package the user names and suggests a resync.
+
+- Planned (lean records): the Archive routine writes no archive directory and no `accomplishment.md`. [D-0026]
+  It asks for the slug, appends `- <slug>: <one-line summary>` to `**Shipped:**` for a converged plan, runs the fold-in, and then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md`.
+  Nothing is deleted until the user confirms the spec diff, and a declined diff leaves all three files in place.
+  The archives that exist keep their `accomplishment.md` and `spec-package.md`, because this spec cites them and they hold the decisions made before `decisions.md` existed.
+- Planned (lean records): the fold-in reads `.ai-sessions/notes.md` when it exists and drains it into the spec. [D-0024] [D-0025]
+  Each deviation corrects the Goals entry it concerns.
+  Each owner item becomes a `Known gap:` sentence in its entry, a `**Deferred:**` line, or is dropped, by the user's call, and the skill proposes one of the three for each.
+  Beside the diff the skill lists every notes entry with where it went, so no entry is lost between the file and the spec.
+  A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the same diff before the files are deleted.
+- Planned (lean records): the end-of-goal archive prompt leaves `/bpe:session-summary`: the orchestrator's closing message names `/bpe:plan --archive` as the next step, after the `Needs you` list, and asks nothing.
 
 ### Artifact Checks and Rendering
 
@@ -393,6 +417,9 @@ The decisions behind each release, and the full text of the work package that dr
   A skill that checks a scratch copy of the spec passes `--decisions` with the repo's file, after the spec path, and the `artifact-check` hook's run reads the default path.
   This repo's `spec.md` passes with its decision ids, and a test asserts that it fails with `decision-uncited` when one tag is removed. [D-0009]
 
+- Planned (lean records): `render-artifact.py` has no `accomplishment` kind, and `bpe/templates/` has no accomplishment template; the kinds are `todo`, `goal`, and `issue`. [D-0026] [D-0031]
+  `/bpe:plan` renders `todo.md` and checks `plan.md todo.md` and the fold-in spec, and renders nothing at the archive.
+
 ### External Research
 
 - `bpe:cheap-research` is a subagent with the tools WebFetch, WebSearch, Read, Grep, and Glob, on the `sonnet` frontmatter model.
@@ -433,6 +460,12 @@ The decisions behind each release, and the full text of the work package that dr
 - It has no commit, push, session summary, or validator step; committing is the user's separate step.
 - The step-executor's `implement` mode runs this same procedure inline, so a change to it changes autonomous runs too.
 - `/bpe:execute-plan` does not check an item off while it knows of a defect in the step's work: it fixes the defect first, and when it cannot (a spec fence, a decision the plan does not settle) it stops, leaves the item unchecked, and tells the user what stands and why.
+
+- Planned (lean records): at startup `/bpe:execute-plan` reads `plan.md`, `todo.md`, and `.ai-sessions/notes.md` when it exists, and no session summary. [D-0019] [D-0025]
+  It reads the last five commit subjects for orientation only; nothing it must act on comes from the log.
+  The skills it invokes are the ones that match the project's stack plus the `Skills` of the step's `**Tools:**` block.
+- Planned (lean records): when a step departs from the plan, `/bpe:execute-plan` appends a deviation entry to `.ai-sessions/notes.md` before it checks the item off.
+- Planned (lean records): when a step teaches something that would change how later work is done, `/bpe:execute-plan` proposes the edit to the file that acts on it and makes it only on a yes (see Lessons). [D-0028]
 
 ### Goal Loop
 
@@ -622,6 +655,20 @@ The decisions behind each release, and the full text of the work package that dr
   The send-back for a report that fails the script is covered by tests only, since the harness has no stand-in executor, and the note says so.
   On 2026-12-14 a live run on opus reached all eleven scenarios on the first run, with every executor report passing the shape check and none lacking a `run-tests` call (`.ai-sessions/research/loop-eval-0.7.10.md`).
 
+- Planned (lean records): a finalize writes no session summary. [D-0019] [D-0027]
+  `goal.md` carries no clause about a session file, and the orchestrator's finalize verification checks the reported SHA against HEAD, `Tests:` exit 0, and the `TodoDelta:` lines, and no longer looks for a `.ai-sessions/session-*.md` in the commit.
+  The Finalize-Report has no `Lessons:` field.
+- Planned (lean records): the executor reads `.ai-sessions/notes.md`, when it exists, in its opening reads in every mode, so a batch sees the deviations and owner items of the batches before it. [D-0025]
+  In implement and fix modes it appends a deviation entry there for each step that departs from the plan, in place of the gitignored `implementation-notes.md`, which is retired. [D-0033]
+  In finalize mode it writes each finding of the `Info findings:` block to the file's `## Owner Items` section, skipping one that is already a bullet there, keeps writing them to the commit body, and stages the notes file when it changed.
+  A batch with no deviation and no owner item does not touch the file, and a run with none never creates it. [D-0027]
+- Planned (lean records): the final sweep's follow-ups commit ("Record final sweep follow-ups") changes only `.ai-sessions/notes.md`: it adds the sweep's new owner items and removes each bullet the sweep found no longer holds, and it is made only when one of the two applies.
+- Planned (lean records): in step mode the closing `Needs you` list is built from the owner items the step's finalize added to the notes file.
+- Planned (lean records): a lesson an executor would have appended to `lessons.md` is written as an owner item with `owner_reason: decision`, whose message names the file to edit and the edit, because a goal run cannot ask. [D-0028]
+- Planned (lean records): the loop eval runs live on opus after the change, with the eleven scenarios unchanged in what they must reach, and the result is recorded in `.ai-sessions/research/loop-eval-0.7.11.md`.
+  The harness's stand-in and its reached-checks read the notes file wherever they read a summary today.
+- Planned (lean records): the release is 0.7.11, and the goal run that builds it runs on the installed 0.7.10, whose finalize still writes a summary per commit; those summaries, the 234 already tracked here, and the archived `plan.md` and `todo.md` copies are removed after the loop in one commit by hand, and the pull request names the last commit that held them. [D-0022] [D-0033]
+
 ### Validation
 
 - `bpe:validator` reviews one batch per pass, and `bpe:final-validator` reviews the whole branch once at the end of a full or section run.
@@ -718,6 +765,11 @@ The decisions behind each release, and the full text of the work package that dr
   The orchestrator runs it with the flag on every block, and exit 4 takes the path an untied block takes: the block is dropped and the validator runs again once.
   A pass has one such rerun: an exit-4 block and a stale or untied block from `check-block` count together, and the second of either kind is a Failure.
 - `validate-findings.py` rejects a `block` finding with no `rule` as a structural error (exit 1), with or without the flag, and rejects a `rule` that is present but empty at any severity. [D-0013]
+
+- Planned (lean records): `bpe:validator` treats the entries under `## Deviations` in `.ai-sessions/notes.md` as accepted deviations, not findings.
+- Planned (lean records): the final sweep's Follow-Ups task reads the bullets under `## Owner Items` in `.ai-sessions/notes.md`, and no session summary. [D-0025]
+  The rule is unchanged: a bullet that no longer holds is dropped, one that still holds is reported once as `info` with its `owner_reason`, and one whose owner reason no longer applies is a `warn`.
+  The orchestrator drops a sweep `info` finding that is already a bullet there, matched as before on file, rule, and message, or on file, line, and rule when both carry a line.
 
 ### Artifact Gate Hooks
 
@@ -872,6 +924,18 @@ The decisions behind each release, and the full text of the work package that dr
 - `## Follow-Ups` holds only owner items; a summary never lists under it something the run could have fixed.
   `/bpe:session-summary` run by hand follows the same rule for what the session left: it names a defect the session introduced as unfinished work under Key Actions, not as a follow-up, and suggests fixing it before the commit.
 
+- Planned (lean records): no skill, agent, or commit step writes a session summary as part of a commit. [D-0019]
+  `/bpe:session-summary` runs only when asked, as a retro of the session, and writes `.ai-sessions/retro/session-{YYYYMMDD}-{HHMM}-{slug}.md`. [D-0020] [D-0033]
+  `.ai-sessions/retro/` is gitignored; the skill adds the line when it is missing and says so.
+  The retro holds the header, Key Actions, the Prompt Inventory, Efficiency Insights, Process Improvements, and Observations, with `## Goal Context` when a `/goal` ran.
+  It has no `## Follow-Ups`, `## Deviations from Plan`, or `## Suggested Skills for Next Session` section, writes no lesson, and asks nothing about archiving.
+- Planned (lean records): `.ai-sessions/notes.md` is the notes file of the plan in progress: committed, written only when there is an entry, and deleted when the plan is archived. [D-0025] [D-0027] [D-0033]
+  It holds two sections, each present only when it has an entry.
+  `## Deviations` holds one `### <plan section>, Step N` heading per deviating step, with `- Plan said:`, `- Deviated:`, and `- Impact:` bullets.
+  `## Owner Items` holds one bullet per owner item, `- <file>[:<line>] (<rule>, <owner_reason>): <message>`, and never something the run could have fixed.
+  `session-management.md` owns the format, and `plan.md` and `todo.md` keep their own jobs: neither carries a deviation or an owner item. [D-0024]
+- Planned (lean records): `/bpe:wtf-wid` with no live context falls back to the newest handoff, then `todo.md` and the notes file, then the branch and last commit, and reads no session summary.
+
 ### Lessons
 
 - `.ai-sessions/lessons.md` starts with `# Lessons Learned`, then `## Recent` holding at most 10 lessons, newest first, then one flat `## <Category>` heading per topic, never nested under a parent heading.
@@ -883,6 +947,11 @@ The decisions behind each release, and the full text of the work package that dr
 - Pruned and promoted lessons are moved, not deleted: each goes to `.ai-sessions/lessons-pruned.md` under `## Pruned <date>` or `## Promoted <date>` with its disposition, appended when the file exists.
 - `/bpe:lessons promote` writes outside the repo: a global lesson goes to a matching file in `~/.claude/rules/` (or a proposed new file with `paths:` frontmatter), and a project lesson goes to the project `CLAUDE.md`.
 - `promote` refuses to run when `~/.claude/rules` is not inside a git repo, and it applies nothing until the user confirms, adjusts, or skips each proposed promotion.
+
+- Planned (lean records): nothing appends to `.ai-sessions/lessons.md`: the file is frozen, and no skill creates one in a repo that has none. [D-0028]
+  A lesson is kept by changing the instruction that would have prevented the mistake: the agent names the file that acts on it (the project `CLAUDE.md`, a rules file, or a skill or reference of the project) and proposes the edit as a diff.
+  `/bpe:execute-plan` and `/bpe:session-summary` make such an edit only on a yes, and a goal run records it as an owner item instead.
+  `/bpe:lessons` still reads, searches, prunes, and promotes from a frozen file, and with no file it says that lessons are no longer collected in one.
 
 ### Issues
 
