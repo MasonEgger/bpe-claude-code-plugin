@@ -222,7 +222,7 @@ A sweep that ends clean but reports new `info` findings (owner items) lands them
 Findings that already appear as bullets in the notes file (same file, rule, and message, or same file, line, and rule when both carry a line) are dropped first and named in the closing message.
 A bullet that no longer holds is removed from the notes file in that commit, through the `Dropped bullets:` list the orchestrator puts in the dispatch, and a sweep with nothing to add or remove makes no commit.
 A finished run ends with a `Needs you` list, and the orchestrator files nothing for it; the closing message then names `/bpe:plan --archive` as the next step.
-In full and section runs the list holds every owner item the final sweep reported, including ones already recorded as bullets in the notes file; in step mode it holds the step's own `info` findings.
+In full and section runs the list holds every owner item the final sweep reported, including ones already recorded as bullets in the notes file; in step mode it holds the owner items the step's finalize added to the notes file.
 When there are none, the list is the line `Needs you: nothing.`
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
 

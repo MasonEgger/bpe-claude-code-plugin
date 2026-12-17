@@ -138,7 +138,7 @@ At the end of a full or section run, `final-validator` sweeps the whole branch d
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
 A sweep that ends clean with new info findings (owner items), or with bullets that no longer hold (the `Dropped bullets:` list), commits the notes file change in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `info` is owner-only and needs an `owner_reason`; a defect the run introduced, or whose fix is small, is at least a `warn` and is fixed in the pass that finds it.
-Executor reports carry a `Known-defects:` line, and a finished run ends with a `Needs you` list, with nothing filed: every owner item the final sweep reported (bullets already in the notes file included), or in step mode the step's own `info` findings.
+Executor reports carry a `Known-defects:` line, and a finished run ends with a `Needs you` list, with nothing filed: every owner item the final sweep reported (bullets already in the notes file included), or in step mode the owner items the step's finalize added to the notes file.
 The closing message then names `/bpe:plan --archive` as the next step.
 `goal.md` is capped at 4,000 characters, which is why the template stays thin.
 

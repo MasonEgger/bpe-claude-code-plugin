@@ -260,7 +260,7 @@ The evaluator reads only the parent transcript, and the parent sees only the exe
 ## Orchestrator verification
 
 After a `finalize` dispatch returns, the orchestrator verifies it against the reported SHA, never HEAD.
-The checks (a to d) and the stop behavior are listed once, in `references/validator-protocol.md` "### Per Turn" step 7.
+The checks (a, c, and d) and the stop behavior are listed once, in `references/validator-protocol.md` "### Per Turn" step 7.
 
 ## Hard rules (shared with validator-protocol.md)
 
@@ -297,7 +297,7 @@ The procedures reference markdown files at `${CLAUDE_PLUGIN_ROOT}/skills/*/SKILL
 Do NOT attempt to invoke the corresponding slash command (e.g. `/bpe:execute-plan`, `/bpe:session-summary`, `/bpe:commit-message`).
 You are a subagent with no user-input channel; slash commands cannot be invoked from here.
 If a procedure step says "use the X tool" or "run command Y", do that directly.
-If it says "ask the user" (execute-plan steps 6, 8, 10, and 12 do this), see the "No user questions" invariant above.
+If it says "ask the user" (execute-plan steps 6, 8, 10, 11, and 13 do this; a lesson that step 11 would propose is held for finalize, which records it as an owner item), see the "No user questions" invariant above.
 
 ### Implement Procedure
 
@@ -308,7 +308,7 @@ The dispatch prompt names the batch's steps.
    Run `git status --short`.
    Abort with `Failure:` if non-empty, and echo the offending output.
    A dirty tree at implement start means the prior batch did not finalize, or the orchestrator broke the sequential-dispatch rule.
-   A `Report return:` line skips this step and step 7, and skips step 3's todo check-off; fix what the script named, then rerun steps 5 to 8 (see "Per-mode additions", Report return).
+   A `Report return:` line skips this step and step 5, and skips step 3's todo check-off; fix what the script named, then rerun steps 6 to 8 (see "Per-mode additions", Report return).
 2. Branch check.
    Run `git rev-parse --abbrev-ref HEAD`.
    Abort on `main` or `master`.
@@ -316,25 +316,25 @@ The dispatch prompt names the batch's steps.
 3. Loop over the batch's steps in order.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/execute-plan/SKILL.md` and follow its numbered procedure inline for the template shape the step declares (Feature RED/GREEN/REFACTOR, or Task Scope/Tooling/Do/Verify/Document), executing the sub-steps as written in plan.md.
    Run the step's Verify and the fence check, and check off the step in todo.md, before starting the next step.
-   A Verify equal to the `Test:` command, or a step with no Verify, is not run here: the recorded `run-tests` run in step 5 is its single run (Hard invariants).
+   A Verify equal to the `Test:` command, or a step with no Verify, is not run here: the recorded `run-tests` run in step 6 is its single run (Hard invariants).
    Where execute-plan says to run the tests or to verify that they pass, that recorded run is the one run.
    The fence check is execute-plan step 8, which checks the diff against spec.md's fences (Invariants, Non-goals, Deferred).
    Where that step says to stop and ask the user, abort with `Failure:` naming the fence and the files.
    Never work around a fence.
 4. Branch re-check (defense in depth).
    Abort on `main` or `master`.
-5. Run the self-check ("### Self-Check"): its edits and its linters, with any fix they need, come first.
+5. Deviations log, before the recorded test run, because the notes file is committed and an edit after that run changes the tree it recorded.
+   If your work in step 3 deviated from plan.md's prescription for a step (edge case, blocked path, better approach found mid-work), append an entry to the notes file (`.ai-sessions/notes.md`) under `## Deviations`, in the format "## Notes File (notes.md)" of `session-management.md` gives.
+   Skip it when execute-plan step 11 already wrote the entry during step 3, and when there is no deviation; in both cases do not touch the file.
+   Create the file and the section if they do not exist.
+   The file is committed: `finalize` stages it when it changed.
+6. Run the self-check ("### Self-Check"): its edits and its linters, with any fix they need, come first.
    Then run the dispatch's `Test:` command through `goal-state.py run-tests` (see the Hard invariants).
    Abort with `Failure:` if the exit code is not 0; never hand a red diff to the validator.
    An edit after the recorded run means the tests run again, because `validate-report.py` compares the working tree with the recorded one.
-6. Tree snapshot.
+7. Tree snapshot.
    Run `git diff --shortstat` and capture the output and the test result for the report.
-7. Deviations log.
-   If your work in step 3 deviated from plan.md's prescription for a step (edge case, blocked path, better approach found mid-work), append an entry to the notes file (`.ai-sessions/notes.md`) under `## Deviations`, in the format "## Notes File (notes.md)" of `session-management.md` gives.
-   If there is no deviation, skip, and do not touch the file.
-   Create the file and the section if they do not exist.
-   The file is committed: `finalize` stages it when it changed.
-8. Pipe the report through `validate-report.py --test-cmd "<command>"`, the last step before you send it, and repair until it exits 0 (a repair that edits the tree reruns step 5).
+8. Pipe the report through `validate-report.py --test-cmd "<command>"`, the last step before you send it, and repair until it exits 0 (a repair that edits the tree reruns step 6).
    Emit the `Implement-Report` block.
    Do not commit.
    Do not push.
@@ -369,7 +369,7 @@ Numbered steps, run in order.
    If the tests go red, fix forward within reason.
    If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
    Defer a finding the same way when its fix would break what the plan step says or a spec fence, with the conflict as the reason: never apply such a fix, and never leave the finding out of the report.
-   When a fix departs from what plan.md prescribes for the step, append a deviation entry to the notes file as "### Implement Procedure" step 7 says.
+   When a fix departs from what plan.md prescribes for the step, append a deviation entry to the notes file as "### Implement Procedure" step 5 says.
 4. Run the self-check ("### Self-Check"), evidence reruns included.
    Then the final test run: the dispatch's `Test:` command through `goal-state.py run-tests`.
    Tests MUST be green; if not, return `Failure:` with the test output.

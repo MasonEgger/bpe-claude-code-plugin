@@ -899,3 +899,11 @@ def test_old_records_pathspecs_match_only_top_level_summaries_and_archive_copies
 
     assert listed(commands[0]) == {".ai-sessions/session-1.md"}
     assert listed(commands[1]) == {".ai-sessions/slug/plan.md", ".ai-sessions/slug/todo.md"}
+
+
+def test_the_implement_procedure_logs_deviations_before_the_recorded_test_run() -> None:
+    body = EXECUTOR_PROTOCOL_TEXT.split("\n### Implement Procedure\n", 1)[1].split("\n### Fix Procedure\n", 1)[0]
+    deviations = body.index("Deviations log")
+    recorded_run = body.index("Run the self-check")
+
+    assert deviations < recorded_run
