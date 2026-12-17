@@ -836,3 +836,66 @@ def test_regen_flag_items_defer_to_the_early_exit() -> None:
     flags = skill_text("plan").split("### Archive routine", 1)[0]
 
     assert "unless the routine ended early" in flags
+
+
+def old_records_section() -> str:
+    text = skill_text("retrofit")
+    assert "## Old Records (resync only)" in text
+    return text.split("## Old Records (resync only)", 1)[1]
+
+
+def test_retrofit_has_an_old_records_section_with_both_counting_patterns() -> None:
+    section = old_records_section()
+
+    assert "git ls-files ':(glob).ai-sessions/session-*.md'" in section
+    assert (
+        "git ls-files ':(glob).ai-sessions/*/plan.md' ':(glob).ai-sessions/*/todo.md'"
+        " ':(exclude).ai-sessions/research/*' ':(exclude).ai-sessions/handoffs/*'"
+        " ':(exclude).ai-sessions/retro/*'"
+    ) in section
+
+
+def test_old_records_cleanup_commits_nothing_and_leaves_the_kept_files_alone() -> None:
+    section = old_records_section()
+
+    assert "commits nothing" in section
+    assert "lessons.md" in section
+    assert "accomplishment.md" in section
+    assert "git rm" in section
+
+
+def test_old_records_pathspecs_match_only_top_level_summaries_and_archive_copies(tmp_path: Path) -> None:
+    import re
+    import shlex
+    import subprocess
+
+    commands = re.findall(r"`(git ls-files [^`]+)`", old_records_section())
+    assert len(commands) == 2
+    files = [
+        ".ai-sessions/session-1.md",
+        ".ai-sessions/session-y/z.md",
+        ".ai-sessions/slug/plan.md",
+        ".ai-sessions/slug/todo.md",
+        ".ai-sessions/slug/sub/todo.md",
+        ".ai-sessions/research/deep/plan.md",
+        ".ai-sessions/research/plan.md",
+        ".ai-sessions/research/todo.md",
+        ".ai-sessions/handoffs/plan.md",
+        ".ai-sessions/handoffs/todo.md",
+        ".ai-sessions/retro/plan.md",
+        ".ai-sessions/retro/todo.md",
+        ".ai-sessions/research/note.md",
+    ]
+    for name in files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+
+    def listed(command: str) -> set[str]:
+        out = subprocess.run(shlex.split(command), cwd=tmp_path, check=True, capture_output=True, text=True)
+        return set(out.stdout.split())
+
+    assert listed(commands[0]) == {".ai-sessions/session-1.md"}
+    assert listed(commands[1]) == {".ai-sessions/slug/plan.md", ".ai-sessions/slug/todo.md"}

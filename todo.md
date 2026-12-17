@@ -18,8 +18,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: Make the Session Summary an On-Request Retro
 - [x] Step 2: Change What Execute-Plan Reads and Records
 - [x] Step 3: Remove the accomplishment Kind From the Renderer
-- [ ] Step 4: Add the Records Cleanup to Resync
-- [ ] Step 5: Teach the Loop Harness the New Finalize
+- [x] Step 4: Add the Records Cleanup to Resync
+- [x] Step 5: Teach the Loop Harness the New Finalize
 
 ## Section 4: Docs and Release
 

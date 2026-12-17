@@ -590,8 +590,9 @@ class TestProject:
     def test_the_gitignore_lists_the_working_files(self, built: tuple[Path, Path]) -> None:
         project, _ = built
         lines = (project / ".gitignore").read_text(encoding="utf-8").splitlines()
-        for name in ("commit-msg.md", "goal.md", ".ai-sessions/implementation-notes.md"):
+        for name in ("commit-msg.md", "goal.md", ".ai-sessions/retro/"):
             assert name in lines
+        assert ".ai-sessions/implementation-notes.md" not in lines
 
     def test_the_plan_and_todo_pass_the_copys_checker(self, built: tuple[Path, Path]) -> None:
         project, copy = built
