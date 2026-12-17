@@ -31,7 +31,7 @@ Then read spec.md's `## Available tooling` section when spec.md exists, for an e
 ## Step 2: Repo Pre-Flight
 
 Offer each missing piece in turn, one AskUserQuestion per piece, and make no change on a no.
-These are the pieces the `/bpe:goal` pre-flight refuses on (items 1, 2, and 4), plus `.ai-sessions/`, which the loop's session summaries write to:
+These are the pieces the `/bpe:goal` pre-flight refuses on (items 1, 2, and 4), plus `.ai-sessions/`, which holds the notes file, decisions, and research:
 
 1. `commit-msg.md` is not in `.gitignore`: offer to append the line.
 2. `goal.md` is not in `.gitignore`: offer to append the line.

@@ -746,3 +746,93 @@ def test_the_needs_you_list_names_one_source_for_step_mode_owner_items() -> None
     assert "Info findings:" not in step_mode
     assert "built from the run's owner items" in section
     assert "built from the `info` findings" not in section
+
+
+SKILLS_DIR = REPO_ROOT / "bpe" / "skills"
+
+
+def skill_text(name: str) -> str:
+    return (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_session_summary_writes_a_retro_and_prompts_for_nothing_else() -> None:
+    text = skill_text("session-summary")
+
+    assert ".ai-sessions/retro/" in text
+    assert "archive" not in text.lower()
+    assert "lessons.md" not in text
+
+
+def test_wtf_wid_reads_no_session_summary() -> None:
+    assert "session-*.md" not in skill_text("wtf-wid")
+
+
+def test_execute_plan_reads_the_notes_file_and_no_summary() -> None:
+    text = skill_text("execute-plan")
+
+    assert ".ai-sessions/notes.md" in text
+    assert "most recent session summary" not in text
+
+
+def test_lessons_skill_does_not_point_at_session_summary() -> None:
+    assert "/bpe:session-summary" not in skill_text("lessons")
+
+
+def test_plan_skill_has_no_accomplishment_render_and_archive_names_the_notes_file() -> None:
+    text = skill_text("plan")
+
+    assert "render-artifact.py accomplishment" not in text
+    assert ".ai-sessions/notes.md" in text
+
+
+def archive_routine_steps() -> tuple[str, str]:
+    routine = skill_text("plan").split("### Archive routine", 1)[1].split("\n6. Proceed to generate", 1)[0]
+    step_4 = routine.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
+    step_5 = routine.split("\n5. ", 1)[1]
+    return step_4, step_5
+
+
+def test_archive_deletes_the_notes_file_only_when_the_fold_in_ran_or_on_an_explicit_yes() -> None:
+    step_4, step_5 = archive_routine_steps()
+
+    assert "only when the fold-in ran" in step_4
+    assert "delete plan.md and todo.md, and `.ai-sessions/notes.md`" not in step_4
+    assert "only on an explicit yes" in step_5
+    assert "no entry is lost" in step_5
+
+
+def test_archive_stops_without_deleting_anything_when_the_fold_in_stops_on_pending_decisions() -> None:
+    step_4, _ = archive_routine_steps()
+
+    assert "decisions-pending.md" in step_4
+    assert "ends early" in step_4
+
+
+def test_archive_flag_handling_reports_a_retired_plan_not_an_archive_location() -> None:
+    assert "Report where the archive landed" not in skill_text("plan")
+
+
+def test_archive_early_exits_end_the_skill_even_with_regen_and_delete_nothing() -> None:
+    text = skill_text("plan")
+    early = text.split("**Ending early.**", 1)[1].split("\n\nDraft a detailed", 1)[0]
+
+    for exit_name in ("declined slug", "`decisions-pending.md`", "declined diff"):
+        assert exit_name in early
+    assert "even with `--regen`" in early
+    assert "skip steps 5 and 6" in early
+    assert "do not report the plan as retired" in early
+    assert "Each deletes nothing" in early
+
+
+def test_archive_steps_point_each_stop_and_decline_at_the_early_exit() -> None:
+    step_4, step_5 = archive_routine_steps()
+
+    assert step_4.count('"Ending early"') == 2
+    assert step_5.startswith("After a confirmed diff")
+    assert "tell the user the notes file was kept" in step_5
+
+
+def test_regen_flag_items_defer_to_the_early_exit() -> None:
+    flags = skill_text("plan").split("### Archive routine", 1)[0]
+
+    assert "unless the routine ended early" in flags

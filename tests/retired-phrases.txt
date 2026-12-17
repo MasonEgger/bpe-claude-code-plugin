@@ -54,3 +54,4 @@ Use `info` sparingly
 Self-check return
 Known-defects return
 Every commit includes a new .ai-sessions/session-
+render-artifact.py accomplishment

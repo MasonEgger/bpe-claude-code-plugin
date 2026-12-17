@@ -1,4 +1,4 @@
-# ABOUTME: Tests for bpe/scripts/render-artifact.py, the renderer for todo.md, goal.md, accomplishment.md, and issues.
+# ABOUTME: Tests for bpe/scripts/render-artifact.py, the renderer for todo.md, goal.md, and issues.
 # ABOUTME: Loads the scripts by path because their hyphenated filenames cannot be imported by name.
 """Tests for the kinds render-artifact.py renders and the drift checks that tie it to the references."""
 
@@ -85,18 +85,6 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 - [ ] Step 1: Ship it
 """
-
-ACCOMPLISHMENT_INPUT = {
-    "title": "Demo",
-    "archived": "2026-11-22",
-    "convergence": "converged",
-    "spec_slice": "The slice.",
-    "what_got_done": ["Built it", "Shipped it"],
-    "deferred": ["Docs: no time"],
-    "decisions": ["Chose stdlib"],
-    "files": ["a.py", "b.py"],
-    "lessons": ["none captured"],
-}
 
 
 def load_script(path: Path, name: str) -> ModuleType:
@@ -381,54 +369,31 @@ class TestGoal:
         assert "test_cmd" in err
 
 
-class TestAccomplishment:
-    def test_full_input_emits_every_template_heading_in_order_with_values(
+class TestRetiredAccomplishmentKind:
+    def test_the_accomplishment_kind_exits_2_and_writes_nothing(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        code, out, _ = run_with_stdin(renderer, "accomplishment", ACCOMPLISHMENT_INPUT, monkeypatch, capsys)
+        monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
 
-        assert code == 0
-        assert out.splitlines()[0] == "# Accomplishment: Demo"
-        assert "**Archived**: 2026-11-22" in out
-        assert "**Convergence**: converged" in out
-        assert "The slice." in out
-        assert [line for line in out.splitlines() if line.startswith("## ")] == [
-            "## Spec Slice",
-            "## What Got Done",
-            "## Deferred or Dropped",
-            "## Notable Decisions",
-            "## Files Touched",
-            "## Lessons Cross-Reference",
-        ]
+        with pytest.raises(SystemExit) as raised:
+            renderer.main(["accomplishment"])
 
-    def test_list_fields_render_one_bullet_per_item(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        assert raised.value.code == 2
+        assert capsys.readouterr().out == ""
+
+    def test_help_lists_the_kinds_todo_goal_and_issue_and_not_accomplishment(
+        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        _, out, _ = run_with_stdin(renderer, "accomplishment", ACCOMPLISHMENT_INPUT, monkeypatch, capsys)
+        with pytest.raises(SystemExit):
+            renderer.main(["--help"])
+        out = capsys.readouterr().out
 
-        assert "- Built it\n- Shipped it\n" in out
-        assert "- a.py\n- b.py\n" in out
+        for kind in ("todo", "goal", "issue"):
+            assert kind in out
+        assert "accomplishment" not in out
 
-    def test_absent_optional_lists_render_none(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        payload = {key: value for key, value in ACCOMPLISHMENT_INPUT.items() if key not in {"deferred", "decisions"}}
-
-        _, out, _ = run_with_stdin(renderer, "accomplishment", payload, monkeypatch, capsys)
-
-        assert "## Deferred or Dropped\n\n- none\n" in out
-        assert "## Notable Decisions\n\n- none\n" in out
-
-    def test_missing_required_field_exits_1_naming_it(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        payload = {key: value for key, value in ACCOMPLISHMENT_INPUT.items() if key != "convergence"}
-
-        code, out, err = run_with_stdin(renderer, "accomplishment", payload, monkeypatch, capsys)
-
-        assert code == 1
-        assert out == ""
-        assert "convergence" in err
+    def test_the_templates_directory_holds_no_accomplishment_file(self) -> None:
+        assert not list((REPO_ROOT / "bpe" / "templates").glob("accomplishment*"))
 
 
 class TestIssue:
