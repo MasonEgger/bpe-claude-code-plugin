@@ -32,7 +32,7 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 4. Attack pass (iteration 1).
    Run the code over the whole branch diff and try to break each new or changed entry point: task 1 of the protocol's "## Final Sweep", under "## Probes and the Scratch Copy".
 5. Unconfirmed work (iteration 1).
-   Check the branch's `## Follow-Ups` bullets, the owner items earlier summaries recorded, against the branch as it stands, dropping each that no longer holds and reporting each that does once as `info` with its `owner_reason` (a `warn` only when its owner reason no longer applies), and read each unconfirmed fix delta: tasks 2 and 3 of the protocol's "## Final Sweep", which also say what to skip.
+   Check the bullets under `## Owner Items` in `.ai-sessions/notes.md`, the owner items the run recorded, against the branch as it stands, dropping each that no longer holds and reporting each that does once as `info` with its `owner_reason` (a `warn` only when its owner reason no longer applies), and read each unconfirmed fix delta: tasks 2 and 3 of the protocol's "## Final Sweep", which also say what to skip.
 
 ## Severity
 

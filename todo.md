@@ -9,9 +9,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The Executor, the Playbook, and the Validators
 
-- [ ] Step 1: Have the Executor Read and Write the Notes File
-- [ ] Step 2: Drop the Summary Check From the Playbook and goal.md
-- [ ] Step 3: Point the Validators at the Notes File
+- [x] Step 1: Have the Executor Read and Write the Notes File
+- [x] Step 2: Drop the Summary Check From the Playbook and goal.md
+- [x] Step 3: Point the Validators at the Notes File
 
 ## Section 3: The Skills
 

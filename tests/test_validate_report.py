@@ -526,6 +526,17 @@ class TestShapeOnly:
         assert "Files:" in capsys.readouterr().err
 
 
+class TestFinalizeHasNoLessons:
+    def test_a_finalize_report_with_no_lessons_line_passes_shape_only(self, repo: Path) -> None:
+        text = make_report("finalize", Lessons=None)
+
+        assert "Lessons:" not in text
+        assert validate(repo, text, "--shape-only") == EXIT_OK
+
+    def test_the_required_fields_do_not_include_lessons(self) -> None:
+        assert "Lessons:" not in FIELDS["finalize"]
+
+
 class TestInput:
     def test_text_that_is_no_report_fails(self, repo: Path) -> None:
         assert validate(repo, "all done, tests pass\n", "--shape-only") == EXIT_PROBLEM

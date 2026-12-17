@@ -1,7 +1,7 @@
 ---
 name: step-executor
 description: |
-  Executes ONE batch of BPE steps (a batch of one is a step) as the worker for /bpe:goal autonomous mode. Operates in one of three modes set by the orchestrator: `implement` (execute the plan step's sub-steps, no commit), `fix` (apply validator findings, no commit), `finalize` (session summary, single commit, push). Backwards-compatible default with no mode argument runs the original bundled flow (implement + finalize in one dispatch).
+  Executes ONE batch of BPE steps (a batch of one is a step) as the worker for /bpe:goal autonomous mode. Operates in one of three modes set by the orchestrator: `implement` (execute the plan step's sub-steps, no commit), `fix` (apply validator findings, no commit), `finalize` (owner items to the notes file, single commit, push). Backwards-compatible default with no mode argument runs the original bundled flow (implement + finalize in one dispatch).
 
   NEVER commit to main/master. NEVER use without a goal-driven parent. For interactive single-step work, use /bpe:execute-plan directly instead of dispatching this agent.
 model: sonnet
@@ -76,7 +76,7 @@ Full contract: `step-executor-protocol.md`.
 
 ## Bundled (backwards compatible)
 
-No `Mode:` line (pre-validator callers): run steps 1-7 of the implement procedure, then steps 1-8 of the finalize procedure, with no validator handoff.
+No `Mode:` line (pre-validator callers): run steps 1-7 of the implement procedure, then steps 1-7 of the finalize procedure, with no validator handoff.
 Flow and the bundled report template: protocol "Backwards-compatible bundled".
 
 ## Return report templates
@@ -136,7 +136,6 @@ Commit:     <short-sha> <subject ≤80 chars>
 Push:       <ok | failed: <reason>>
 Status:     <clean | dirty: <reason>>
 TodoDelta:  <one line per step checked, e.g. "[x] Step 3: Add user model">
-Lessons:    <added: <count> | none>
 Info-findings: <none | <count appended to commit body>>
 Blockers:   <none | <one-line description>>
 ```

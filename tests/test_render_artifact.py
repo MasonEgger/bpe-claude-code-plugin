@@ -334,6 +334,15 @@ class TestGoal:
         assert "also met, for now" not in out
         assert len(out) < 4000
 
+    def test_a_rendered_goal_names_no_session_file_and_keeps_one_commit_per_batch(
+        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, _ = run_with_stdin(renderer, "goal", self.GOAL_INPUT, monkeypatch, capsys)
+
+        assert code == 0
+        assert "session-" not in out
+        assert "is EXACTLY ONE commit" in out
+
     def test_over_the_cap_exits_1_with_the_length_and_empty_stdout(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

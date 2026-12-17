@@ -11,7 +11,7 @@ Executor-specific detail (mode-by-mode invariants, report field semantics, orche
    Dispatches the executor and the validator(s) in the right order.
    Runs the rounds in "## Rounds".
    Never commits, never edits files.
-2. `bpe:step-executor` (worker). Three modes: `implement` (TDD, no commit), `fix` (apply validator findings, no commit), `finalize` (session summary, commit, push). Owns the commit transaction in `finalize` only.
+2. `bpe:step-executor` (worker). Three modes: `implement` (TDD, no commit), `fix` (apply validator findings, no commit), `finalize` (owner items to the notes file, commit, push). Owns the commit transaction in `finalize` only.
 3. `bpe:validator` (QA). Read-only review of the uncommitted diff against MCPs and skills passed in by the orchestrator, and against the spec's fences (see "Spec fences" below). Emits a structured findings block. Never edits, never commits, never dispatches other agents.
 4. `bpe:final-validator` (end-of-run QA). Same read-only shape as `bpe:validator`, dispatched once after the last todo item finalizes, over the whole branch diff (see "Final Sweep"). Never edits, never commits, never dispatches other agents.
 
@@ -48,7 +48,7 @@ Sequential dispatches only; never parallel.
            A confined delta, or a pass-3 warn (reproduced, deferred, or neither), goes to step 6; a `block` verdict, a reproduced or deferred `warn` at pass 1 or 2, or any other delta means iter += 1 and step 4.
 
 6. Send mode=finalize to the implement agent (SendMessage)
-     => Final test run, session summary, commit message, single commit, push.
+     => Final test run, owner items to the notes file, commit message, single commit, push.
 ```
 
 Steps 5 and 6 continue the warm implement agent, which still holds the batch's context.
@@ -95,7 +95,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Otherwise reset per the Recovery of "## Interrupted dispatches" (uncheck the batch's steps, `start-batch <name>`, redo from mode=implement).
    This never fires mid-batch, because this context's own implement dispatch is what it checks for; a clean tree with no dispatch yet is the normal start of a batch.
 3. Read first `- [ ]` in todo.md and resolve its batch per "Batch Line" (the steps sharing its batch name).
-   None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, close with the `Needs you` list per "### The Needs-You List", echo `git log origin/<branch>..HEAD`, stop.
+   None remain => run the final sweep per "Final Sweep" (full and section modes only), then run `<test-cmd>`, close with the `Needs you` list per "### The Needs-You List", echo `git log origin/<branch>..HEAD`, name `/bpe:plan --archive` as the next step after the list, ask nothing, stop.
    In section mode, "none remain" means no `- [ ]` remains under the named section; later sections may still hold unchecked items.
    This also covers the first turn of a resumed run that starts with nothing unchecked, so the sweep is the first dispatch.
 4. Execute one state-machine step from this file against the current batch (turn 1 implement, optional turns 2..K validator + fix, final turn finalize).
@@ -164,7 +164,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    A `warn` round at pass 1 or 2 whose first Fix-Report defers a must-fix finding, or defers a defect the executor found itself, is routed the same way: the finding is still open, so no delta check runs and the next turn dispatches the confirm, with the report's `Deferred:` line as a confirm field.
    A deferral counts when the `Deferred:` line names the `rule` of a `block` or `warn` finding in the saved block; an `info` finding is never a deferral.
    A `Deferred:` entry for a defect the executor found itself counts as a deferral for this routing, in the first report or in a Report return: no delta check, and the next turn dispatches the confirm with the `Deferred:` line; at pass 3 it is carried to finalize as an owner item, in the shape below.
-   When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`) into the finalize dispatch's `Info findings:` block, so the commit body and the summary's `## Follow-Ups` record it.
+   When the batch finalizes with no pass after its last fix round, carry every finding that round still defers (the state's `deferred`) into the finalize dispatch's `Info findings:` block, so the commit body and the notes file's `## Owner Items` record it.
    Such a deferral is an owner item no pass ruled on, so its entry has the shape of every other entry: `owner_reason: decision`, `rule` the finding's rule (`executor-deferred` for a defect the executor found itself, whose `Deferred:` entry names only a file and a reason), the finding's file, and the executor's reason as the message.
    When a pass followed the round, carry nothing from `deferred`: that pass reported the finding again, as `info` when it upheld the deferral, and its block is what finalize receives.
    At pass 3 `Reproduced:` and `Deferred:` change nothing about the route: three passes are the whole loop, so a pass-3 `warn` fix finalizes unconfirmed whatever the lines say, as "### Pass 3, the Last Confirm" describes.
@@ -180,7 +180,6 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Then parse it.
    VERIFY against the reported SHA (NOT HEAD; HEAD is unreliable if anything raced):
    a. git rev-parse HEAD must equal Commit-sha.
-   b. `git show --stat --name-only <sha> | grep -E '^\.ai-sessions/session-.*\.md$'` must be non-empty.
    c. Tests field must indicate exit 0.
    d. Every step of the batch has a `TodoDelta:` line and is checked off in todo.md.
       A `Step: sweep` finalize skips this check (see "Final Sweep").
@@ -313,7 +312,7 @@ Every path that ends a batch or a run, and who acts next.
 | `validate-report.py` exits 2 (a missing argument, a report it cannot read, or a state file, recorded run, or `--repo` it cannot use, Per Turn step 4) | none | Read the stderr message, repair or remove the state file (`goal-state.py path` prints it), then resume. |
 | A second report that fails validate-report.py (Per Turn step 4) | one send-back per dispatch | Read the script's stderr in the Failure block, fix the failing linter, Verify command, or test run, the plan's Linters entry, or the defect it names, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
-| A finalize `Failure:` that is not a test failure (commit hook, push, missing summary) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
+| A finalize `Failure:` that is not a test failure (commit hook, push) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
 | A failed finalize verification (playbook step 7) | none | Read the `BPE rule violation:` details, repair the commit or the todo state, then resume. |
 | A finalize test failure after pass 3 (playbook step 7b) | none | Read the failing test output, fix the code or the test, commit by hand if needed, then resume. |
 | A `block` at the final sweep's pass 3 | none | Read the finding and its evidence in the Failure block, fix it, then resume. |
@@ -323,7 +322,7 @@ Every path that ends a batch or a run, and who acts next.
 | The branch is `main` or `master` | none | Switch to a feature branch, then resume. |
 
 Every failure and checkpoint stop ends the message with its CHECKPOINT: or RESUME block, and nothing follows the block.
-Normal completion (no `- [ ]` left, sweep clean) is not a stop in this table: it closes with the `Needs you` list ("### The Needs-You List"), echoes `git log origin/<branch>..HEAD`, and ends.
+Normal completion (no `- [ ]` left, sweep clean) is not a stop in this table: it closes with the `Needs you` list ("### The Needs-You List"), echoes `git log origin/<branch>..HEAD`, names `/bpe:plan --archive` as the next step, and ends.
 
 ## Rounds
 
@@ -412,14 +411,14 @@ After a finalize-red fix, the batch had reached finalize, so `Previous findings:
 The validator may rerun the failing test under the probe rules in "## Probes and the Scratch Copy" to confirm the finding is resolved; the executor's finalize run stays the gate.
 
 `info` findings never trigger a fix loop.
-They land in two places: the final commit message body, and a `## Follow-Ups` section of the batch's session summary (`session-management.md`, "### Session Summary Template").
-The orchestrator carries them into the finalize dispatch prompt as an `Info findings:` block (a cold finalize dispatch is a fresh context and cannot read earlier validator output; a warm continuation keeps its context, but the block is still passed so the commit body does not depend on it), and the executor appends them to the commit message and writes them to the summary.
+They land in two places: the final commit message body, and the `## Owner Items` section of `.ai-sessions/notes.md` (`session-management.md`, "## Notes File (notes.md)").
+The orchestrator carries them into the finalize dispatch prompt as an `Info findings:` block (a cold finalize dispatch is a fresh context and cannot read earlier validator output; a warm continuation keeps its context, but the block is still passed so the commit body does not depend on it), and the executor appends them to the commit message and writes them to the notes file.
 The block holds the `info` findings of every validator pass of the batch, so one from pass 1 is not lost when pass 2 comes back clean.
 
 An `info` finding needs the owner, so it never starts a fix round and is never applied, even when it rides in a fix dispatch inside the validated findings block.
 A must-fix finding the executor deferred (the Fix-Report's `Deferred:` line) joins the same block when the batch finalizes with no pass after its last fix round, as an owner item in the shape Per Turn step 6 gives, so an open finding is never lost between a report and a commit.
-The `Info findings:` block carries the owner items of every pass of the batch, each with its `owner_reason`; a Follow-Ups bullet that a fix made false is dropped by the sweep's check.
-In step mode no sweep runs, so such a bullet stays in the summary as a record.
+The `Info findings:` block carries the owner items of every pass of the batch, each with its `owner_reason`; an owner item bullet that a fix made false is dropped by the sweep's check.
+In step mode no sweep runs, so such a bullet stays in the notes file as a record.
 The final sweep's `info` findings follow the same rule: no fix round, never applied (see "## Final Sweep").
 
 ## Probes and the Scratch Copy
@@ -473,7 +472,7 @@ The synthesized block takes the next pass number, `iter`+1, and a `block` is nev
 When the finalize followed pass 1, the confirm is pass 3 at most: the validator confirms the fix (Previous findings: the synthesized block), then finalize runs again.
 When the batch is `Tools: none` (`iter` 0), no validator can confirm, so the one fix round is the last: the synthesized block takes pass 3, the `iter` set for it (so a second red finalize stops), its delta goes on `unconfirmed_deltas` (not in step mode), and finalize runs again with `Last verdict: none`.
 When the finalize followed pass 2, the fix round is the last: its delta goes on `unconfirmed_deltas` (not in step mode), and finalize runs again with `Last verdict: warn`, because the executor's own test run is the gate for a test failure.
-Halt the loop with RESUME when the red finalize comes after pass 3, or when the finalize `Failure:` is not a test failure (a commit rejection, a push rejection, a missing session summary, or `open block, not committing`); those cases halt immediately.
+Halt the loop with RESUME when the red finalize comes after pass 3, or when the finalize `Failure:` is not a test failure (a commit rejection, a push rejection, or `open block, not committing`); those cases halt immediately.
 A continuation `Failure: context exhausted` is neither case; it takes the playbook step 4 cold fallback.
 
 ## Final Sweep
@@ -488,7 +487,7 @@ The sweep is an attack pass, and it follows "## Probes and the Scratch Copy" ove
 At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
 
 1. It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
-2. It reads every `## Follow-Ups` section in the summaries added on the branch (`git diff --name-only --diff-filter=A $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- '.ai-sessions/session-*.md'`) and checks each bullet against the branch as it stands.
+2. It reads the bullets under `## Owner Items` in `.ai-sessions/notes.md` (the file may not exist, and then there are none) and checks each bullet against the branch as it stands.
    A bullet that no longer holds is dropped.
    One that still holds is reported once as `info` with its `owner_reason`: owner reasons come first here as everywhere ("## Severity guidance").
    One whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other finding.
@@ -516,24 +515,30 @@ Pipe its findings block through `scripts/validate-findings.py --batch sweep`; ex
 Verdict handling:
 
 - Clean, or only `info`: no fix pass, and an `info` finding is never applied.
-  With no info findings, there is no sweep commit.
-  With info findings, drop each one that is already a bullet in a `## Follow-Ups` section of a summary the branch added, matching on file, rule, and message (or on file, line, and rule when both carry a line).
+  With no info findings and no bullet that no longer holds, there is no sweep commit.
+  With info findings, drop each one that is already a bullet under `## Owner Items` in the notes file, matching on file, rule, and message (or on file, line, and rule when both carry a line).
   Name each dropped finding (file, rule, line) in the orchestrator's closing message.
-  When any remain, dispatch one cold `mode=finalize` with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, the subject "Record final sweep follow-ups", and the remaining findings as an `Info findings:` block.
-  The executor commits a session summary that lists them under `## Follow-Ups`, writes no lesson, and changes no other file.
-  The orchestrator verifies that commit with playbook checks 7a to 7c, as for "Apply final sweep fixes".
-  The orchestrator writes no lesson and no file of its own for them: `.ai-sessions/lessons.md` is written only by a finalize dispatch, and a run whose Finalize-Reports all say `Lessons: none` is complete without one.
+  A bullet the sweep found no longer holding is one with no matching finding in the sweep's pass-1 block, since pass 1 reports each bullet that still holds.
+  A bullet the sweep graded `warn` (its owner reason is gone) and a later pass confirmed fixed counts as no longer holding too.
+  The orchestrator copies each such bullet verbatim into the `Dropped bullets:` list of the sweep finalize, which "Per-mode additions" in `step-executor-protocol.md` defines.
+  The follow-ups commit is made only when one of two things applies: a finding remains that is not yet a bullet, or a bullet no longer holds.
+  When either applies, dispatch one cold `mode=finalize` with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, the subject "Record final sweep follow-ups", the remaining findings as an `Info findings:` block, and the bullets that no longer hold as a `Dropped bullets:` list.
+  The executor changes only the notes file: it adds the new owner items and removes each bullet on the `Dropped bullets:` list.
+  The fixes commit below also removes them.
+  The orchestrator verifies that commit with playbook checks 7a and 7c, as for "Apply final sweep fixes".
+  The orchestrator writes no file of its own for them: `.ai-sessions/notes.md` is written only by an executor dispatch.
 - `block` or `warn` at pass 1 or 2: dispatch `step-executor` with `mode=fix` and the validated findings.
   The dispatch is cold, because no warm agent spans the whole branch.
   A sweep fix's Fix-Report follows the Report check and Report return rules of Per Turn step 4, and the return is a cold dispatch too.
   Then dispatch `bpe:final-validator` again with the iteration incremented and the confirm fields (see "Rounds").
 - Clean after one or more fix passes that changed the tree (`git status --short` is not empty): dispatch one cold `mode=finalize` with `Step: sweep`.
   The subject is "Apply final sweep fixes" and `TodoDelta` is `none`.
-  Carry any `info` findings into that dispatch as an `Info findings:` block.
-  The orchestrator verifies that commit with playbook checks 7a to 7c.
+  Carry any `info` findings into that dispatch as an `Info findings:` block, and any bullets that no longer hold as a `Dropped bullets:` list.
+  The orchestrator verifies that commit with playbook checks 7a and 7c.
   Check 7d is skipped, because the sweep checks off no todo items.
 - Clean after fix passes that changed no file (every finding was deferred, so `git status --short` is empty): there is nothing to commit as a fix, and the sweep ends by the first bullet, with the last pass's `info` findings deduplicated and recorded under "Record final sweep follow-ups".
   When that round was the pass-3 round, its still-deferred entries are recorded with them.
+  Any `Dropped bullets:` list goes in that follow-ups commit too.
 - A `block` at pass 3: Failure with the finding and its evidence, then RESUME.
   A `warn` at pass 3 gets one fix round, then the sweep ends by the same split as the two bullets above: the fixes commit when the round changed the tree, the follow-ups path when it changed nothing.
   No pass follows that round, so every finding it still defers (the state's `deferred`) is an owner item no pass ruled on, in the shape of Per Turn step 6.
@@ -557,18 +562,19 @@ A finished run ends with one list of what only the owner can settle.
 The orchestrator builds it when the run ends, and puts it in the closing message ahead of the `git log origin/<branch>..HEAD` echo.
 The orchestrator files nothing and proposes no issue for any item.
 
-The list is built from the `info` findings of the run's passes, each item once.
+The list is built from the run's owner items, each item once.
 
 - Full and section modes: the `info` findings of the final sweep's passes.
   Pass 1 re-reports every recorded owner item that still holds, and a later pass may add one.
   The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks in `$(git rev-parse --git-dir)/bpe/` before the sweep-over cleanup removes them, so it builds the list first.
   The list also takes every finding the sweep's last fix round still defers when no pass followed it (the state's `deferred`), in the owner-item shape of Per Turn step 6, because no saved block holds it.
-  A `## Follow-Ups` bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.
+  An owner item bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.
   A fresh context after `/clear` finds no `- [ ]` and reruns the sweep, and its pass 1 reports the items again.
-- Step mode has no sweep: the `info` findings of the step's own passes, which are the entries of the finalize dispatch's `Info findings:` block (its `<base>..<head>` pair lines are not findings).
-  The committed summary's `## Follow-Ups` section holds the same entries, so a fresh context reads it from the `Commit:` SHA of the Finalize-Report (`git show --name-only --format= <sha>` names the summary).
+- Step mode has no sweep: the owner items the step's finalize added to `## Owner Items` in `.ai-sessions/notes.md`, a lesson item included (a `<base>..<head>` pair line is not an owner item).
+  The list has that one source in a warm and in a fresh context: the bullets that commit added (`git show <sha> -- .ai-sessions/notes.md`, with `<sha>` from the `Commit:` line of the Finalize-Report).
+  A finding that was already a bullet from an earlier run was listed when that run closed.
 
-An item the sweep reported again is the same item as its bullet in an earlier summary (same file, rule, and message, or same file, line, and rule when both carry a line, as in the verdict handling above), so it is listed one time.
+An item the sweep reported again is the same item as its bullet in the notes file (same file, rule, and message, or same file, line, and rule when both carry a line, as in the verdict handling above), so it is listed one time.
 
 A non-empty list opens with the line `Needs you:` and then one numbered item per owner item, as `<owner_reason>  <file>[:<line>]` and then its message on the next line.
 When there are no owner items, the list is the one line `Needs you: nothing.`
@@ -877,8 +883,8 @@ The orchestrator parses your final block and nothing else; anything outside it i
    Read the changed files in full with the Read tool; the diff alone misses surrounding context that often matters for domain rules.
    `git diff HEAD` leaves out untracked files: run `git status --short` and read every untracked file in full as part of the diff.
    Read spec.md's fences (`## Invariants`, `## Non-goals`, and the `**Deferred:**` list under `## Roadmap / phase log`), skipping any that is absent; "## Spec fences" gives the checks, severities, and `rule` identifiers.
-   Read `.ai-sessions/implementation-notes.md` if it exists.
-   Any `## Step N` section there is a documented mid-step deviation from plan.md: treat it as accepted context, not a finding (format: "implementation-notes.md Format" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`).
+   Read `.ai-sessions/notes.md` if it exists.
+   An entry under `## Deviations` there is a documented deviation from plan.md: treat it as accepted context, not a finding (format: "## Notes File (notes.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`).
 4. Load the consultation tools.
    - For each `MCPs:` entry, use `ToolSearch` with `select:<name>` to load the tool schema.
      A tool that fails to load is recorded in `notes` and emitted as an `mcp-unavailable` finding ("## MCP-unavailable findings"); continue with the rest of the entries.

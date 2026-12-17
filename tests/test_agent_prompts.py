@@ -383,8 +383,9 @@ def per_turn_step(number: str, following: str) -> str:
 def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
     section = needs_you_section()
 
-    assert "Info findings:" in section
-    assert "`## Follow-Ups`" in section
+    assert "`.ai-sessions/notes.md`" in section
+    assert "`## Owner Items`" in section
+    assert "summary" not in section
     assert "git rev-parse --git-dir" in section
 
 
@@ -593,3 +594,155 @@ def test_the_orchestrator_output_list_reads_as_one_list_ending_in_the_dropped_bl
     assert "and does one of these:" in tail
     assert "findings present)," in tail
     assert "once per pass, Per Turn step 5)." in tail
+
+
+def executor_section(heading: str) -> str:
+    return EXECUTOR_PROTOCOL_TEXT.split(f"\n{heading}\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_the_opening_reads_name_the_notes_file_for_every_mode() -> None:
+    section = executor_section("### Opening Reads")
+
+    assert "`.ai-sessions/notes.md`" in section
+    assert "every mode reads it when it exists" in section
+
+
+def test_the_finalize_procedure_writes_owner_items_and_no_summary() -> None:
+    section = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+
+    assert "No session summary is written" in section
+    assert "`## Owner Items`" in section
+    assert "already a bullet there is skipped" in section
+    assert "the notes file is staged when it changed" in section
+    assert "holds no finding" in section
+
+
+def test_the_executor_protocol_never_names_implementation_notes() -> None:
+    assert "implementation-notes.md" not in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_agent_file_has_no_lessons_report_line() -> None:
+    text = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "Lessons:" not in text
+
+
+def test_per_turn_step_7_checks_the_sha_the_tests_and_the_todo_and_no_session_file() -> None:
+    step7 = per_turn_step("7", "7b")
+
+    for letter in ("a", "c", "d"):
+        assert f"\n   {letter}. " in step7, letter
+    assert "\n   b. " not in step7
+    assert "session-" not in step7
+
+
+def test_the_closing_message_names_the_archive_command_after_the_needs_you_list() -> None:
+    step3 = per_turn_step("3", "4")
+
+    assert "`Needs you` list" in step3
+    assert step3.index("`/bpe:plan --archive`") > step3.index("`Needs you` list")
+
+
+def test_the_goal_skill_says_no_commit_includes_a_session_summary() -> None:
+    text = (REPO_ROOT / "bpe" / "skills" / "goal" / "SKILL.md").read_text(encoding="utf-8").lower()
+
+    assert "session summary" not in text
+    assert "session-summary" not in text
+    assert "lessons.md" not in text
+
+
+def test_the_validator_procedure_accepts_a_notes_file_deviation_as_context() -> None:
+    step3 = PROTOCOL_TEXT.split("3. Obtain the diff.", 1)[1].split("\n4. Load the consultation tools.", 1)[0]
+
+    assert "`.ai-sessions/notes.md`" in step3
+    assert "`## Deviations`" in step3
+    assert "accepted context, not a finding" in step3
+    assert "implementation-notes" not in step3
+
+
+def test_the_final_sweep_reads_owner_items_in_the_notes_file_and_no_summary() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+    assert "## Owner Items" in sweep
+    assert "session-*.md" not in sweep
+    assert "Follow-Ups" not in sweep
+    assert "`Dropped bullets:`" in sweep
+
+
+def test_no_validator_file_names_a_session_summary_or_the_old_notes_file() -> None:
+    for agent_file in VALIDATOR_FILES:
+        text = agent_file.read_text(encoding="utf-8")
+        assert "Follow-Ups" not in text
+        assert "implementation-notes" not in text
+        assert "session-*.md" not in text
+    assert "`## Owner Items`" in (AGENTS_DIR / "final-validator.md").read_text(encoding="utf-8")
+    assert "`## Deviations`" in (AGENTS_DIR / "validator.md").read_text(encoding="utf-8")
+
+
+def sweep_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+
+def test_dropped_bullets_are_defined_once_in_the_executor_protocol() -> None:
+    assert EXECUTOR_PROTOCOL_TEXT.count("`Dropped bullets:` is") == 1
+    definition = next(line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if "`Dropped bullets:` is" in line)
+
+    assert "verbatim" in definition
+    assert "orchestrator" in definition
+    assert "`warn`" in definition
+
+
+def test_every_sweep_finalize_removes_the_dropped_bullets_in_both_protocols() -> None:
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+    per_mode = EXECUTOR_PROTOCOL_TEXT.split("- `finalize` with `Step: sweep`", 1)[1].split("\n- `finalize`:", 1)[0]
+
+    assert "Any `Step: sweep` finalize removes each bullet" in finalize
+    assert "Any `Step: sweep` finalize removes each bullet" in per_mode
+    assert "fixes commit" in sweep_section()
+    assert "also removes" in sweep_section()
+
+
+def test_a_clean_tree_sweep_finalize_may_carry_info_findings_or_dropped_bullets() -> None:
+    step1 = EXECUTOR_PROTOCOL_TEXT.split("1. Branch and tree-state check.", 1)[1].split("\n2. Final test run.", 1)[0]
+    per_mode = EXECUTOR_PROTOCOL_TEXT.split("- `finalize` with `Step: sweep`", 1)[1].split("\n- `finalize`:", 1)[0]
+
+    for text in (step1, per_mode):
+        assert "`Info findings:` block or a `Dropped bullets:` list" in text
+    assert "a finding remains that is not yet a bullet, or a bullet no longer holds" in sweep_section()
+
+
+def test_a_bullet_graded_warn_and_fixed_is_dropped_by_the_fixes_finalize() -> None:
+    assert "graded `warn`" in sweep_section()
+    assert "confirmed fixed" in sweep_section()
+    assert "owner item bullet the sweep dropped as no longer holding is not listed" in needs_you_section()
+
+
+def test_step_mode_reads_one_source_for_its_owner_items() -> None:
+    section = needs_you_section()
+    step_mode = section.split("- Step mode has no sweep:", 1)[1].split("\n\nAn item the sweep", 1)[0]
+
+    assert "git show <sha> -- .ai-sessions/notes.md" in step_mode
+    assert "same entries" not in step_mode
+    assert "lesson" in step_mode
+
+
+def test_no_sentence_sends_findings_to_a_summary() -> None:
+    assert "summary's Follow-Ups" not in EXECUTOR_PROTOCOL_TEXT
+    assert "summary's `## Follow-Ups`" not in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_stops_table_names_the_archive_command_in_the_normal_close() -> None:
+    stops = PROTOCOL_TEXT.split("\n## Stops\n", 1)[1].split("\n## Rounds\n", 1)[0]
+
+    assert "`/bpe:plan --archive`" in stops
+
+
+def test_the_needs_you_list_names_one_source_for_step_mode_owner_items() -> None:
+    section = needs_you_section()
+    step_mode = section.split("- Step mode has no sweep:", 1)[1].split("\n\nAn item the sweep", 1)[0]
+
+    assert step_mode.startswith(" the owner items the step's finalize added to `## Owner Items`")
+    assert "a lesson item included" in step_mode
+    assert "Info findings:" not in step_mode
+    assert "built from the run's owner items" in section
+    assert "built from the `info` findings" not in section

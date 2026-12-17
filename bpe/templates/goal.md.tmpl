@@ -5,7 +5,7 @@ READ $plugin_root/references/validator-protocol.md "## Orchestrator Playbook" be
 
 SEQUENTIAL DISPATCHES ONLY. One dispatch at a time (Agent or SendMessage), each sent only after the previous report has returned and its playbook steps have run; never two outstanding. BPE steps share todo.md, git tree, test suite; parallel dispatches corrupt all three. After a dispatch + verification, YOUR TURN ENDS; the /goal evaluator decides if a new turn begins.
 
-Each batch (a batch of one is a step) is EXACTLY ONE commit. No fixups, amends, or --no-verify. Every commit includes a new .ai-sessions/session-*.md. After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD): git rev-parse HEAD equals it, the commit's file list holds a .ai-sessions/session-*.md, Tests shows exit 0. Any Failure (except a finalize test failure before pass 3: playbook 7b; or a continuation `context exhausted`: playbook 4 cold fallback) or rule violation => echo RESUME and STOP.
+Each batch (a batch of one is a step) is EXACTLY ONE commit. No fixups, amends, or --no-verify. After a finalize dispatch, verify against the reported Commit SHA (NOT HEAD): git rev-parse HEAD equals it, Tests shows exit 0. Any Failure (except a finalize test failure before pass 3: playbook 7b; or a continuation `context exhausted`: playbook 4 cold fallback) or rule violation => echo RESUME and STOP.
 
 Hard rules: SEQUENTIAL only. Never /clear or /compact except on CHECKPOINT. On CHECKPOINT, echo it and STOP. Never commit on the subagent's behalf, even on Failure. Stop after 50 successful step completions with "dispatch cap reached" and echo RESUME.
 

@@ -53,3 +53,4 @@ is `info` at most
 Use `info` sparingly
 Self-check return
 Known-defects return
+Every commit includes a new .ai-sessions/session-
