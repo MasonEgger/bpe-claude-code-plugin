@@ -130,9 +130,10 @@ def run_with_stdin(
 def repo_plan_dirs() -> list[Path]:
     """Directories holding a real plan.md and todo.md pair written for this repo.
 
-    The archived 0.7.4 pair is always present; the root pair exists only while a plan is in flight.
+    The 0.7.4 pair is kept as a fixture under tests/fixtures/plans/ and is always present; the root pair
+    exists only while a plan is in flight.
     """
-    dirs = [REPO_ROOT / ".ai-sessions" / "setup-0.7.4"]
+    dirs = [REPO_ROOT / "tests" / "fixtures" / "plans" / "setup-0.7.4"]
     if (REPO_ROOT / "plan.md").is_file():
         dirs.append(REPO_ROOT)
     return dirs
