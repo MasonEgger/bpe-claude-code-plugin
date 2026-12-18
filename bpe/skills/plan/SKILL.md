@@ -20,7 +20,7 @@ Run this check before anything else in this skill, including Tool discovery.
    Fill `<date>` from the file's modification time (`date -r plan.md +%Y-%m-%d`). Fill `N/M` from todo.md's top-level checkbox counts: N is the checked count, M the total. If todo.md is missing, write "no todo.md" in place of "N/M items checked".
 4. `plan.md` present and `--archive` in $ARGUMENTS WITHOUT `--regen`: run the Archive routine below, then STOP; do not generate a fresh plan. The routine says what to tell the user, including when it ends early. `/bpe:plan` generates a fresh plan on a later run when the user is ready.
 5. `plan.md` present and BOTH `--archive` and `--regen` in $ARGUMENTS: run the Archive routine below, then proceed to generate a fresh plan, unless the routine ended early (see "Ending early" in the routine), in which case stop.
-6. `plan.md` present and `--regen` in $ARGUMENTS without `--archive`: delete `plan.md` and `todo.md` at the repo root (`rm -f plan.md todo.md`), then proceed to generate a fresh plan.
+6. `plan.md` present and `--regen` in $ARGUMENTS without `--archive`: when `.ai-sessions/notes.md` exists, list every entry in it and ask one question, whether to discard the plan and these notes, because a discarded plan's deviations and owner items must not be read as the next plan's. On a yes, delete all three (`rm -f plan.md todo.md .ai-sessions/notes.md`) and proceed to generate a fresh plan. On a no, stop and delete nothing, and name `--archive` as the way to place the entries in the spec first. With no notes file, delete `plan.md` and `todo.md` (`rm -f plan.md todo.md`) and proceed to generate a fresh plan.
 
 ### Archive routine
 

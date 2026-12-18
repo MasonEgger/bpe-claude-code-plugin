@@ -492,6 +492,7 @@ At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
    One that still holds is reported once as `info` with its `owner_reason`: owner reasons come first here as everywhere ("## Severity guidance").
    One whose owner reason no longer applies (the fence or plan step that blocked the fix is gone, or the fix has turned out to need no decision) is a `warn` like any other finding.
    A bullet that records a `warn` a confirm upheld as deferred (the fix would break the plan step or a fence) is reported as `info` with `owner_reason: decision`, even when it is small or run-introduced: no fix round can settle it, and it stays recorded for the owner.
+   A lesson bullet (an owner item whose message names a file to edit and the edit; `session-management.md`, "### Keeping a Lesson") that still holds is reported as `info` with `owner_reason: decision`, never graded `warn` and never applied, because the edit needs the owner's yes; it is dropped only when the edit it names has been made.
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
    The `Unconfirmed deltas:` field is `none` or absent when nothing is unconfirmed.

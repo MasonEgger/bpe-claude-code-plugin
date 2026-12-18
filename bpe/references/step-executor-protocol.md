@@ -325,6 +325,7 @@ The dispatch prompt names the batch's steps.
    Abort on `main` or `master`.
 5. Deviations log, before the recorded test run, because the notes file is committed and an edit after that run changes the tree it recorded.
    If your work in step 3 deviated from plan.md's prescription for a step (edge case, blocked path, better approach found mid-work), append an entry to the notes file (`.ai-sessions/notes.md`) under `## Deviations`, in the format "## Notes File (notes.md)" of `session-management.md` gives.
+   Read that section before you write, and copy the entry shape of its example exactly.
    Skip it when execute-plan step 11 already wrote the entry during step 3, and when there is no deviation; in both cases do not touch the file.
    Create the file and the section if they do not exist.
    The file is committed: `finalize` stages it when it changed.

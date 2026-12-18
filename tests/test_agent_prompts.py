@@ -907,3 +907,42 @@ def test_the_implement_procedure_logs_deviations_before_the_recorded_test_run() 
     recorded_run = body.index("Run the self-check")
 
     assert deviations < recorded_run
+
+
+def test_regen_alone_lists_the_notes_entries_and_deletes_the_file_on_one_yes() -> None:
+    flags = skill_text("plan").split("### Archive routine", 1)[0]
+    item = next(line for line in flags.splitlines() if line.startswith("6. "))
+
+    assert "`.ai-sessions/notes.md`" in item
+    assert "list every entry" in item
+    assert "On a no, stop and delete nothing" in item
+
+
+def test_the_notes_lifecycle_names_regen() -> None:
+    section = SESSION_MANAGEMENT_TEXT.split("## Notes File (notes.md)", 1)[1].split("\n## Plan Archives\n", 1)[0]
+    lifecycle = section.split("**Lifecycle.**", 1)[1]
+
+    assert "`/bpe:plan --regen`" in lifecycle
+    assert "The file has no title line" in section
+
+
+def test_the_implement_deviation_step_copies_the_reference_entry_shape() -> None:
+    implement = EXECUTOR_PROTOCOL_TEXT.split("\n### Implement Procedure\n", 1)[1].split("\n### ", 1)[0]
+    step = implement.split("Deviations log", 1)[1]
+
+    assert "copy the entry shape of its example exactly" in step
+
+
+def test_the_sweep_keeps_a_lesson_bullet_for_the_owner() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n## ", 1)[0]
+    task = sweep.split("2. It reads the bullets under `## Owner Items`", 1)[1].split("\n3. ", 1)[0]
+
+    assert "A lesson bullet" in task
+    assert "never graded `warn` and never applied" in task
+
+
+def test_the_deviations_heading_is_retired_as_a_heading_only() -> None:
+    lines = (REPO_ROOT / "tests" / "retired-phrases.txt").read_text(encoding="utf-8").splitlines()
+
+    assert "## Deviations from Plan" in lines
+    assert "Deviations from Plan" not in lines

@@ -194,6 +194,7 @@ Handoffs are **not** auto-read by `/bpe:execute-plan` at startup. The next agent
 `.ai-sessions/notes.md` is the committed record of what a plan's run learned that the plan did not say.
 It has two sections, `## Deviations` and `## Owner Items`, and each section is present only when it has an entry.
 A batch with no entry does not touch the file, and the file does not exist until the first entry.
+The file has no title line: it starts with its first section heading.
 `plan.md` and `todo.md` never carry a deviation or an owner item.
 
 **Deviations.**
@@ -234,6 +235,7 @@ Every executor mode reads it at its opening reads, `bpe:validator` reads it as a
 **Lifecycle.**
 The file is committed with the work that adds to it.
 The Archive routine deletes it after the fold-in (see "Plan Archives").
+`/bpe:plan --regen` deletes it with the plan it belonged to, after listing its entries and one yes, so a discarded plan's entries are never read as the next plan's.
 
 ## Plan Archives
 
