@@ -1,38 +1,45 @@
 # Session Management
 
-This file is the single source of truth for the format and workflow of session artifacts in `.ai-sessions/`. The `/bpe:session-summary`, `/bpe:execute-plan`, and `/bpe:handoff` commands all read it directly via `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`. It also canonically documents spec.md: the full section order (see "Spec Section Order (spec.md)" below) and the `## Starting context`, `## Available tooling`, `## Invariants`, `## Roadmap / phase log`, and `## Goals` sections (each defined in its own section below), which `/bpe:brainstorm` and `/bpe:retrofit` write, and the plan-archive layout that `/bpe:plan --archive` writes (see "Plan Archives (accomplishment.md)" below).
+This file is the single source of truth for the format and workflow of the records in `.ai-sessions/`. The `/bpe:session-summary`, `/bpe:execute-plan`, and `/bpe:handoff` commands, the step-executor, and the validators read it directly via `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`. It also canonically documents spec.md: the full section order (see "Spec Section Order (spec.md)" below) and the `## Starting context`, `## Available tooling`, `## Invariants`, `## Roadmap / phase log`, and `## Goals` sections (each defined in its own section below), which `/bpe:brainstorm` and `/bpe:retrofit` write, and the plan-archive routine that `/bpe:plan --archive` runs (see "Plan Archives" below).
 
 ## Purpose
 
-Track structured session history and accumulated lessons in the project's `.ai-sessions/` directory. Write session summaries after each work session. Maintain `lessons.md` with reusable insights organized in a hybrid chronological/categorical format.
+Keep the few records a repo needs in its `.ai-sessions/` directory: the notes file for a plan's deviations and owner items, the decisions file, research, and short-lived handoffs.
+A retro is written only when the user asks for one.
+`lessons.md` is frozen: it is read and pruned, and nothing appends to it.
 
 ## Directory Structure
 
-All session artifacts live in `.ai-sessions/` at the project root:
+All of these live in `.ai-sessions/` at the project root:
 
-- `.ai-sessions/lessons.md`: accumulated cross-session learnings
+- `.ai-sessions/notes.md`: the committed notes file for the plan in flight (see "Notes File (notes.md)" below)
+- `.ai-sessions/retro/session-{YYYYMMDD}-{HHMM}-{slug}.md`: gitignored retros, written only on request (see "Retro Files" below)
+- `.ai-sessions/lessons.md`: the frozen file of earlier lessons (see "Lessons Learned (lessons.md)" below)
 - `.ai-sessions/decisions.md`: the committed, append-only record of every answer the owner gave in a brainstorm or retrofit (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/decisions-pending.md`: gitignored working file that holds a session's answers until the spec is confirmed (see "Decisions File (decisions.md)" below)
-- `.ai-sessions/session-{YYYYMMDD}-{HHMM}-{slug}.md`: individual session summaries (e.g. `session-20260101-0900-plugin-setup.md`)
+- `.ai-sessions/research/`: research notes
 - `.ai-sessions/handoffs/handoff-{YYYYMMDD}-{HHMM}-{slug}.md`: short-lived forward-looking documents written by `/bpe:handoff` (see "Handoff files" below)
-- `.ai-sessions/implementation-notes.md`: gitignored mid-step deviations log written by `bpe:step-executor` (see "implementation-notes.md Format" below)
-- `.ai-sessions/{slug}/`: one archived plan per directory, written by `/bpe:plan --archive`; holds the retired `plan.md`, `todo.md`, and an `accomplishment.md` (see "Plan Archives (accomplishment.md)" below)
 
-Create the directory with `mkdir -p .ai-sessions` (or `mkdir -p .ai-sessions/handoffs`) if it does not exist.
+Create the directory with `mkdir -p .ai-sessions` (or `mkdir -p .ai-sessions/retro`) if it does not exist.
 
-## Session Summary Files
+## Retro Files
+
+A retro is a look back at one working session.
+`/bpe:session-summary` writes one when the user asks for it.
+No skill, agent, or commit step writes a retro as part of a commit.
+Retros live in `.ai-sessions/retro/`, and that directory is gitignored: the skill adds the line `.ai-sessions/retro/` to `.gitignore` when it is missing and says so.
 
 ### Naming Convention
 
-Files follow the pattern: `session-{timestamp}-{slug}.md`
+Files follow the pattern: `.ai-sessions/retro/session-{timestamp}-{slug}.md`
 
 - **Timestamp**: Generate via `date +%Y%m%d-%H%M`. Do not substitute `date` invocations or shell time variables.
 - **Slug**: 2-3 word kebab-case description of the session's primary focus. When a session has no clear single focus, use `mixed-work`.
 
-### Session Summary Template
+### Retro Template
 
 ```markdown
-# Session Summary: {Descriptive Title}
+# Retro: {Descriptive Title}
 
 **Date**: {YYYY-MM-DD}
 **Duration**: {approximate duration}
@@ -84,25 +91,6 @@ _Omit this section entirely if the session was not driven by `/goal` / `/bpe:goa
 
 - {Interesting patterns, noteworthy moments, or highlights}
 - ...
-
-## Deviations from Plan
-
-_Optional. Holds the bullets absorbed from `.ai-sessions/implementation-notes.md` for the step the summary covers. Leave this section out when there are none._
-
-- {Plan said / Deviated / Impact, as the notes file records them}
-- ...
-
-## Follow-Ups
-
-_Optional. Leave this section out when the dispatch carried no `Info findings:` block, or when the block holds no finding: a `<base>..<head>` pair line (an unconfirmed delta) is not a finding and gets no bullet. The section holds only owner items, the `info` findings that need the owner (each carries an `owner_reason`). A summary never lists under it something the run could have fixed._
-
-- {<file>[:<line>] (<rule>, <owner_reason>): <message>, one bullet per `info` finding; the final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep", and the final sweep re-reports the bullets that still hold, which feeds the closing `Needs you` list built per `validator-protocol.md` "### The Needs-You List"}
-- ...
-
-## Suggested Skills for Next Session
-
-- {Skill name (e.g. `python:python`): one-line note on why it matters for the likely next step}
-- ...
 ```
 
 ### Goal Context Populating Rule
@@ -116,15 +104,11 @@ Include the **Goal Context** section only when the session was driven by `/goal`
 
 Omit any individual field that's genuinely unknowable. Omit the whole section if no goal ran.
 
-### Suggested Skills Populating Rule
-
-The "Suggested Skills for Next Session" section gives the next `/bpe:execute-plan` run an explicit hint about which skills to invoke at its hardened skill-loading step. Populate it based on what the *next* step needs, not a log of what the current session loaded. Include a skill if the next step will need it (whether or not the current session used it); omit a skill the current session used incidentally if the next step will not need it. For example, if the current session edited Python tooling but the next step is documentation cleanup, omit `python:python` and include only the docs-relevant skills. Omit the section entirely only if the next session genuinely needs no skills.
-
 ## Lessons Learned (lessons.md)
 
 ### Hybrid Format
 
-The `lessons.md` file uses a hybrid structure combining chronological and categorical organization:
+The frozen `lessons.md` file keeps the hybrid structure combining chronological and categorical organization:
 
 - **Recent section**: The 10 most recent lessons, newest first. Provides quick access to fresh insights.
 - **Category sections**: Lessons organized by topic (Python, Testing, Git, Tooling, Architecture, Workflow, Debugging, etc.). Provides lookup by domain.
@@ -133,7 +117,7 @@ Each lesson entry includes a date in parentheses: `- Lesson text (YYYY-MM-DD)`
 
 ### Lessons.md Template
 
-Use this skeleton when initializing a new `lessons.md`. Category sections are created on demand; the template intentionally does not prescribe a fixed set. Categories are flat top-level (`##`) headings; do not nest them under a `## Categories` parent.
+This skeleton describes the shape of an existing `lessons.md`. Category sections are created on demand; the template intentionally does not prescribe a fixed set. Categories are flat top-level (`##`) headings; do not nest them under a `## Categories` parent.
 
 ```markdown
 # Lessons Learned
@@ -155,51 +139,24 @@ Omit categories with zero entries.
 - {Lesson} ({YYYY-MM-DD})
 ```
 
-### Capturing Lessons
+### Keeping a Lesson
 
-When identifying lessons from a session:
-
-1. Focus on **specific, actionable insights**, not generic advice.
-2. Prefer concrete over abstract: "Use `just check` instead of running linters individually" beats "Run linters efficiently".
-3. **Deduplicate** against existing entries; update wording and date if substantially similar.
-4. Keep the Recent section to 10 entries maximum; move older entries to categories only.
-5. Create new category headings as needed; use judgment for the most specific fit.
-
-### Category Guidelines
-
-- Create categories as needed; the list above is a starting point, not exhaustive.
-- A lesson belongs in the most specific applicable category.
-- If a lesson fits multiple categories, pick one; avoid duplicating across categories.
-- Categories with zero entries can be omitted from the file.
-- Common additional categories: Infrastructure, Documentation, Performance, Security, DevOps, Plugin Development.
-
-### Lesson Quality Examples
-
-**Good lessons (specific, actionable):**
-- Use `uv run --script` for standalone Python scripts; no virtualenv needed (2026-02-24)
-- The ruff formatter handles import sorting; no need to configure isort separately (2026-02-25)
-- Always read the most recent `.ai-sessions/` summary before starting execute-plan (2026-02-25)
-- Ansible `--check` flag prevents accidental changes during testing (2026-02-24)
-
-**Bad lessons (too generic, not actionable):**
-- Python is good for scripting
-- Always write tests
-- Use version control
-- Read documentation
+Nothing appends to `lessons.md`.
+A lesson is kept by proposing an edit to the file that acts on it: the project CLAUDE.md, a rules file, or a skill or reference of the project.
+The edit is made only on a yes.
+A goal run has no user to ask, so it records the lesson as an owner item with `owner_reason: decision` whose message names the file and the edit (see "Notes File (notes.md)").
 
 ## Integration with BPE Workflow
 
-### `/bpe:execute-plan` Step 2: Find the Most Recent Summary
+### `/bpe:execute-plan` Startup
 
-Before beginning work in `/bpe:execute-plan`, check whether `.ai-sessions/` exists. If it does, identify the most recent session summary by sorting filenames lexicographically; the embedded `{YYYYMMDD}-{HHMM}` timestamp makes lexicographic order equal chronological order. Do not rely on filesystem mtime, which can be misleading after edits or git operations. Read that summary in full before beginning implementation.
-
-### `/bpe:execute-plan` Step 3: Honor "Suggested Skills for Next Session"
-
-If the latest summary contains a "Suggested Skills for Next Session" section, treat its entries as inputs to the hardened skill-loading step. Invoke those skills in addition to any the agent identifies from the current tech stack; the previous session's recommendation is a hint, not a cap.
+At startup `/bpe:execute-plan` reads plan.md, todo.md, and the notes file when it exists.
+It reads the last five commit subjects (`git log -5 --format='%h %s'`) for orientation only, and it reads no session summary or retro.
+It takes its skills from the project's stack and the `Skills` of the step's `**Tools:**` block.
 
 ### Relationship to `/bpe:handoff`
 
-For mid-session, forward-looking baton passes (handing the conversation to a fresh agent without finishing the current work), use `/bpe:handoff` instead of writing a session summary. Handoffs live in `.ai-sessions/handoffs/` so the next agent can find them without being told a path, but they are **not** durable artifacts. They are intended to be deleted once consumed.
+For mid-session, forward-looking baton passes (handing the conversation to a fresh agent without finishing the current work), use `/bpe:handoff` instead of writing a retro. Handoffs live in `.ai-sessions/handoffs/` so the next agent can find them without being told a path, but they are **not** durable artifacts. They are intended to be deleted once consumed.
 
 ## Handoff files
 
@@ -207,7 +164,7 @@ For mid-session, forward-looking baton passes (handing the conversation to a fre
 
 Handoff files follow the pattern: `.ai-sessions/handoffs/handoff-{timestamp}-{slug}.md`
 
-- **Timestamp**: same `date +%Y%m%d-%H%M` rule as session summaries.
+- **Timestamp**: same `date +%Y%m%d-%H%M` rule as retros.
 - **Slug**: 2-3 word kebab-case description of the focus the next session will pick up. Use `general` if there is no clear single focus.
 
 ### Lifecycle
@@ -218,14 +175,11 @@ Handoffs follow a three-step lifecycle, each step driven by an explicit subcomma
 2. `/bpe:handoff continue`: at the start of the next session, read the document and prime the conversation. This is pure-read; it does not delete the file.
 3. `/bpe:handoff close`: delete the document once the handoff has been picked up and is no longer useful. This is the primary cleanup path.
 
-`/bpe:session-summary` keeps a safety-net scan: at the end of a session, it checks `.ai-sessions/handoffs/` for any leftover `.md` files and prompts the user about cleanup, so stale handoffs do not slip into a commit if `close` was forgotten.
-
 ### Cleanup paths
 
-- **Primary**: `/bpe:handoff close`, explicit deletion after the handoff has been consumed.
-- **Safety net**: `/bpe:session-summary`, end-of-session scan that prompts about any remaining handoffs.
+- `/bpe:handoff close`: explicit deletion after the handoff has been consumed.
 
-In both cases: default to keep on uncertainty; delete only on explicit confirmation.
+Default to keep on uncertainty; delete only on explicit confirmation.
 
 ### Gitignore guidance
 
@@ -233,77 +187,84 @@ In both cases: default to keep on uncertainty; delete only on explicit confirmat
 
 ### Not auto-read
 
-Unlike session summaries, handoffs are **not** auto-read by `/bpe:execute-plan` at startup. The next agent should run `/bpe:handoff continue` to read an existing handoff, then `/bpe:handoff close` once the work has been picked up. If `/bpe:execute-plan` notices a leftover handoff file, it points the user at `/bpe:handoff continue` rather than consuming the file itself.
+Handoffs are **not** auto-read by `/bpe:execute-plan` at startup. The next agent should run `/bpe:handoff continue` to read an existing handoff, then `/bpe:handoff close` once the work has been picked up. If `/bpe:execute-plan` notices a leftover handoff file, it points the user at `/bpe:handoff continue` rather than consuming the file itself.
 
-## implementation-notes.md Format
+## Notes File (notes.md)
 
-`.ai-sessions/implementation-notes.md` is the deviations log: a short-lived scratch file where `bpe:step-executor` Mode: implement records mid-step departures from plan.md, so that context survives to the finalize dispatch (which runs with a fresh context).
+`.ai-sessions/notes.md` is the committed record of what a plan's run learned that the plan did not say.
+It has two sections, `## Deviations` and `## Owner Items`, and each section is present only when it has an entry.
+A batch with no entry does not touch the file, and the file does not exist until the first entry.
+The file has no title line: it starts with its first section heading.
+`plan.md` and `todo.md` never carry a deviation or an owner item.
 
-- **Purpose**: mid-step deviation tracking. When implement work departs from plan.md's prescription (edge case, blocked path, better approach found mid-work), the deviation and its consequence are recorded when they happen instead of dying with the dispatch.
-- **Format**: one `## Step N` heading per affected step, followed by a bullet list: `- Plan said: <what>`, `- Deviated: <what actually happened>`, `- Impact: <consequence>`. Steps with no deviation get no section.
-- **Lifecycle**: created by Mode: implement (its deviations-log step) when the first deviation occurs. Absorbed during Mode: finalize: the session-summary procedure extracts the step's section into a `## Deviations from Plan` section of the session summary, then removes the absorbed section from implementation-notes.md, deleting the file when no sections remain. Gitignored; never staged.
-
-## Plan Archives (accomplishment.md)
-
-`/bpe:plan --archive` retires a finished or superseded plan into `.ai-sessions/<slug>/`.
-`--archive` alone archives and then stops: it preserves the plan without generating a fresh one, and `/bpe:plan` writes a new plan on a later run when you are ready.
-`--archive --regen` archives first and then regenerates in the same run.
-This section is the canonical definition of the archive layout and the accomplishment.md format; the plan skill's Archive routine conforms to it.
-
-### Archive Layout
-
-```
-.ai-sessions/
-  <slug>/                 e.g. init, v1, add-user-auth
-    plan.md
-    todo.md
-    accomplishment.md
-```
-
-- **Slug**: 2-3 word kebab-case, proposed from plan.md's stated goals and the checked todo items (`init` or `v1` for a project's first archive). The user confirms or edits the slug before any file moves.
-- **plan.md / todo.md**: the retired files, moved verbatim from the repo root. Do not edit them during the move.
-- **accomplishment.md**: written fresh at archive time per the template below. It is the durable record of what the plan achieved; the moved files are the raw material.
-The `## Spec Slice` is captured before the Archive routine's fold-in rewrites `## Goals`, because after the fold-in the `Planned (ITEM):` sentences it quotes are gone from the spec.
-
-### accomplishment.md Template
+**Deviations.**
+An entry is a `### <plan section>, Step N` heading followed by three bullets, written when a step departs from plan.md (an edge case, a blocked path, a better approach found mid-work):
 
 ```markdown
-# Accomplishment: {Descriptive Title}
+## Deviations
 
-**Archived**: {YYYY-MM-DD}
-**Convergence**: {converged | partial: N of M items checked | failed: <one-line reason>}
+### Section 2, Step 1
 
-## Spec Slice
-
-{The spec.md slice this plan implemented: copied when short, summarized when long}
-
-## What Got Done
-
-- {Checked todo item or commit subject}
-- ...
-
-## Deferred or Dropped
-
-- {Unchecked item or mid-flight cut, with a one-line reason}
-- ...
-
-## Notable Decisions
-
-- {Mid-execution decision worth remembering, e.g. from session summaries' Deviations from Plan sections}
-- ...
-
-## Files Touched
-
-- {path}
-- ...
-
-## Lessons Cross-Reference
-
-- {Pointer to lessons.md entries captured during this plan, quoted or dated, or "none captured"}
+- Plan said: <what>
+- Deviated: <what actually happened>
+- Impact: <consequence>
 ```
 
-Populate "What Got Done" from todo.md's checked top-level items and the plan's commit subjects (`git log --oneline` over the plan's branch).
-Use "Deferred or Dropped" and "Notable Decisions" sparingly; `render-artifact.py` always writes both headings and renders an absent list as `- none`.
+**Owner items.**
+An owner item is an `info` finding that needs the owner, one bullet each:
+
+```markdown
+## Owner Items
+
+- <file>[:<line>] (<rule>, <owner_reason>): <message>
+```
+
+The section never holds something the run could have fixed.
+A `<base>..<head>` pair line (an unconfirmed delta) is not an owner item and gets no bullet; it goes in the commit body only.
+A lesson is an owner item with `owner_reason: decision` whose message names the file to edit and the edit (see "Keeping a Lesson").
+The final sweep matches a finding to a bullet by the key in `validator-protocol.md` "## Final Sweep", and the closing `Needs you` list is built per `validator-protocol.md` "### The Needs-You List".
+
+**Who writes it.**
+The executor in `implement` and `fix` modes appends the deviations.
+The executor in `finalize` mode appends the owner items.
+`/bpe:execute-plan` appends a deviation for an interactive step.
+
+**Who reads it.**
+Every executor mode reads it at its opening reads, `bpe:validator` reads it as accepted context, the final sweep checks its owner items, and the Archive routine's fold-in reads both sections.
+
+**Lifecycle.**
+The file is committed with the work that adds to it.
+The Archive routine deletes it after the fold-in (see "Plan Archives").
+`/bpe:plan --regen` deletes it with the plan it belonged to, after listing its entries and one yes, so a discarded plan's entries are never read as the next plan's.
+
+## Plan Archives
+
+`/bpe:plan --archive` retires a finished or superseded plan.
+`--archive` alone archives and then stops: it retires the plan without generating a fresh one, and `/bpe:plan` writes a new plan on a later run when you are ready.
+`--archive --regen` archives first and then regenerates in the same run.
+This section is the canonical definition of the Archive routine; the plan skill conforms to it.
+An archive is no directory and no `accomplishment.md`: the routine moves nothing into `.ai-sessions/`.
+Archive directories that earlier releases wrote keep their `accomplishment.md` and `spec-package.md`.
+
+**The routine.**
+
+1. Ask for a slug (2-3 word kebab-case, proposed from plan.md's stated goals and the checked todo items), and let the user confirm or edit it.
+2. For a converged plan, append `- <slug>: <one-line summary>` to `**Shipped:**` in the spec's Roadmap.
+3. Run the fold-in, which edits `## Goals` and `**Upcoming:**` (see "Goals Section (spec.md)") and reads the notes file.
+4. Delete plan.md, todo.md, and `.ai-sessions/notes.md` only after the user confirms the spec diff.
+   A decline leaves all three.
+
+**The fold-in's read of the notes file.**
+Each deviation corrects its Goals entry.
+Each owner item becomes a `Known gap:` sentence or a `**Deferred:**` line, or is dropped by the user's call.
+The skill proposes one of the three for each owner item.
+It lists every notes entry with where it went beside the diff.
+A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the diff.
+
+**A spec with no Feature Status table.**
+The routine skips the fold-in there (see "Spec routes" under "Goals Section (spec.md)"), so no diff places the notes entries.
+The skill lists every notes entry for the user instead, and deletes `.ai-sessions/notes.md` only on an explicit yes after that list.
+Without a yes the file stays, so no entry is lost.
 
 ## Decisions File (decisions.md)
 
@@ -435,7 +396,7 @@ It is the project's rulebook: the constraints that hold across every phase, as o
 spec.md is permanent and edited in place, so its body always describes current intent and never accumulates history.
 This section is the one place the spec points at that history.
 
-- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary> (.ai-sessions/<slug>/)`, oldest first. `**Upcoming:**` holds only specified items: each is a named work item with at least one `Planned (ITEM):` sentence in `## Goals`, and an item with none fails the checker (`upcoming-unplanned`).
+- **Format**: an H2 heading, `## Roadmap / phase log`, followed by three labeled lists. `**Shipped:**` holds one line per archived plan that converged, `- <slug>: <one-line summary>`, oldest first (an entry from an earlier release may end with its archive path). `**Upcoming:**` holds only specified items: each is a named work item with at least one `Planned (ITEM):` sentence in `## Goals`, and an item with none fails the checker (`upcoming-unplanned`).
 An item name holds no backticks, parentheses, or commas (the checker fails it as `upcoming-item-name`), because `Planned (ITEM):` and the Open Work list could not name it.
 The label is spelled `**Upcoming:**` exactly; a Roadmap with no such line fails as `roadmap-upcoming-missing`, because a list under any other label is never read.
 An item is a top-level bullet under that label, written with `- `, `* `, or `+ `.
@@ -444,7 +405,7 @@ An empty list is one bullet, `- none`.
 The user can edit it by hand, and `/bpe:brainstorm` (new-spec mode for the first build's item, merge mode for later changes) and the plan route of `/bpe:gh-issue` add items to it.
 The Archive routine's fold-in removes an item when its plan converged. `**Deferred:**` holds work the project is deliberately not doing now but may do later, one line each as `- <item>: <one-line reason or trigger>`; it is populated by the out-of-scope pass in `/bpe:brainstorm` and `/bpe:retrofit` (user-confirmed) and may read `- none`. At creation, `**Shipped:**` reads `- none yet` unless the repo already has archives.
 - **Placement**: after `## Available tooling`, before `## Goals`.
-- **Purpose**: an index into the plan archives, so a reader finds what each phase built without git archaeology, plus the forward roadmap when the user keeps one. `**Deferred:**` doubles as the backlog of likely future expansions and, together with `## Non-goals`, as the scope fence for every phase: work listed in either is out of scope until the user promotes it into `## Goals`. The Archive routine appends each shipped line; nothing else edits the shipped list.
+- **Purpose**: an index of the plans that converged, so a reader finds what each phase built without git archaeology, plus the forward roadmap when the user keeps one. `**Deferred:**` doubles as the backlog of likely future expansions and, together with `## Non-goals`, as the scope fence for every phase: work listed in either is out of scope until the user promotes it into `## Goals`. The Archive routine appends each shipped line; nothing else edits the shipped list.
 When the Archive routine's fold-in runs, it also edits `**Upcoming:**` and `## Goals` (see "Goals Section (spec.md)").
 The executor and the validator stay fenced out of `spec.md`, so the fold-in is the one post-run reconciliation, and it waits for the user's confirmation.
 

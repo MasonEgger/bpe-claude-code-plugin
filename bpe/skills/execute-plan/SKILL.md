@@ -9,15 +9,17 @@ disable-model-invocation: true
 
 1. Read @plan.md and @todo.md
    - These files complement each other. @todo.md should track the current state of the implementation of @plan.md
-2. Read `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`, the canonical reference for the session-tracking rules used in this step and in step 3 below. Then check for `.ai-sessions/`:
-   1. If the directory doesn't exist, do nothing.
-   2. If the directory exists, identify the most recent session summary per the find-most-recent rule in the reference, and read it in full. The summary contains what work was completed and lessons learned in the previous session.
+2. Read `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`, the canonical reference for the records rules used in this step and in step 11 below.
+   Follow its "### `/bpe:execute-plan` Startup":
+   1. Read `.ai-sessions/notes.md` when it exists, because it holds the plan's deviations and owner items so far.
+      When the file does not exist, skip it.
+   2. Run `git log -5 --format='%h %s'` for orientation only.
    3. If `.ai-sessions/handoffs/` contains any `.md` files, do not consume them here. Mention to the user that `/bpe:handoff continue` is the entry point for picking up a leftover handoff; it reads the file, primes the session, and handles cleanup.
 3. **Invoke relevant skills via the Skill tool**: For the project's tech stack (per CLAUDE.md and @plan.md), invoke each matching skill via the `Skill` tool BEFORE proceeding to step 4. Examples:
    - Python project → invoke `python:python` (or `python` if unscoped)
    - Temporal project → invoke `temporal:temporal-developer`
    - Available skills are listed in the available-skills system reminder.
-   - If the prior session summary read in step 2 contains a "Suggested Skills for Next Session" section, treat its entries as inputs per the rule in the session-management reference loaded in step 2; invoke them in addition to stack-derived skills.
+   - Also invoke the `Skills` listed in the `**Tools:**` block of the step's plan section, in addition to the stack-derived skills.
 
    Bias toward invoking. If a skill plausibly matches the stack, invoke it; double-loading is harmless, skipping is not. Auto-loaded CLAUDE.md rules (e.g. python.md arriving as a system-reminder) are NOT the same as invoking the skill; the skill carries additional toolchain, workflow, and reference guidance that only loads on invocation.
 
@@ -48,5 +50,9 @@ disable-model-invocation: true
     Before you update @todo.md, name to yourself any defect you know of in the step's work: an untested path, a hard-coded value the step should have made real, a case the step's text asks for and the code skips.
     Fix each one first.
     When one cannot be fixed (a spec fence, a decision the plan does not settle), stop, leave the item unchecked, and tell the user what stands and why.
-11. Update @todo.md and mark off the item that was completed
-12. Ask the user if there is anything else they want you to do or review for this session.
+11. **Record what the step taught.**
+    When the step departed from the plan, append a deviation entry to `.ai-sessions/notes.md` in the format of "Notes File (notes.md)" in the reference, creating the file when it does not exist.
+    When the step taught something that would change later work, propose the edit per "### Keeping a Lesson" in the reference, naming the file and the edit, and make it only on a yes.
+    A step with neither touches no file here.
+12. Update @todo.md and mark off the item that was completed
+13. Ask the user if there is anything else they want you to do or review for this session.

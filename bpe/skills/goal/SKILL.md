@@ -25,7 +25,7 @@ Parse `$ARGUMENTS`:
 
 - empty or `full`: autonomous to the end of `todo.md`. **Default.** Use when you trust the plan and have time / quota.
 - `section <name>`: autonomous through one labeled section of `todo.md`. A section is a top-level Markdown heading or an explicit comment block like `<!-- section: foo -->`.
-- `step`: autonomous through ONE step. Rarely the right tool; for a single interactive step, `/bpe:execute-plan` is simpler. Use `step` only when you want the autonomous-mode contracts (SHA verification, session-summary-per-commit, push, validator pass) on a single item without driving it yourself.
+- `step`: autonomous through ONE step. Rarely the right tool; for a single interactive step, `/bpe:execute-plan` is simpler. Use `step` only when you want the autonomous-mode contracts (SHA verification, push, validator pass) on a single item without driving it yourself.
 
 State the routed mode in user-facing text before pre-flight.
 
@@ -111,9 +111,8 @@ Every item in todo.md is checked off; <test-cmd> exits 0 with no failing tests; 
 The sweep clause names the sweep's last pass on purpose.
 A sweep that finds something on its first pass, fixes it, and ends clean on a confirm is a finished sweep (`validator-protocol.md`, "## Final Sweep"), and a clause that only said the sweep was clean lets the `/goal` evaluator hold out for a clean first pass, which a large branch may never give.
 
-No condition names `.ai-sessions/lessons.md`.
-A lesson is written by a finalize dispatch and travels in that batch's commit, so "all commits are pushed" already covers it.
-A clause about lessons would give the orchestrator something it has no way to commit, and an orchestrator that reads it as unmet stops with RESUME after a clean sweep.
+No condition names a record file under `.ai-sessions/`.
+A finalize dispatch commits what it writes there, so "all commits are pushed" already covers it.
 
 ## Step 3: Write the `/goal` Argument to `goal.md`
 
@@ -177,7 +176,6 @@ The state file keeps the run either way, and `/goal @goal.md` resumes it.
    - A `block` at pass 3: read the finding and its evidence, then change the code or rule on the finding; adjust the section's `**Tools:**` block in `plan.md` only when the finding came from a declared tool.
    - Pre-commit hook rejects: fix the hook config, or fix the change so the hook passes.
    - Push fails on auth or upstream: resolve auth, or pull upstream and rebase.
-   - Session-summary missing on finalize verification: bug in the executor; fix the plugin file.
 3. **Restore a clean tree.** Two paths, depending on where the failure landed:
    - **Finalize-stage failure** (commit or push): the work is done. Commit or push it manually. `git commit -S -F commit-msg.md` if the commit was rejected; `git push` if only the push failed.
    - **Implement- or fix-stage failure**: the work is partial and uncommitted. Either `git reset --hard && git clean -fd` to drop it (tracked edits and untracked leftovers both) and let the loop retry the step, or finish the step manually and commit it.

@@ -2,14 +2,13 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-# ABOUTME: Deterministic renderer for the BPE artifacts: todo.md, goal.md, accomplishment.md, and issues.
+# ABOUTME: Deterministic renderer for the BPE artifacts: todo.md, goal.md, and issues.
 # ABOUTME: Fills the string.Template files in bpe/templates/ and writes the result to stdout; exits 1 on bad input.
 """Render a BPE artifact from a template, so a skill never writes its fixed shape freehand.
 
 Usage:
     render-artifact.py todo [--plan PATH] [--output PATH]
     render-artifact.py goal [--output PATH] < input.json
-    render-artifact.py accomplishment [--output PATH] < input.json
     render-artifact.py issue [--output PATH] < input.json
 
 Output goes to stdout, or to the file named by `--output PATH`, which is written only after every input is read.
@@ -30,13 +29,6 @@ Kinds.
                     goal.md, with the absolute plugin root filled in where the playbook path goes.
                     /goal caps its argument at 4000 characters; a longer result prints its length to stderr,
                     exits 1, and writes nothing to stdout.
-    accomplishment  Reads a JSON object from stdin and emits the accomplishment.md that
-                    references/session-management.md "accomplishment.md Template" defines.
-                    Required keys: title, archived, convergence, spec_slice, what_got_done, files, lessons.
-                    Optional keys: deferred, decisions.
-                    A list value (what_got_done, deferred, decisions, files, lessons) renders as one `- ` bullet
-                    per item; a plain string is accepted for any of them and renders as one bullet.
-                    An absent optional list renders as `- none`.
     issue           Reads a JSON object from stdin with the keys title and sections (a map of heading to body)
                     and emits the title line, then each section as a `## ` heading and its body, in the order the
                     numbered list in references/issue-format.md defines.
@@ -75,8 +67,6 @@ ISSUE_FORMAT_PATH = Path(__file__).resolve().parent.parent / "references" / "iss
 ISSUE_SECTION_ITEM = re.compile(r"^\d+\. (.+?) \((required|optional)\)$", re.MULTILINE)
 
 GOAL_KEYS = ("condition", "mode", "test_cmd", "branch")
-ACCOMPLISHMENT_REQUIRED = ("title", "archived", "convergence", "spec_slice", "what_got_done", "files", "lessons")
-ACCOMPLISHMENT_LISTS = ("what_got_done", "deferred", "decisions", "files", "lessons")
 
 
 class RenderError(Exception):
@@ -229,46 +219,6 @@ def render_goal(stream_text: str) -> str:
     return text
 
 
-def bullets(value: object) -> str:
-    """Format a field as `- ` bullets, one per item.
-
-    Args:
-        value: A list of items, a single string, or None for an absent optional list.
-
-    Returns:
-        The bullet lines joined by newlines; `- none` when the value is None or an empty list.
-    """
-    if value is None:
-        return "- none"
-    if isinstance(value, str):
-        items = [value]
-    elif isinstance(value, list):
-        items = list(value)
-    else:
-        items = [str(value)]
-    return "\n".join(f"- {item}" for item in items) if items else "- none"
-
-
-def render_accomplishment(stream_text: str) -> str:
-    """Render accomplishment.md from the archived plan's facts.
-
-    Args:
-        stream_text: The JSON object text from stdin.
-
-    Returns:
-        The accomplishment.md text.
-
-    Raises:
-        RenderError: The JSON is bad or a required key is missing.
-    """
-    data = load_json_object(stream_text, ACCOMPLISHMENT_REQUIRED)
-    fields: dict[str, str] = {key: str(value) for key, value in data.items() if key not in ACCOMPLISHMENT_LISTS}
-    for key in ACCOMPLISHMENT_LISTS:
-        fields[key] = bullets(data.get(key))
-    fields.setdefault("title", "")
-    return Template((TEMPLATES_DIR / "accomplishment.md.tmpl").read_text(encoding="utf-8")).substitute(fields)
-
-
 def render_issue(stream_text: str) -> str:
     """Render a GitHub issue body from a title and its sections.
 
@@ -323,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         The exit code.
     """
     parser = argparse.ArgumentParser(description="Render a BPE artifact from its template.")
-    parser.add_argument("kind", choices=("todo", "goal", "accomplishment", "issue"))
+    parser.add_argument("kind", choices=("todo", "goal", "issue"))
     parser.add_argument("--plan", type=Path, default=Path("plan.md"), help="plan.md path for the todo kind")
     parser.add_argument(
         "--output",
@@ -337,10 +287,8 @@ def main(argv: list[str] | None = None) -> int:
             text = render_todo(args.plan)
         elif args.kind == "goal":
             text = render_goal(sys.stdin.read())
-        elif args.kind == "issue":
-            text = render_issue(sys.stdin.read())
         else:
-            text = render_accomplishment(sys.stdin.read())
+            text = render_issue(sys.stdin.read())
     except RenderError as error:
         print(f"render-artifact.py: {error}", file=sys.stderr)
         return 1

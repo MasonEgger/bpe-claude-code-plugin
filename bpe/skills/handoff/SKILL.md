@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Handoff Command
 
-Manage forward-looking handoff documents that let a fresh agent pick up where the current conversation left off. Handoffs are short-lived and live under `.ai-sessions/handoffs/`; they are not session summaries. For durable, backwards-looking session records, use `/bpe:session-summary` instead.
+Manage forward-looking handoff documents that let a fresh agent pick up where the current conversation left off. Handoffs are short-lived and live under `.ai-sessions/handoffs/`; they are not retros. For a backwards-looking retro of a session, use `/bpe:session-summary` instead.
 
 This command has three subcommands:
 
@@ -36,7 +36,7 @@ Write a handoff document so a fresh agent can continue the current work without 
 
 ## Step 1: Generate the Path
 
-Handoffs live alongside session summaries under `.ai-sessions/`, in a `handoffs/` subdirectory. This keeps them in the project tree (so the next agent can find them without being told a path) while keeping them separable from durable summaries.
+Handoffs live under `.ai-sessions/`, in a `handoffs/` subdirectory. This keeps them in the project tree (so the next agent can find them without being told a path) while keeping them separable from the durable records.
 
 ```bash
 mkdir -p .ai-sessions/handoffs
@@ -80,19 +80,19 @@ Suggested Goal: /bpe:goal section <name>
 or the full pre-built `/goal …` condition if you already know it. Omit this section if the next step needs human judgment, design decisions, or anything a `bpe:step-executor` subagent could not handle on its own. When in doubt, omit; false-positive Suggested Goals waste a run.
 
 ### Suggested Skills for the Next Session
-- List the specific skills the next agent should invoke before starting work, selected by what the next step needs, not a log of what this session loaded. Examples: `python:python`, `temporal:temporal-developer`. Include a skill if the continuation will need it (whether or not the current session used it); omit a skill that was useful this session but is irrelevant to the next step. This matches the populating rule in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`.
+- List the specific skills the next agent should invoke before starting work, selected by what the next step needs, not a log of what this session loaded. Examples: `python:python`, `temporal:temporal-developer`. Include a skill if the continuation will need it (whether or not the current session used it); omit a skill that was useful this session but is irrelevant to the next step.
 - Note project-stack-specific skills that the next step will need, with a one-line reason each.
 
 ### Pointers, Not Content
 - Reference PRDs, plans, ADRs by path.
 - Reference issues and PRs by URL or `gh` invocation.
 - Reference commits and diffs by SHA, branch range, or `git log`/`git diff` invocation.
-- Reference existing session summaries in `.ai-sessions/` by filename.
-- Reference `.ai-sessions/lessons.md` when a relevant cross-session lesson applies: by filename plus the category heading or quoted lesson, not by restating the lesson body.
+- Reference `.ai-sessions/notes.md` when a deviation or owner item bears on the next step, by filename plus the entry heading.
+- Reference `.ai-sessions/lessons.md` when a relevant earlier lesson applies: by filename plus the category heading or quoted lesson, not by restating the lesson body. The file is frozen, so the handoff points at it and never asks the next agent to add to it.
 
 ### Anti-Duplication Rule
 
-Do not duplicate content already captured in other artifacts (PRDs, plans, ADRs, issues, commits, diffs, prior session summaries). Reference them by path or URL instead. The handoff is a pointer index, not a content store. If a fact lives somewhere durable, link to it; only restate things the next session cannot trivially recover.
+Do not duplicate content already captured in other artifacts (PRDs, plans, ADRs, issues, commits, diffs, prior retros). Reference them by path or URL instead. The handoff is a pointer index, not a content store. If a fact lives somewhere durable, link to it; only restate things the next session cannot trivially recover.
 
 ## Step 4: Confirm
 

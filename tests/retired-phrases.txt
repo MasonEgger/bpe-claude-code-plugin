@@ -53,3 +53,14 @@ is `info` at most
 Use `info` sparingly
 Self-check return
 Known-defects return
+Every commit includes a new .ai-sessions/session-
+render-artifact.py accomplishment
+## Deviations from Plan
+Suggested Skills for Next Session
+implementation-notes.md Format
+accomplishment.md Template
+Lessons Cross-Reference
+Capturing Lessons
+Session Summary Template
+summary's Follow-Ups
+Plan Archives (accomplishment.md)

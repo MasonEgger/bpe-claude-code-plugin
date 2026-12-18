@@ -39,7 +39,7 @@ Comparison with the recorded run, unless --shape-only (a Failure block is never 
     and the report's Tests command and exit code must equal it. An Implement-Report
     and a Fix-Report must also match its tree id with the working tree now, so an
     edit made after the recorded run fails. A Finalize-Report is compared on
-    command and exit code only, since the commit and the session summary change the tree.
+    command and exit code only, since the commit changes the tree.
 
 Every problem is printed on stderr, one per line.
 

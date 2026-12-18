@@ -1,4 +1,4 @@
-# ABOUTME: Tests for bpe/scripts/render-artifact.py, the renderer for todo.md, goal.md, accomplishment.md, and issues.
+# ABOUTME: Tests for bpe/scripts/render-artifact.py, the renderer for todo.md, goal.md, and issues.
 # ABOUTME: Loads the scripts by path because their hyphenated filenames cannot be imported by name.
 """Tests for the kinds render-artifact.py renders and the drift checks that tie it to the references."""
 
@@ -16,8 +16,6 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RENDERER_PATH = REPO_ROOT / "bpe" / "scripts" / "render-artifact.py"
 CHECKER_PATH = REPO_ROOT / "bpe" / "scripts" / "check-artifacts.py"
-TEMPLATES_DIR = REPO_ROOT / "bpe" / "templates"
-SESSION_MANAGEMENT_PATH = REPO_ROOT / "bpe" / "references" / "session-management.md"
 ISSUE_FORMAT_PATH = REPO_ROOT / "bpe" / "references" / "issue-format.md"
 
 TWO_SECTION_PLAN = """# Plan: Demo Plan
@@ -88,18 +86,6 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [ ] Step 1: Ship it
 """
 
-ACCOMPLISHMENT_INPUT = {
-    "title": "Demo",
-    "archived": "2026-11-22",
-    "convergence": "converged",
-    "spec_slice": "The slice.",
-    "what_got_done": ["Built it", "Shipped it"],
-    "deferred": ["Docs: no time"],
-    "decisions": ["Chose stdlib"],
-    "files": ["a.py", "b.py"],
-    "lessons": ["none captured"],
-}
-
 
 def load_script(path: Path, name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
@@ -144,9 +130,10 @@ def run_with_stdin(
 def repo_plan_dirs() -> list[Path]:
     """Directories holding a real plan.md and todo.md pair written for this repo.
 
-    The archived 0.7.4 pair is always present; the root pair exists only while a plan is in flight.
+    The 0.7.4 pair is kept as a fixture under tests/fixtures/plans/ and is always present; the root pair
+    exists only while a plan is in flight.
     """
-    dirs = [REPO_ROOT / ".ai-sessions" / "setup-0.7.4"]
+    dirs = [REPO_ROOT / "tests" / "fixtures" / "plans" / "setup-0.7.4"]
     if (REPO_ROOT / "plan.md").is_file():
         dirs.append(REPO_ROOT)
     return dirs
@@ -336,6 +323,15 @@ class TestGoal:
         assert "also met, for now" not in out
         assert len(out) < 4000
 
+    def test_a_rendered_goal_names_no_session_file_and_keeps_one_commit_per_batch(
+        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, _ = run_with_stdin(renderer, "goal", self.GOAL_INPUT, monkeypatch, capsys)
+
+        assert code == 0
+        assert "session-" not in out
+        assert "is EXACTLY ONE commit" in out
+
     def test_over_the_cap_exits_1_with_the_length_and_empty_stdout(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -374,66 +370,31 @@ class TestGoal:
         assert "test_cmd" in err
 
 
-class TestAccomplishment:
-    def test_full_input_emits_every_template_heading_in_order_with_values(
+class TestRetiredAccomplishmentKind:
+    def test_the_accomplishment_kind_exits_2_and_writes_nothing(
         self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        code, out, _ = run_with_stdin(renderer, "accomplishment", ACCOMPLISHMENT_INPUT, monkeypatch, capsys)
+        monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
 
-        assert code == 0
-        assert out.splitlines()[0] == "# Accomplishment: Demo"
-        assert "**Archived**: 2026-11-22" in out
-        assert "**Convergence**: converged" in out
-        assert "The slice." in out
-        assert [line for line in out.splitlines() if line.startswith("## ")] == [
-            "## Spec Slice",
-            "## What Got Done",
-            "## Deferred or Dropped",
-            "## Notable Decisions",
-            "## Files Touched",
-            "## Lessons Cross-Reference",
-        ]
+        with pytest.raises(SystemExit) as raised:
+            renderer.main(["accomplishment"])
 
-    def test_list_fields_render_one_bullet_per_item(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        assert raised.value.code == 2
+        assert capsys.readouterr().out == ""
+
+    def test_help_lists_the_kinds_todo_goal_and_issue_and_not_accomplishment(
+        self, renderer: ModuleType, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        _, out, _ = run_with_stdin(renderer, "accomplishment", ACCOMPLISHMENT_INPUT, monkeypatch, capsys)
+        with pytest.raises(SystemExit):
+            renderer.main(["--help"])
+        out = capsys.readouterr().out
 
-        assert "- Built it\n- Shipped it\n" in out
-        assert "- a.py\n- b.py\n" in out
+        for kind in ("todo", "goal", "issue"):
+            assert kind in out
+        assert "accomplishment" not in out
 
-    def test_absent_optional_lists_render_none(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        payload = {key: value for key, value in ACCOMPLISHMENT_INPUT.items() if key not in {"deferred", "decisions"}}
-
-        _, out, _ = run_with_stdin(renderer, "accomplishment", payload, monkeypatch, capsys)
-
-        assert "## Deferred or Dropped\n\n- none\n" in out
-        assert "## Notable Decisions\n\n- none\n" in out
-
-    def test_missing_required_field_exits_1_naming_it(
-        self, renderer: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        payload = {key: value for key, value in ACCOMPLISHMENT_INPUT.items() if key != "convergence"}
-
-        code, out, err = run_with_stdin(renderer, "accomplishment", payload, monkeypatch, capsys)
-
-        assert code == 1
-        assert out == ""
-        assert "convergence" in err
-
-    def test_template_headings_match_the_session_management_reference(self) -> None:
-        reference = SESSION_MANAGEMENT_PATH.read_text()
-        block = re.search(r"### accomplishment\.md Template\n\n```markdown\n(.*?)\n```", reference, re.DOTALL)
-        assert block is not None
-
-        def headings(text: str) -> list[str]:
-            return [line.split(":")[0] for line in text.splitlines() if line.startswith("#")]
-
-        template = (TEMPLATES_DIR / "accomplishment.md.tmpl").read_text()
-
-        assert headings(template) == headings(block[1])
+    def test_the_templates_directory_holds_no_accomplishment_file(self) -> None:
+        assert not list((REPO_ROOT / "bpe" / "templates").glob("accomplishment*"))
 
 
 class TestIssue:

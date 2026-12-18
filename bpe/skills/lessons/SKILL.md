@@ -1,6 +1,6 @@
 ---
 name: lessons
-description: View, search, and manage accumulated lessons from .ai-sessions/lessons.md
+description: View, search, prune, and promote the lessons in the frozen .ai-sessions/lessons.md
 argument-hint: "[search term | recent | all | categories | prune | promote]"
 model: sonnet
 disable-model-invocation: true
@@ -8,12 +8,13 @@ disable-model-invocation: true
 
 # Lessons Command
 
-View and manage accumulated lessons from `.ai-sessions/lessons.md`.
+View and manage the lessons in `.ai-sessions/lessons.md`.
+The file is frozen: nothing appends to it, and this command only reads it, prunes it, and promotes from it.
 
 ## Behavior
 
 1. Read `.ai-sessions/lessons.md`
-   - If the file does not exist, inform the user: "No lessons file found. Run `/bpe:session-summary` at the end of a session to start capturing lessons."
+   - If the file does not exist, inform the user: "No lessons file found. Lessons are no longer collected in one file."
    - If the file exists, proceed based on arguments.
 
 2. **No arguments** (`/bpe:lessons`): Display the full `## Recent` section and list available categories with their lesson counts.

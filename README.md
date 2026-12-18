@@ -12,7 +12,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | Command | Purpose |
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`), or to merge a change into an existing one as feature entries and Planned sentences |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code and, on one yes, removes the old session summaries and archived plan and todo copies |
 | `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps |
 | `/bpe:execute-plan` | Implement the next unchecked step as written: RED-GREEN-REFACTOR for Feature steps, Scope/Tooling/Do/Verify/Document for Task steps; checks the diff against the spec's fences before marking it done |
 | `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
@@ -23,11 +23,11 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
-| `/bpe:session-summary` | Generate a session recap and capture lessons learned |
+| `/bpe:session-summary` | Write a retro of the session to the gitignored `.ai-sessions/retro/`, only when you ask for one |
 | `/bpe:wtf-wid` | "WTF was I doing?" A fits-on-screen recap of the current session for fast re-entry |
-| `/bpe:lessons` | View, search, and manage accumulated lessons |
+| `/bpe:lessons` | View, search, prune, and promote the lessons in the frozen `lessons.md` |
 
-The loop: Brainstorm a spec through dialogue, Plan it into right-sized steps, Execute one step at a time, then Review and Record lessons for next session.
+The loop: Brainstorm a spec through dialogue, Plan it into right-sized steps, Execute one step at a time, then Review the work and record its deviations and owner items in the notes file.
 Everything else in the table serves that spine.
 The spec is permanent and edited in place; it carries the project's invariants, its non-goals, and the work deferred for later, which together fence every phase.
 On shared repos brainstorm can vendor your own rules into the repo so contributors' agents follow them; the plugin README's "The Spec" and "Vendored Rules" sections have the details.
@@ -53,9 +53,9 @@ The validator is dispatched by the orchestrator, not invoked directly.
 It never edits, never commits, and its findings route back to a `fix` dispatch before the step is allowed to commit.
 The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
-The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in a follow-ups commit.
+The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in the notes file in a follow-ups commit.
 The orchestrator accepts an executor report only when `validate-report.py` passes it, and a validator's findings block only when it carries a `tree` and the dispatch's `batch`.
-A finished run ends with a `Needs you` list, and nothing is filed as an issue: in full and section runs it holds every owner item the final sweep reported (ones already recorded as follow-ups included), and in step mode the step's own `info` findings.
+A finished run ends with a `Needs you` list, and nothing is filed as an issue: in full and section runs it holds every owner item the final sweep reported (ones already recorded in the notes file included), and in step mode the owner items the step's finalize added to the notes file.
 A stop is ended by the user.
 `/bpe:goal` refuses to run on `main`, requires a clean tree, and enforces exactly one commit per batch (a batch of one is a step).
 Full contracts and the loop diagram are in the [plugin README](bpe/README.md#autonomous-mode).

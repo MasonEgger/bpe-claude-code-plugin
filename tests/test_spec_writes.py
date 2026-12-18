@@ -179,7 +179,7 @@ def test_the_reference_states_the_spec_routes_once() -> None:
 def test_plan_has_a_route_for_a_pre_0_7_spec_and_a_table_decides_the_fold_in() -> None:
     text = PLAN.read_text(encoding="utf-8")
     section = slice_from(PLAN, "## What to Plan", re.compile(r"\n## Honor"))
-    fold_in = next(line for line in text.splitlines() if line.startswith("7. Fold the plan into Goals"))
+    fold_in = next(line for line in text.splitlines() if "The fold-in. Run this edit only when" in line)
 
     assert "pre-0.7" in section
     assert "legacy spec" not in fold_in

@@ -27,20 +27,19 @@ The user explicitly cares about the **current** session, not history. Read sourc
 3. **bpe artifacts**: supporting only when they reflect *current* intent, not historical work:
    - `.ai-sessions/handoffs/*.md` (most recent): if present, its focus is a strong signal for `Next`
    - `todo.md`: first unchecked `- [ ]` item, only if it matches what's actually in flight
+   - `.ai-sessions/notes.md`: the plan's deviations and owner items, only when one bears on what is in flight
    - `plan.md` / `spec.md`: pull `Why` if the conversation doesn't already supply it
 4. **MEMORY.md**: only if it adds load-bearing project context the conversation doesn't cover.
-
-**Do not** synthesize a "current session" from `.ai-sessions/session-*.md`. Those are *past* sessions. If you must reference one (cold-start fallback only), label it `prev:` so the user knows it's historical.
 
 ## Cold-Start Fallback
 
 If the current conversation has no substantive content yet (this command is the first or second turn of a fresh session), fall back in this order for `Problem` / `Next`:
 
 1. Most recent handoff in `.ai-sessions/handoffs/`
-2. Most recent `.ai-sessions/session-*.md` (label `prev:`)
+2. `todo.md` and the notes file (`.ai-sessions/notes.md`)
 3. Branch name + last commit subject as a weak signal
 
-When falling back, make the first line of the block: `Source:  no live context (recovered from <handoff|prev session|git>)`.
+When falling back, make the first line of the block: `Source:  no live context (recovered from <handoff|todo|git>)`.
 
 ## Output Template
 

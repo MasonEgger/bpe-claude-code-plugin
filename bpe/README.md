@@ -1,28 +1,28 @@
 # BPE Plugin
 
-Brainstorm-Plan-Execute development workflow with session tracking and lessons learned.
+Brainstorm-Plan-Execute development workflow with a spec that fences each phase, a lean notes file, and on-request retros.
 
 ## Overview
 
-This plugin packages the BPE loop - a structured workflow for building software with Claude Code using test-driven development. It also includes session management for tracking work history and accumulating lessons across sessions.
+This plugin packages the BPE loop - a structured workflow for building software with Claude Code using test-driven development. It also keeps the few records a repo needs: a notes file for a plan's deviations and owner items, a decisions file, and a retro written only when you ask for one.
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question. Records each answer as a decision the spec cites (see "Decisions") |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (and refresh vendored rules), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
-| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to preserve it under `.ai-sessions/` before regenerating, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (refresh vendored rules, and on one yes remove the repo's old session summaries and archived plan and todo copies, leaving `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
+| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to retire it into the spec and stop (no archive directory is written), `--archive --regen` to retire it and then regenerate, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format (imperative title, What Is Wanted, What We Already Know, Acceptance Criteria required) and post it only after confirmation |
 | `/bpe:init` | Fix what `/bpe:goal` pre-flight refuses on, each write behind consent. Not the built-in `/init` |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
-| `/bpe:session-summary` | Generate session recap and capture lessons learned |
+| `/bpe:session-summary` | Write a retro of the session to the gitignored `.ai-sessions/retro/`, only when you ask for one |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
 | `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
-| `/bpe:lessons` | View, search, and manage accumulated lessons |
+| `/bpe:lessons` | View, search, prune, and promote the lessons in the frozen `lessons.md` |
 | `/bpe:wtf-wid` | WTF was I doing? Tight, fits-on-screen recap of the current session for fast re-entry |
 | `/bpe:goal` | Wrap the BPE loop in a `/goal`-driven autonomous run. Pre-flights safety, writes the `/goal` argument to `goal.md`. Run with `/goal @goal.md` |
 
@@ -44,12 +44,12 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 1. **Brainstorm** - Develop a thorough specification through iterative dialogue
 2. **Plan** - Break the spec into right-sized implementation steps: TDD Feature steps for application logic, checklist Task steps for everything else
 3. **Execute** - Implement steps one at a time, following the plan exactly
-4. **Review & Record** - Summarize the session and capture lessons for next time
+4. **Review & Record** - Review the work, record deviations and owner items in the notes file, and write a retro when you want one
 
 ## The Spec
 
 `spec.md` is permanent.
-It describes the project as it behaves today and what is planned, is edited in place as the project evolves, and is never replaced per phase; plans and todos are the per-phase artifacts, archived under `.ai-sessions/<slug>/` when a phase ends.
+It describes the project as it behaves today and what is planned, is edited in place as the project evolves, and is never replaced per phase; plans and todos are the per-phase artifacts, retired into the spec by `/bpe:plan --archive` when a phase ends.
 `/bpe:brainstorm` and `/bpe:retrofit` write the same nine sections in the same order, so `/bpe:plan` consumes either:
 
 | Section | Holds |
@@ -121,12 +121,20 @@ Give a skill a `## Hard Rules` block (bullets only, self-contained, nothing priv
 
 ## Session Management
 
-Session artifacts live in `.ai-sessions/` at the project root:
+Records live in `.ai-sessions/` at the project root:
 
-- **Session summaries** - Individual markdown files capturing what happened each session
-- **lessons.md** - Accumulated cross-session learnings in a hybrid format (recent + categorized)
+- **notes.md** - The committed notes file for the plan in flight: `## Deviations` (where a step departed from the plan) and `## Owner Items` (findings only the owner can settle). Each section exists only when it has an entry, and the file does not exist until the first one.
+  `/bpe:plan --archive` folds it into the spec and deletes it
+- **retro/** - Retros from `/bpe:session-summary`, written only when you ask, and gitignored.
+  No commit, no goal loop, and no other skill writes one
+- **lessons.md** - Earlier cross-session learnings, frozen: `/bpe:lessons` reads, prunes, and promotes them, and nothing appends.
+  A lesson is kept by editing the file that acts on it (the project CLAUDE.md, a rules file, a skill or reference), on your yes.
+  A goal run records it as an owner item instead
+- **decisions.md** - The record of each answer you gave in a brainstorm or retrofit (see "Decisions")
 
-The execute-plan skill automatically reads the most recent session summary for continuity. Format specs and workflow rules live in `references/session-management.md`, which the relevant skills read directly; it is a shared reference document, not a skill of its own.
+Plan archives are no directory and no `accomplishment.md`: `/bpe:plan --archive` moves nothing into `.ai-sessions/`, and archive directories from earlier releases keep the files they hold.
+`/bpe:execute-plan` reads plan.md, todo.md, the notes file when it exists, and the last five commit subjects at startup, and no summary or retro.
+Format specs and workflow rules live in `references/session-management.md`, which the relevant skills read directly; it is a shared reference document, not a skill of its own.
 
 ## Autonomous Mode
 
@@ -152,7 +160,7 @@ flowchart TD
     I -->|"not confined: confirm pass, at most two"| H
     I -->|"confined fix, or a warn at pass 3"| J
     H -->|"block at pass 3"| X["Failure: echo evidence and RESUME, STOP"]
-    G -->|no| J["SendMessage(mode=finalize)<br/>session summary, one commit per batch, push"]
+    G -->|no| J["SendMessage(mode=finalize)<br/>notes file when it changed, one commit per batch, push"]
     H -->|"clean or info-only"| J
     J --> M{"Context at a<br/>threshold?"}
     M -->|"yes"| N["CHECKPOINT: STOP<br/>user runs /clear, then /goal @goal.md"]
@@ -166,7 +174,7 @@ Modes:
 
 - `full` (default): converges only when every item in `todo.md` is checked off, tests pass, and the final sweep's last pass returned clean. The main use case.
 - `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep's last pass returned clean.
-- `step`: converges after one item, with no final sweep. Rarely useful; for a single interactive step, use `/bpe:execute-plan` instead. `step` is here for the case where you want the autonomous-mode contracts (SHA verification, session-summary-per-commit, push) on one item.
+- `step`: converges after one item, with no final sweep. Rarely useful; for a single interactive step, use `/bpe:execute-plan` instead. `step` is here for the case where you want the autonomous-mode contracts (SHA verification, one commit per batch, push) on one item.
 
 Hard guarantees:
 
@@ -207,13 +215,14 @@ The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix 
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.
-The sweep is an attack pass: it runs the code and tries to break each new or changed entry point, reads the `## Follow-Ups` sections of the branch's session summaries, and reads every fix delta that finalized without a confirm.
+The sweep is an attack pass: it runs the code and tries to break each new or changed entry point, checks every bullet under `## Owner Items` in the notes file against the branch as it stands, and reads every fix delta that finalized without a confirm.
 If it reports `block` or `warn`, a cold `mode=fix` dispatch applies them and the sweep reruns, under the same rounds.
 Fixes from the sweep land in one extra commit ("Apply final sweep fixes") with no todo items checked off.
-A sweep that ends clean but reports new `info` findings (owner items) lands them in one extra commit ("Record final sweep follow-ups"): a session summary whose `## Follow-Ups` lists them, and no other file.
-Findings that already appear as Follow-Ups bullets in the branch's summaries (same file, rule, and message, or same file, line, and rule when both carry a line) are dropped first and named in the closing message, and a sweep with nothing left makes no commit.
-A finished run ends with a `Needs you` list, and the orchestrator files nothing for it.
-In full and section runs the list holds every owner item the final sweep reported, including ones already recorded as Follow-Ups bullets; in step mode it holds the step's own `info` findings.
+A sweep that ends clean but reports new `info` findings (owner items) lands them in one extra commit ("Record final sweep follow-ups"): the notes file with the new bullets under `## Owner Items`, and no other file.
+Findings that already appear as bullets in the notes file (same file, rule, and message, or same file, line, and rule when both carry a line) are dropped first and named in the closing message.
+A bullet that no longer holds is removed from the notes file in that commit, through the `Dropped bullets:` list the orchestrator puts in the dispatch, and a sweep with nothing to add or remove makes no commit.
+A finished run ends with a `Needs you` list, and the orchestrator files nothing for it; the closing message then names `/bpe:plan --archive` as the next step.
+In full and section runs the list holds every owner item the final sweep reported, including ones already recorded as bullets in the notes file; in step mode it holds the owner items the step's finalize added to the notes file.
 When there are none, the list is the line `Needs you: nothing.`
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master); in full and section mode `/bpe:goal` pre-flight refuses to start when no default branch exists.
 
@@ -222,7 +231,7 @@ The sweep diffs against `goal-state.py base`, the merge base with the default br
 Three hard contracts the orchestrator enforces:
 
 - **SEQUENTIAL DISPATCHES ONLY.** Exactly one dispatch at a time: either an `Agent` call or a `SendMessage` continuation (of the warm executor, or of the validator for a length-cap resend). In a headless run (`claude -p`) the `/goal` evaluator need not end the turn between dispatches, so one turn can hold several; each is still sent only after the previous report has returned and its playbook steps have run, and never two are outstanding. The Agent tool's standard guidance encourages parallel dispatches for independent work; that guidance does NOT apply here because todo.md items share state (todo.md checkmarks, git state, the test suite). Parallel dispatches corrupt all three. The orchestrator rules forbid parallel dispatches; the subagent has a defense-in-depth pre-flight that aborts on a non-empty `git status --short` (which a concurrent subagent would leave).
-- **Every commit in the loop must include a new `.ai-sessions/session-*.md`.** After each finalize dispatch, the orchestrator parses the `Commit:` SHA from the report and verifies that exact commit (not `HEAD`, which is unreliable if anything raced) contains a session summary. Stops on miss.
+- **A finalize commit is verified by its reported SHA.** After each finalize dispatch, the orchestrator parses the `Commit:` SHA from the report and verifies that exact commit (not `HEAD`, which is unreliable if anything raced) against the report. No per-commit summary file is written: the commit carries the work, the notes file when it changed, and its message. Stops on a mismatch.
 - **Exactly one commit per finalize dispatch, which is one per batch.** No follow-ups, no fixups, no amends, no `--no-verify`. If a subagent discovers something needs fixing after its commit lands, that's a `Failure:`; the orchestrator does NOT make the follow-up.
 
 Put your session into auto mode before pasting so subagent tool calls don't prompt you mid-loop. The exact mechanism depends on your client (TUI users typically toggle this with a keyboard shortcut).
@@ -240,7 +249,7 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
   A 0.7-layout spec is held to hard rules (all nine sections, the Feature Status table, matching Upcoming items and Planned sentences, and status rows that match entries) unless it carries the legacy line `<!-- bpe-spec: legacy -->`, which turns them into warnings.
   Its decision rules (`decision-uncited`, `decision-unknown`, `decisions-format`) read `.ai-sessions/decisions.md`, or the file `--decisions PATH` names.
   `--hard-only` prints only the hard failures.
-- `render-artifact.py`: renders `todo.md`, `goal.md`, `accomplishment.md`, and issue bodies.
+- `render-artifact.py`: renders `todo.md`, `goal.md`, and issue bodies.
 
 ## Model Tiers
 

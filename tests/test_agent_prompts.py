@@ -271,8 +271,104 @@ def test_the_needs_you_list_is_built_from_the_sweeps_info_findings() -> None:
 
 
 @pytest.mark.parametrize("text", [EXECUTOR_PROTOCOL_TEXT, SESSION_MANAGEMENT_TEXT], ids=["executor", "session"])
-def test_follow_ups_bullet_shape_holds_the_owner_reason(text: str) -> None:
+def test_owner_item_bullet_shape_holds_the_owner_reason(text: str) -> None:
     assert FOLLOW_UP_BULLET in text
+
+
+def reference_section(heading: str) -> str:
+    """Return the body of a level-2 section, skipping headings inside code fences."""
+    lines = SESSION_MANAGEMENT_TEXT.split(f"\n{heading}\n", 1)[1].splitlines()
+    body: list[str] = []
+    in_fence = False
+    for line in lines:
+        if line.startswith("```"):
+            in_fence = not in_fence
+        elif line.startswith("## ") and not in_fence:
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def notes_section() -> str:
+    return reference_section("## Notes File (notes.md)")
+
+
+def retro_section() -> str:
+    return reference_section("## Retro Files")
+
+
+def test_the_reference_defines_the_notes_file() -> None:
+    section = notes_section()
+
+    assert "`.ai-sessions/notes.md`" in section
+    for needle in ("## Deviations", "## Owner Items", "- Plan said:", "- Deviated:", "- Impact:"):
+        assert needle in section
+
+
+def test_the_notes_file_owner_item_bullet_has_one_shape_and_a_pair_line_is_not_an_item() -> None:
+    section = notes_section()
+
+    assert "- <file>[:<line>] (<rule>, <owner_reason>): <message>" in section
+    assert "`<base>..<head>` pair line" in section
+    assert "is not an owner item" in section
+
+
+def test_the_notes_file_is_untouched_by_an_empty_batch_and_deleted_at_archive() -> None:
+    section = notes_section()
+
+    assert "does not touch the file" in section
+    assert "deletes it after the fold-in" in section
+
+
+def test_the_notes_file_points_at_the_needs_you_list() -> None:
+    assert "### The Needs-You List" in notes_section()
+
+
+def test_the_reference_defines_the_retro_directory_as_gitignored() -> None:
+    section = retro_section()
+
+    assert "`.ai-sessions/retro/`" in section
+    assert "gitignored" in section
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["## Session Summary Files", "### Suggested Skills Populating Rule", "## implementation-notes.md Format"],
+)
+def test_the_reference_no_longer_has_the_retired_headings(heading: str) -> None:
+    assert f"\n{heading}\n" not in SESSION_MANAGEMENT_TEXT
+
+
+def test_the_directory_structure_lists_the_current_records_and_no_summary() -> None:
+    block = reference_section("## Directory Structure")
+
+    for needle in ("notes.md", "retro/", "decisions.md", "research/", "handoffs/"):
+        assert needle in block
+    top_level = [line for line in block.splitlines() if line.startswith("- `.ai-sessions/session-")]
+    assert top_level == []
+
+
+def test_the_archive_routine_keeps_the_notes_file_when_the_fold_in_is_skipped() -> None:
+    section = reference_section("## Plan Archives")
+
+    assert "**A spec with no Feature Status table.**" in section
+    assert "skips the fold-in" in section
+    assert "lists every notes entry for the user" in section
+    assert "deletes `.ai-sessions/notes.md` only on an explicit yes" in section
+
+
+def test_the_reference_has_no_accomplishment_template() -> None:
+    assert "accomplishment.md Template" not in SESSION_MANAGEMENT_TEXT
+    assert "Archive Layout" not in SESSION_MANAGEMENT_TEXT
+
+
+def test_the_reference_freezes_lessons_and_reads_no_summary_at_startup() -> None:
+    assert "\n### Keeping a Lesson\n" in SESSION_MANAGEMENT_TEXT
+    assert "Capturing Lessons" not in SESSION_MANAGEMENT_TEXT
+    assert "Find the Most Recent Summary" not in SESSION_MANAGEMENT_TEXT
+    startup = SESSION_MANAGEMENT_TEXT.split("### `/bpe:execute-plan` Startup", 1)[1].split("\n### ", 1)[0]
+    assert "notes file" in startup
+    assert "git log -5" in startup
 
 
 def needs_you_section() -> str:
@@ -287,8 +383,9 @@ def per_turn_step(number: str, following: str) -> str:
 def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
     section = needs_you_section()
 
-    assert "Info findings:" in section
-    assert "`## Follow-Ups`" in section
+    assert "`.ai-sessions/notes.md`" in section
+    assert "`## Owner Items`" in section
+    assert "summary" not in section
     assert "git rev-parse --git-dir" in section
 
 
@@ -314,8 +411,8 @@ def test_an_unruled_deferral_is_carried_as_a_decision_owner_item_stated_once() -
     assert "with the executor's reason, so" not in PROTOCOL_TEXT
 
 
-def test_follow_ups_section_is_left_out_when_the_block_holds_only_a_pair_line() -> None:
-    assert "pair line" in SESSION_MANAGEMENT_TEXT.split("## Follow-Ups", 1)[1].split("\n## ", 1)[0]
+def test_no_owner_item_is_written_for_a_block_that_holds_only_a_pair_line() -> None:
+    assert "pair line" in notes_section()
     finalize = EXECUTOR_PROTOCOL_TEXT.split("### Finalize Procedure", 1)[1]
     assert "holds no finding" in finalize
 
@@ -329,11 +426,8 @@ def test_a_sweep_start_removes_the_earlier_sweeps_saved_blocks_before_start_batc
     assert line.index("findings-sweep-*.json") < line.index("goal-state.py start-batch sweep")
 
 
-def test_the_follow_ups_template_does_not_name_its_bullets_as_the_needs_you_source() -> None:
-    template = SESSION_MANAGEMENT_TEXT.split("\n## Follow-Ups\n", 1)[1].split("\n## ", 1)[0]
-
-    assert "### The Needs-You List" in template
-    assert "builds its `Needs you` list from these bullets" not in template
+def test_the_notes_file_does_not_name_its_bullets_as_the_needs_you_source() -> None:
+    assert "builds its `Needs you` list from these bullets" not in notes_section()
 
 
 def recheck_section() -> str:
@@ -500,3 +594,355 @@ def test_the_orchestrator_output_list_reads_as_one_list_ending_in_the_dropped_bl
     assert "and does one of these:" in tail
     assert "findings present)," in tail
     assert "once per pass, Per Turn step 5)." in tail
+
+
+def executor_section(heading: str) -> str:
+    return EXECUTOR_PROTOCOL_TEXT.split(f"\n{heading}\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_the_opening_reads_name_the_notes_file_for_every_mode() -> None:
+    section = executor_section("### Opening Reads")
+
+    assert "`.ai-sessions/notes.md`" in section
+    assert "every mode reads it when it exists" in section
+
+
+def test_the_finalize_procedure_writes_owner_items_and_no_summary() -> None:
+    section = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+
+    assert "No session summary is written" in section
+    assert "`## Owner Items`" in section
+    assert "already a bullet there is skipped" in section
+    assert "the notes file is staged when it changed" in section
+    assert "holds no finding" in section
+
+
+def test_the_executor_protocol_never_names_implementation_notes() -> None:
+    assert "implementation-notes.md" not in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_agent_file_has_no_lessons_report_line() -> None:
+    text = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "Lessons:" not in text
+
+
+def test_per_turn_step_7_checks_the_sha_the_tests_and_the_todo_and_no_session_file() -> None:
+    step7 = per_turn_step("7", "7b")
+
+    for letter in ("a", "c", "d"):
+        assert f"\n   {letter}. " in step7, letter
+    assert "\n   b. " not in step7
+    assert "session-" not in step7
+
+
+def test_the_closing_message_names_the_archive_command_after_the_needs_you_list() -> None:
+    step3 = per_turn_step("3", "4")
+
+    assert "`Needs you` list" in step3
+    assert step3.index("`/bpe:plan --archive`") > step3.index("`Needs you` list")
+
+
+def test_the_goal_skill_says_no_commit_includes_a_session_summary() -> None:
+    text = (REPO_ROOT / "bpe" / "skills" / "goal" / "SKILL.md").read_text(encoding="utf-8").lower()
+
+    assert "session summary" not in text
+    assert "session-summary" not in text
+    assert "lessons.md" not in text
+
+
+def test_the_validator_procedure_accepts_a_notes_file_deviation_as_context() -> None:
+    step3 = PROTOCOL_TEXT.split("3. Obtain the diff.", 1)[1].split("\n4. Load the consultation tools.", 1)[0]
+
+    assert "`.ai-sessions/notes.md`" in step3
+    assert "`## Deviations`" in step3
+    assert "accepted context, not a finding" in step3
+    assert "implementation-notes" not in step3
+
+
+def test_the_final_sweep_reads_owner_items_in_the_notes_file_and_no_summary() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+    assert "## Owner Items" in sweep
+    assert "session-*.md" not in sweep
+    assert "Follow-Ups" not in sweep
+    assert "`Dropped bullets:`" in sweep
+
+
+def test_no_validator_file_names_a_session_summary_or_the_old_notes_file() -> None:
+    for agent_file in VALIDATOR_FILES:
+        text = agent_file.read_text(encoding="utf-8")
+        assert "Follow-Ups" not in text
+        assert "implementation-notes" not in text
+        assert "session-*.md" not in text
+    assert "`## Owner Items`" in (AGENTS_DIR / "final-validator.md").read_text(encoding="utf-8")
+    assert "`## Deviations`" in (AGENTS_DIR / "validator.md").read_text(encoding="utf-8")
+
+
+def sweep_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n### The Needs-You List\n", 1)[0]
+
+
+def test_dropped_bullets_are_defined_once_in_the_executor_protocol() -> None:
+    assert EXECUTOR_PROTOCOL_TEXT.count("`Dropped bullets:` is") == 1
+    definition = next(line for line in EXECUTOR_PROTOCOL_TEXT.splitlines() if "`Dropped bullets:` is" in line)
+
+    assert "verbatim" in definition
+    assert "orchestrator" in definition
+    assert "`warn`" in definition
+
+
+def test_every_sweep_finalize_removes_the_dropped_bullets_in_both_protocols() -> None:
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+    per_mode = EXECUTOR_PROTOCOL_TEXT.split("- `finalize` with `Step: sweep`", 1)[1].split("\n- `finalize`:", 1)[0]
+
+    assert "Any `Step: sweep` finalize removes each bullet" in finalize
+    assert "Any `Step: sweep` finalize removes each bullet" in per_mode
+    assert "fixes commit" in sweep_section()
+    assert "also removes" in sweep_section()
+
+
+def test_a_clean_tree_sweep_finalize_may_carry_info_findings_or_dropped_bullets() -> None:
+    step1 = EXECUTOR_PROTOCOL_TEXT.split("1. Branch and tree-state check.", 1)[1].split("\n2. Final test run.", 1)[0]
+    per_mode = EXECUTOR_PROTOCOL_TEXT.split("- `finalize` with `Step: sweep`", 1)[1].split("\n- `finalize`:", 1)[0]
+
+    for text in (step1, per_mode):
+        assert "`Info findings:` block or a `Dropped bullets:` list" in text
+    assert "a finding remains that is not yet a bullet, or a bullet no longer holds" in sweep_section()
+
+
+def test_a_bullet_graded_warn_and_fixed_is_dropped_by_the_fixes_finalize() -> None:
+    assert "graded `warn`" in sweep_section()
+    assert "confirmed fixed" in sweep_section()
+    assert "owner item bullet the sweep dropped as no longer holding is not listed" in needs_you_section()
+
+
+def test_step_mode_reads_one_source_for_its_owner_items() -> None:
+    section = needs_you_section()
+    step_mode = section.split("- Step mode has no sweep:", 1)[1].split("\n\nAn item the sweep", 1)[0]
+
+    assert "git show <sha> -- .ai-sessions/notes.md" in step_mode
+    assert "same entries" not in step_mode
+    assert "lesson" in step_mode
+
+
+def test_no_sentence_sends_findings_to_a_summary() -> None:
+    assert "summary's Follow-Ups" not in EXECUTOR_PROTOCOL_TEXT
+    assert "summary's `## Follow-Ups`" not in EXECUTOR_PROTOCOL_TEXT
+
+
+def test_the_stops_table_names_the_archive_command_in_the_normal_close() -> None:
+    stops = PROTOCOL_TEXT.split("\n## Stops\n", 1)[1].split("\n## Rounds\n", 1)[0]
+
+    assert "`/bpe:plan --archive`" in stops
+
+
+def test_the_needs_you_list_names_one_source_for_step_mode_owner_items() -> None:
+    section = needs_you_section()
+    step_mode = section.split("- Step mode has no sweep:", 1)[1].split("\n\nAn item the sweep", 1)[0]
+
+    assert step_mode.startswith(" the owner items the step's finalize added to `## Owner Items`")
+    assert "a lesson item included" in step_mode
+    assert "Info findings:" not in step_mode
+    assert "built from the run's owner items" in section
+    assert "built from the `info` findings" not in section
+
+
+SKILLS_DIR = REPO_ROOT / "bpe" / "skills"
+
+
+def skill_text(name: str) -> str:
+    return (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_session_summary_writes_a_retro_and_prompts_for_nothing_else() -> None:
+    text = skill_text("session-summary")
+
+    assert ".ai-sessions/retro/" in text
+    assert "archive" not in text.lower()
+    assert "lessons.md" not in text
+
+
+def test_wtf_wid_reads_no_session_summary() -> None:
+    assert "session-*.md" not in skill_text("wtf-wid")
+
+
+def test_execute_plan_reads_the_notes_file_and_no_summary() -> None:
+    text = skill_text("execute-plan")
+
+    assert ".ai-sessions/notes.md" in text
+    assert "most recent session summary" not in text
+
+
+def test_lessons_skill_does_not_point_at_session_summary() -> None:
+    assert "/bpe:session-summary" not in skill_text("lessons")
+
+
+def test_plan_skill_has_no_accomplishment_render_and_archive_names_the_notes_file() -> None:
+    text = skill_text("plan")
+
+    assert "render-artifact.py accomplishment" not in text
+    assert ".ai-sessions/notes.md" in text
+
+
+def archive_routine_steps() -> tuple[str, str]:
+    routine = skill_text("plan").split("### Archive routine", 1)[1].split("\n6. Proceed to generate", 1)[0]
+    step_4 = routine.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
+    step_5 = routine.split("\n5. ", 1)[1]
+    return step_4, step_5
+
+
+def test_archive_deletes_the_notes_file_only_when_the_fold_in_ran_or_on_an_explicit_yes() -> None:
+    step_4, step_5 = archive_routine_steps()
+
+    assert "only when the fold-in ran" in step_4
+    assert "delete plan.md and todo.md, and `.ai-sessions/notes.md`" not in step_4
+    assert "only on an explicit yes" in step_5
+    assert "no entry is lost" in step_5
+
+
+def test_archive_stops_without_deleting_anything_when_the_fold_in_stops_on_pending_decisions() -> None:
+    step_4, _ = archive_routine_steps()
+
+    assert "decisions-pending.md" in step_4
+    assert "ends early" in step_4
+
+
+def test_archive_flag_handling_reports_a_retired_plan_not_an_archive_location() -> None:
+    assert "Report where the archive landed" not in skill_text("plan")
+
+
+def test_archive_early_exits_end_the_skill_even_with_regen_and_delete_nothing() -> None:
+    text = skill_text("plan")
+    early = text.split("**Ending early.**", 1)[1].split("\n\nDraft a detailed", 1)[0]
+
+    for exit_name in ("declined slug", "`decisions-pending.md`", "declined diff"):
+        assert exit_name in early
+    assert "even with `--regen`" in early
+    assert "skip steps 5 and 6" in early
+    assert "do not report the plan as retired" in early
+    assert "Each deletes nothing" in early
+
+
+def test_archive_steps_point_each_stop_and_decline_at_the_early_exit() -> None:
+    step_4, step_5 = archive_routine_steps()
+
+    assert step_4.count('"Ending early"') == 2
+    assert step_5.startswith("After a confirmed diff")
+    assert "tell the user the notes file was kept" in step_5
+
+
+def test_regen_flag_items_defer_to_the_early_exit() -> None:
+    flags = skill_text("plan").split("### Archive routine", 1)[0]
+
+    assert "unless the routine ended early" in flags
+
+
+def old_records_section() -> str:
+    text = skill_text("retrofit")
+    assert "## Old Records (resync only)" in text
+    return text.split("## Old Records (resync only)", 1)[1]
+
+
+def test_retrofit_has_an_old_records_section_with_both_counting_patterns() -> None:
+    section = old_records_section()
+
+    assert "git ls-files ':(glob).ai-sessions/session-*.md'" in section
+    assert (
+        "git ls-files ':(glob).ai-sessions/*/plan.md' ':(glob).ai-sessions/*/todo.md'"
+        " ':(exclude).ai-sessions/research/*' ':(exclude).ai-sessions/handoffs/*'"
+        " ':(exclude).ai-sessions/retro/*'"
+    ) in section
+
+
+def test_old_records_cleanup_commits_nothing_and_leaves_the_kept_files_alone() -> None:
+    section = old_records_section()
+
+    assert "commits nothing" in section
+    assert "lessons.md" in section
+    assert "accomplishment.md" in section
+    assert "git rm" in section
+
+
+def test_old_records_pathspecs_match_only_top_level_summaries_and_archive_copies(tmp_path: Path) -> None:
+    import re
+    import shlex
+    import subprocess
+
+    commands = re.findall(r"`(git ls-files [^`]+)`", old_records_section())
+    assert len(commands) == 2
+    files = [
+        ".ai-sessions/session-1.md",
+        ".ai-sessions/session-y/z.md",
+        ".ai-sessions/slug/plan.md",
+        ".ai-sessions/slug/todo.md",
+        ".ai-sessions/slug/sub/todo.md",
+        ".ai-sessions/research/deep/plan.md",
+        ".ai-sessions/research/plan.md",
+        ".ai-sessions/research/todo.md",
+        ".ai-sessions/handoffs/plan.md",
+        ".ai-sessions/handoffs/todo.md",
+        ".ai-sessions/retro/plan.md",
+        ".ai-sessions/retro/todo.md",
+        ".ai-sessions/research/note.md",
+    ]
+    for name in files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+
+    def listed(command: str) -> set[str]:
+        out = subprocess.run(shlex.split(command), cwd=tmp_path, check=True, capture_output=True, text=True)
+        return set(out.stdout.split())
+
+    assert listed(commands[0]) == {".ai-sessions/session-1.md"}
+    assert listed(commands[1]) == {".ai-sessions/slug/plan.md", ".ai-sessions/slug/todo.md"}
+
+
+def test_the_implement_procedure_logs_deviations_before_the_recorded_test_run() -> None:
+    body = EXECUTOR_PROTOCOL_TEXT.split("\n### Implement Procedure\n", 1)[1].split("\n### Fix Procedure\n", 1)[0]
+    deviations = body.index("Deviations log")
+    recorded_run = body.index("Run the self-check")
+
+    assert deviations < recorded_run
+
+
+def test_regen_alone_lists_the_notes_entries_and_deletes_the_file_on_one_yes() -> None:
+    flags = skill_text("plan").split("### Archive routine", 1)[0]
+    item = next(line for line in flags.splitlines() if line.startswith("6. "))
+
+    assert "`.ai-sessions/notes.md`" in item
+    assert "list every entry" in item
+    assert "On a no, stop and delete nothing" in item
+
+
+def test_the_notes_lifecycle_names_regen() -> None:
+    section = SESSION_MANAGEMENT_TEXT.split("## Notes File (notes.md)", 1)[1].split("\n## Plan Archives\n", 1)[0]
+    lifecycle = section.split("**Lifecycle.**", 1)[1]
+
+    assert "`/bpe:plan --regen`" in lifecycle
+    assert "The file has no title line" in section
+
+
+def test_the_implement_deviation_step_copies_the_reference_entry_shape() -> None:
+    implement = EXECUTOR_PROTOCOL_TEXT.split("\n### Implement Procedure\n", 1)[1].split("\n### ", 1)[0]
+    step = implement.split("Deviations log", 1)[1]
+
+    assert "copy the entry shape of its example exactly" in step
+
+
+def test_the_sweep_keeps_a_lesson_bullet_for_the_owner() -> None:
+    sweep = PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n## ", 1)[0]
+    task = sweep.split("2. It reads the bullets under `## Owner Items`", 1)[1].split("\n3. ", 1)[0]
+
+    assert "A lesson bullet" in task
+    assert "never graded `warn` and never applied" in task
+
+
+def test_the_deviations_heading_is_retired_as_a_heading_only() -> None:
+    lines = (REPO_ROOT / "tests" / "retired-phrases.txt").read_text(encoding="utf-8").splitlines()
+
+    assert "## Deviations from Plan" in lines
+    assert "Deviations from Plan" not in lines

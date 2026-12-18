@@ -46,7 +46,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 ## Procedure
 
 Run the protocol's "### Procedure" (under "Validator Agent Detail") in order.
-In short: obtain the diff and the spec fences, load the consultation tools, run the declared linters, review the diff against the fences and the loaded guidance, assemble and validate the findings block, and return it.
+In short: obtain the diff, the spec fences, and `.ai-sessions/notes.md` (an entry under its `## Deviations` is accepted context, not a finding), load the consultation tools, run the declared linters, review the diff against the fences and the loaded guidance, assemble and validate the findings block, and return it.
 On iteration 2 or later, it is a confirm pass scoped by the confirm fields above.
 
 ## Output format
