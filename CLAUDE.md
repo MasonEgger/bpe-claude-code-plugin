@@ -59,6 +59,7 @@ The fourth fixture, `linter-use`, plants a defect only a declared linter names: 
 The fifth, `fix-now`, plants one defect the change introduces, one small pre-existing defect in a file the change touches, and one large pre-existing defect in a file it does not: the first two must come back at `warn` or above, and the large one, in `tally/report.py`, is a forbidden entry capped at `info` (any owner reason, or not reported).
 The scorer reads `owner_reason` and `min_severity` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
+`tests/fixtures/plans/setup-0.7.4/` holds the real `plan.md` and `todo.md` of the 0.7.4 release, which the checker and the todo renderer are tested against; a root `plan.md` joins those tests only while a plan is in flight.
 `just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.

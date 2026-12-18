@@ -75,3 +75,5 @@ D-0001 to D-0015 were written by hand on 2026-12-12 and 2026-12-13, because the 
   Answer: All Deferred.
 - D-0033 (2026-12-16): Details: the notes file is `.ai-sessions/notes.md`, committed, and the gitignored implementation-notes.md is retired; the on-request retro writes to a gitignored `.ai-sessions/retro/`; the Upcoming item is `lean records` and ships as 0.7.11; the release also deletes this repo's session summaries and the archived plan.md and todo.md copies. OK?
   Answer: All four as stated.
+- D-0034 (2026-12-17): What should `/bpe:plan --regen` do with `.ai-sessions/notes.md`? Today it deletes plan.md and todo.md and keeps the notes file, so the next plan's executors and validator would read the discarded plan's deviations and owner items as if they were its own.
+  Answer: Show, then delete. `--regen` lists every notes entry, then deletes the notes file with plan.md and todo.md on one yes. A no stops the skill and deletes nothing.
