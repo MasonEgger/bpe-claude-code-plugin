@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: The Test Command Picker
 
-- [ ] Step 1: The test-command Subcommand Picks by the Working Tree
-- [ ] Step 2: The test-command Subcommand Reads a Commit with --rev
+- [x] Step 1: The test-command Subcommand Picks by the Working Tree
+- [x] Step 2: The test-command Subcommand Reads a Commit with --rev
 
 ## Section 2: The Checker Rule and the Findings Exemption
 

@@ -187,6 +187,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
         "check-block",
         "delta",
         "run-tests",
+        "test-command",
     }
 )
 STRAY_FILE = canned_findings.STRAY_FILE

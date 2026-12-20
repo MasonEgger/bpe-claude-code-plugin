@@ -19,6 +19,7 @@ Usage:
     goal-state.py [--state PATH] run-tests -- "COMMAND"
     goal-state.py [--state PATH] check-block FILE
     goal-state.py [--state PATH] delta BASE HEAD --findings FILE [--bound N]
+    goal-state.py [--state PATH] test-command --full "COMMAND" [--rev SHA]
 
 tree
     Print a tree id for the working tree, untracked files included and ignored
@@ -93,6 +94,18 @@ delta
     Otherwise prints
     {"confined": false, "reasons": [...]} with one reason per failing rule.
     A binary file counts as over the bound. Exit code 0 either way.
+test-command
+    Print the test command for the current changes. It only reads: no state, file,
+    or index changes. spec.md's "## Available tooling" section (outside a code
+    fence) may hold "**Quick command:**" and "**Full command paths:**" lines. The
+    quick command is printed only when both lines are present, the state's mode is
+    full or section, the batch is not sweep, at least one path changed, and no
+    changed path matches a path glob (** crosses directories, * and ? do not).
+    Every doubt prints the --full command, which is the dispatch's Test: line.
+    The changed paths are those of the working tree against HEAD (both names of a
+    moved file, untracked files included). With --rev SHA they are the paths that
+    commit changed against its first parent (against the empty tree for a root
+    commit), and the working tree is not read; a SHA git cannot resolve exits 1.
 
 State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
 validator_ids (no longer written; start-batch still clears it from an old state
@@ -101,7 +114,8 @@ Fix-Report's Delta, read by a cold confirm), test_runs (the records run-tests ma
 reportless_validator (the iter on
 which a validator already ended with no report), deferred (the latest passing
 Fix-Report's Deferred line, read by a confirm and by finalize). Run-scoped (start-batch keeps
-them): unconfirmed_deltas, and any other key set by hand.
+them): unconfirmed_deltas, mode (full, section, or step; test-command reads it),
+and any other key set by hand.
 
 Exit codes: 0 (same, fresh, or answered), 1 (error, with a message on stderr),
 2 (mismatch, stale, or untied, with the JSON classification on stdout),
@@ -150,9 +164,19 @@ BATCH_SCOPED = (
     "test_runs",
 )
 MISMATCH_STATUSES = frozenset({"stale", "untied"})
-RUN_SCOPED = ("unconfirmed_deltas",)
+RUN_SCOPED = ("unconfirmed_deltas", "mode")
 TEST_DIRS = frozenset({"tests", "test"})
 REPO_STATE_FIELDS = ("head", "index_tree", "stash_count", "worktree_count")
+TOOLING_HEADING = "## Available tooling"
+QUICK_LABEL = "**Quick command:**"
+PATHS_LABEL = "**Full command paths:**"
+QUICK_MODES = frozenset({"full", "section"})
+SWEEP_BATCH = "sweep"
+# A fence opens and closes as check-artifacts.py reads one.
+FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
+GLOB_TOKEN = re.compile(r"\*\*/|\*\*|\*|\?|[^*?]+")
+GLOB_PATTERNS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 
 
 class GoalStateError(Exception):
@@ -627,6 +651,139 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     return {"confined": True} if not reasons else {"confined": False, "reasons": list(reasons)}
 
 
+def tooling_lines(text: str) -> tuple[str, str]:
+    """Read the quick command and the full-command paths from a spec.
+
+    Only lines under the "## Available tooling" heading and outside a code fence count.
+
+    Args:
+        text: The contents of spec.md.
+
+    Returns:
+        The quick command and the paths value; an empty string for a line that is absent.
+    """
+    quick = paths = ""
+    in_section = False
+    opener = ""
+    for line in text.splitlines():
+        if opener:
+            closing = FENCE_CLOSE.match(line)
+            if closing and closing[1][0] == opener[0] and len(closing[1]) >= len(opener):
+                opener = ""
+            continue
+        opening = FENCE_OPEN.match(line)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            opener = opening[1]
+        elif line.startswith("## "):
+            in_section = line.strip() == TOOLING_HEADING
+        elif in_section and line.startswith(QUICK_LABEL):
+            quick = line.removeprefix(QUICK_LABEL).strip()
+        elif in_section and line.startswith(PATHS_LABEL):
+            paths = line.removeprefix(PATHS_LABEL).strip()
+    return quick, paths
+
+
+def glob_regex(glob: str) -> re.Pattern[str]:
+    """Turn a path glob into a regular expression.
+
+    Args:
+        glob: A glob where ** matches any number of directories, and * and ? stay inside one.
+
+    Returns:
+        The compiled pattern, to be matched against a whole repo-relative path.
+    """
+    parts = [GLOB_PATTERNS.get(token, re.escape(token)) for token in GLOB_TOKEN.findall(glob)]
+    return re.compile("".join(parts))
+
+
+def choose_test_command(quick: str, paths: str, changed: Sequence[str], full: str, *, quick_allowed: bool) -> str:
+    """Pick the quick command or the full one for a set of changed paths.
+
+    Args:
+        quick: The spec's quick command, or an empty string.
+        paths: The spec's comma-separated full-command globs, or an empty string.
+        changed: The repo-relative changed paths.
+        full: The full test command.
+        quick_allowed: False when the run's mode or batch rules the quick command out.
+
+    Returns:
+        The quick command when every condition holds, else the full command.
+    """
+    globs = [glob_regex(item.strip()) for item in paths.split(",") if item.strip()]
+    if not (quick_allowed and quick and globs and changed):
+        return full
+    if any(pattern.fullmatch(path) for pattern in globs for path in changed):
+        return full
+    return quick
+
+
+def split_paths(raw: str) -> list[str]:
+    """Split NUL-separated git path output, which git never quotes.
+
+    Args:
+        raw: Output of a git command run with -z.
+
+    Returns:
+        The paths, without empty entries.
+    """
+    return [path for path in raw.split("\0") if path]
+
+
+def changed_paths(repo: Path, rev: str | None) -> list[str]:
+    """List the paths the picker compares with the full-command globs.
+
+    Args:
+        repo: The repository root: ls-files lists untracked paths under the directory it runs in.
+        rev: A commit to read against its first parent, or None to read the working tree against HEAD.
+
+    Returns:
+        The changed paths: with rev, the commit's own; without it, tracked changes (both names of a moved
+        file) plus untracked files.
+
+    Raises:
+        GoalStateError: When rev does not resolve to a commit.
+    """
+    if rev is None:
+        tracked = git(repo, "diff", "HEAD", "--name-only", "--no-renames", "-z")
+        untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z")
+        return split_paths(tracked) + split_paths(untracked)
+    try:
+        commit = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+    except GoalStateError as error:
+        raise GoalStateError(f"--rev {rev!r} is not a commit git can resolve") from error
+    try:
+        parent = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^")
+    except GoalStateError:
+        # A root commit has no first parent: compare it with the empty tree.
+        parent = git(repo, "hash-object", "-t", "tree", os.devnull)
+    return split_paths(git(repo, "diff", "--name-only", "--no-renames", "-z", parent, commit))
+
+
+def pick_test_command(repo: Path, state: Mapping[str, Json], full: str, rev: str | None) -> str:
+    """Pick the test command for the current changes.
+
+    Args:
+        repo: Any directory inside the repository.
+        state: The loaded state, read for mode and batch.
+        full: The full test command, the dispatch's Test: line.
+        rev: A commit whose changed paths to read, or None for the working tree.
+
+    Returns:
+        The quick command, or the full command on any doubt.
+
+    Raises:
+        GoalStateError: When rev does not resolve to a commit.
+    """
+    root = Path(git(repo, "rev-parse", "--show-toplevel"))
+    changed = changed_paths(root, rev)
+    try:
+        quick, paths = tooling_lines((root / "spec.md").read_text())
+    except (OSError, UnicodeDecodeError):
+        return full
+    quick_allowed = state.get("mode") in QUICK_MODES and state.get("batch") != SWEEP_BATCH
+    return choose_test_command(quick, paths, changed, full, quick_allowed=quick_allowed)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser.
 
@@ -660,6 +817,11 @@ def build_parser() -> argparse.ArgumentParser:
     delta_parser.add_argument("head")
     delta_parser.add_argument("--findings", type=Path, required=True)
     delta_parser.add_argument("--bound", type=int, default=DEFAULT_BOUND)
+    pick_parser = commands.add_parser("test-command", help="print the test command for the current changes")
+    pick_parser.add_argument("--full", required=True, help="the full test command, the dispatch's Test: line")
+    pick_parser.add_argument(
+        "--rev", default=None, help="read the paths this commit changed against its first parent, not the working tree"
+    )
     return parser
 
 
@@ -723,6 +885,9 @@ def run(args: argparse.Namespace, repo: Path) -> int:
         return EXIT_OK
     if command == "run-tests":
         return run_tests(repo, path, args.words)
+    if command == "test-command":
+        print(pick_test_command(repo, load_state(path), args.full, args.rev))
+        return EXIT_OK
     if command == "delta":
         result = delta(repo, args.base, args.head, read_block(args.findings), args.bound)
         print(json.dumps(result))
