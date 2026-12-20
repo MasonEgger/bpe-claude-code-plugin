@@ -41,6 +41,8 @@ The author uses it daily for work that is about half code and half non-code, and
 - A gate goes only where a gap could lead to a wrong implementation; most rules stay prose, and no file that an agent must read or update grows with the size of the plugin. [D-0017]
 - Anything an agent must act on lives in a file in the working tree, in the place the agent already reads for that job; nothing an agent needs lives only in git history, which a squash merge or a deleted branch erases. [D-0025] [D-0031]
 - No shipped skill or agent writes a record on a schedule: a file is written only when it has a named reader and something to say, and a plan's working file is deleted once its content has moved into the spec. [D-0027] [D-0031]
+- The quick command never decides a run: the final sweep, a step-mode run, and the goal condition use the full command. [D-0035] [D-0038] [D-0043]
+- The test command for a dispatch is picked by a script from the changed files, never by an agent's judgment, and a missing field, an unreadable spec, or an unrecorded mode gives the full command. [D-0036] [D-0043]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -57,9 +59,16 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 - plugin-dev:plugin-structure
 - python:python
 
+**Verification command:** just check
+
+**Quick command:** uv run pytest
+
+**Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/**, justfile, pyproject.toml
+
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030]
-The test command for a goal run here is `just check`; the manifest autodetect in `/bpe:goal` picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so the `Test:` line of goal.md is corrected by hand.
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042]
+The test command for a goal run here is `just check`, recorded above with the quick command and the paths that need the full one. [D-0040]
+A `/bpe:goal` from 0.7.11 or earlier reads the manifest first and picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so there the `Test:` line of goal.md is corrected by hand.
 
 ## External tool candidates
 
@@ -90,7 +99,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - lean-records-0.7.11: no session summary per commit, one committed notes file per plan that the fold-in drains into the spec, an on-request retro, no archive directory or `accomplishment.md`, a frozen `lessons.md` with lessons kept as proposed edits, and a resync cleanup for older repos; implements #82; converged, 12 of 12
 
 **Upcoming:**
-- none
+- quick tests: a quick test command for the goal-run batches that touch no full-command path, with the full command in the final sweep, in step mode, and in the goal condition; implements #84 and ships as 0.7.12 [D-0035] [D-0045]
 
 The backlog is the `**Deferred:**` list below and issue #74.
 
@@ -129,6 +138,12 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - Carrying class rules in the notes file so a later implement dispatch sees them (#68): the notes file holds only deviations and owner items for now. [D-0032]
 - Moving `decisions.md` beside `spec.md`, or renaming `.ai-sessions/`: every existing repo and `paths:` line names the current places. [D-0032]
 - A generated changelog or release note in place of `accomplishment.md`: the `**Shipped:**` line and the squash commit carry the release; revisit if a release needs more. [D-0032]
+- The quick command in `/bpe:execute-plan`: an interactive step has no sweep to run the full command after it; revisit if interactive steps wait on the full command. [D-0044]
+- A map from paths to several test commands: one quick command and one full command cover the measured case; revisit when a project needs a third. [D-0044]
+- Picking a section's linters by changed files: linters are declared per plan section and are fast; revisit if a linter run is slow. [D-0044]
+- A run-report column for the command each dispatch ran: revisit when the saving from the quick command needs measuring. [D-0044]
+- Choosing single tests from a coverage map: it needs a coverage tool per language; revisit if the quick command is still slow. [D-0044]
+- Running tests in parallel: a project can do that inside its own commands today. [D-0044]
 
 ## Goals
 
@@ -142,13 +157,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | none | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Spec Authoring | Released | quick tests | `bpe/references/session-management.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
 | Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md` | `bpe/skills/plan/SKILL.md` |
-| Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
+| Artifact Checks and Rendering | Released | quick tests | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
 | Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
-| Goal Loop | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
-| Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
+| Goal Loop | Released | quick tests | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
+| Validation | Released | quick tests | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
 | Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Stale Install Warning | Released | none | `bpe/hooks/install-check.md` | `bpe/hooks/install-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
@@ -157,7 +172,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 | Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
 | Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
 | Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
-| Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
+| Setup and Model Tiers | Released | quick tests | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
 | Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
 | Rule Audit | Development only | none | `.ai-sessions/research/rule-audit-0.7.10.md` | none |
 
@@ -278,6 +293,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The two groups are matched with `:(glob)` pathspecs that exclude `research/`, `handoffs/`, and `retro/`, so a `plan.md` in one of those directories is never removed.
   It leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, `handoffs/`, `retro/`, and `decisions.md` alone, it commits nothing (the removal is staged for the user), and with nothing to remove it prints nothing about records.
   The report comes after the spec diff is settled, so a declined spec diff does not skip it.
+
+- Planned (quick tests): `## Available tooling` takes two optional lines after `**Verification command:**` and before `**Notes:**`: `**Quick command:** <command>`, which holds one command, and `**Full command paths:** <glob>[, <glob>]`; a spec has both lines or neither. [D-0035]
+  Planned (quick tests): `**Verification command:**` stays the full command, and `session-management.md` owns the format of all three lines.
+  Planned (quick tests): `/bpe:brainstorm` adds one part to its single question, proposing a quick command and the globs, only when the user said during the Q&A that the full check is slow. [D-0041]
+  Planned (quick tests): `/bpe:retrofit`, in new-spec mode and in resync, adds the same part when the repo shows a slow full check: a version matrix, or browser or end-to-end tests. [D-0041]
+  Planned (quick tests): both skills write the two lines only on the user's answer, and `/bpe:init` does not offer them. [D-0041]
+  Today the section has no such lines, and no skill asks.
 
 ### Planning
 
@@ -418,6 +440,10 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 - `render-artifact.py` has no `accomplishment` kind, and `bpe/templates/` has no accomplishment template; the kinds are `todo`, `goal`, and `issue`. [D-0026] [D-0031]
   The removed kind exits 2 as a usage error.
+
+- Planned (quick tests): `tooling-quick-pair` is a hard rule on a strict spec and a warning on a legacy one: it fires at a `**Quick command:**` line with no `**Full command paths:**` line, at a `**Full command paths:**` line with no `**Quick command:**` line, and at either line whose value is empty. [D-0035] [D-0045]
+  Planned (quick tests): the checker reads the two lines only under `## Available tooling` and outside a code fence, and a spec with neither line gets nothing from the rule.
+  Today the checker reads nothing under `## Available tooling`.
 
 ### External Research
 
@@ -665,6 +691,32 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Known gap: no run has covered a follow-ups commit that changes only the notes file, the `Dropped bullets:` field, a lesson recorded as an owner item, or the Archive routine draining a notes file; those paths are covered by wording tests only (`.ai-sessions/research/loop-eval-0.7.11.md`).
 - This repo's 240 tracked session summaries and the archived `plan.md` and `todo.md` copies were removed by hand after the 0.7.11 loop, whose finalize still wrote a summary per commit because it ran on the installed 0.7.10; `d8cf577` is the last commit that holds them, and the 0.7.4 plan pair lives on as a test fixture under `tests/fixtures/plans/`. [D-0022] [D-0033]
 
+- Planned (quick tests): a project can record a quick test command and the paths that need the full one, and a full or section run uses the quick command for a batch whose changed files match none of those paths. [D-0035]
+  Today every dispatch of a run uses the run's one test command.
+  Planned (quick tests): the full command is the run's verification command, and the quick command and the paths are the `**Quick command:**` and `**Full command paths:**` lines of spec.md's `## Available tooling` (see Spec Authoring).
+- Planned (quick tests): `goal-state.py test-command --full "<command>" [--rev <sha>]` prints the test command for the current changes on one line and exits 0: the quick command when the spec at the repo root has both lines and no changed path matches a full-command glob, and the `--full` command in every other case. [D-0036] [D-0045]
+  Planned (quick tests): it prints the `--full` command when either line is absent, when `spec.md` is missing or unreadable, when the state file records no `mode` or records `step`, when the state's batch is `sweep`, and when no file changed. [D-0038] [D-0043] [D-0045]
+  Planned (quick tests): the changed paths are those of `git diff HEAD --name-only` with rename detection off, so both names of a moved file count, plus the untracked paths; with `--rev <sha>` they are the paths that commit changed against its first parent. [D-0045]
+  Planned (quick tests): a glob is matched against the repo-relative path: `**` matches any number of directories, and `*` and `?` do not cross a `/`. [D-0045]
+  Planned (quick tests): the subcommand only reads, and it exits 1 with a message on stderr when it is not in a git repository or `--rev` does not resolve.
+- Planned (quick tests): the executor runs `test-command` with the dispatch's `Test:` line as `--full` right before its recorded run, in implement, fix, and finalize modes, runs the command it prints through `run-tests`, and passes that command to `validate-report.py` as `--test-cmd`. [D-0036]
+  Today it runs the `Test:` line itself.
+  Planned (quick tests): the dispatch's `Test:` line, the `Test:` line of `goal.md`, and the goal condition stay the full command, and `bpe/templates/goal.md.tmpl` does not change. [D-0045]
+  Planned (quick tests): when a report returns, the orchestrator runs `test-command` itself, with `--rev <reported SHA>` for a Finalize-Report because the tree is clean after the commit, and passes its answer to `validate-report.py` as `--test-cmd`. [D-0036] [D-0045]
+  Planned (quick tests): a report that ran the quick command on a tree that needs the full one has no recorded run of the full command at that tree, so it fails the existing comparison and gets the existing one `Report return:`; there is no new send-back kind. [D-0036]
+  Planned (quick tests): the Self-Check rule that the `Test:` command is not run a second time applies to the command `test-command` printed.
+- Planned (quick tests): `/bpe:goal` records the run's mode with `goal-state.py set mode=<mode>` when it renders `goal.md`; `mode` is run-scoped, survives `start-batch`, and `show` prints it. [D-0045]
+  Planned (quick tests): a step-mode run uses the full command for every dispatch, because it has no sweep. [D-0038]
+- Planned (quick tests): the verification command resolves from the spec's `**Verification command:**` line first, then by manifest, then from the user's answer. [D-0039]
+  Today the manifest comes first, so a project with a manifest cannot name another command.
+- Planned (quick tests): the final sweep opens with the full command: after `start-batch sweep` and before the pass-1 dispatch, the orchestrator runs it through `goal-state.py run-tests`. [D-0035] [D-0037]
+  Today the orchestrator runs the test command only after the sweep ends.
+  Planned (quick tests): on a non-zero exit the orchestrator builds a one-finding `block` block with `rule: full-test-failure`, as it builds the `finalize-test-failure` block, saves it as `findings-sweep-0.json` without `check-block`, and sends a cold `mode=fix` with it before pass 1; the block uses none of the sweep's three passes. [D-0037] [D-0045]
+  Planned (quick tests): pass 1 then reviews the branch diff with that fix in it, and the fix lands in the "Apply final sweep fixes" commit; an executor that cannot get the full command to exit 0 returns a `Failure:` block, which stops the run. [D-0037]
+  Planned (quick tests): every sweep `mode=fix` and `mode=finalize` runs the full command, and the orchestrator's run of the full command after the sweep stays as the goal condition's check. [D-0037]
+- Planned (quick tests): `just loop-eval` has a twelfth scenario, `full-only-break`: the scratch spec names a quick command and full-command paths, the batch touches none of those paths and finalizes on the quick command, and the full command fails. [D-0044]
+  Planned (quick tests): it counts as reached when the transcript shows a `run-tests` call with the quick command in the batch, a red `run-tests` call with the full command before the sweep's first validator dispatch, a fix dispatch that carries the `full-test-failure` block, and a sweep that ends with the fixes commit. [D-0044]
+
 ### Validation
 
 - `bpe:validator` reviews one batch per pass, and `bpe:final-validator` reviews the whole branch once at the end of a full or section run.
@@ -762,6 +814,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The orchestrator runs it with the flag on every block, and exit 4 takes the path an untied block takes: the block is dropped and the validator runs again once.
   A pass has one such rerun: an exit-4 block and a stale or untied block from `check-block` count together, and the second of either kind is a Failure.
 - `validate-findings.py` rejects a `block` finding with no `rule` as a structural error (exit 1), with or without the flag, and rejects a `rule` that is present but empty at any severity. [D-0013]
+
+- Planned (quick tests): `full-test-failure` joins `finalize-test-failure` and `mcp-unavailable` as a rule whose `block` finding needs no `evidence`, since the orchestrator builds it from a recorded run. [D-0045]
 
 
 ### Artifact Gate Hooks
@@ -963,6 +1017,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A default subagent model set in Claude Code's own settings overrides that inheritance.
 - `bpe/references/model-tiers.md` holds the shipped tiers and the dated Recommended Tier Map as a table, as advice for choosing a session model with `/model`; `tests/test_skill_models.py` keeps the lists above and the frontmatter in step.
 - `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
+
+- Planned (quick tests): `/bpe:init` resolves the verification command in the new order, the spec's line first and then the manifest, and still never changes an existing line. [D-0039]
 
 ### Validator Eval
 
