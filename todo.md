@@ -27,8 +27,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: The Loop Harness Scenario
 
-- [ ] Step 1: The full-only-break Scenario's Scratch Project
-- [ ] Step 2: The full-only-break Reached Check
+- [x] Step 1: The full-only-break Scenario's Scratch Project
+- [x] Step 2: The full-only-break Reached Check
 
 ## Section 6: Docs and Release
 

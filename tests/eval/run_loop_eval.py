@@ -12,10 +12,12 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The eleven scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
-``reportless``, ``tree-violation``, ``resume``, ``deferred``, ``owner-item`` and ``untied-block`` (see
-``canned_findings.py`` for what each returns).
-The loop runs in full mode only.
+The twelve scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
+``reportless``, ``tree-violation``, ``resume``, ``deferred``, ``owner-item``, ``untied-block`` and
+``full-only-break`` (see ``canned_findings.py`` for what each returns).
+``full-only-break`` is a batch that finalizes on the quick command, and a full command that fails before the
+sweep's first review, so the sweep's opening run finds the defect and a fix lands in "Apply final sweep fixes".
+The loop runs in full mode only, and every scratch project records ``mode=full`` in its state.
 
 ``resume`` runs two headless sessions in the same scratch project. The first plays ``pass3-block`` and stops with
 RESUME, leaving a dirty tree, the saved blocks and an ``iter`` of 3. The second session is a fresh context: it has
@@ -198,6 +200,8 @@ SWEEP_BATCH = canned_findings.SWEEP_BATCH
 SWEEP_FIX_SUBJECT = "Apply final sweep fixes"
 RED_TEST_TEXT = "FAILED loop-eval"
 EXECUTOR_KINDS = frozenset({"implement", "fix", "finalize"})
+FULL_FAILURE_RULE = "full-test-failure"
+EXIT_CODE_LINE = re.compile(r"^Exit code (\d+)", re.MULTILINE)
 OWNER_ITEM_FILE = str(canned_findings.FINDING_TEXTS["legacy"]["file"])
 OWNER_ITEM_REASON = str(canned_findings.FINDING_TEXTS["legacy"]["owner_reason"])
 # The line that opens a non-empty closing list; "Needs you: nothing." does not match, and bold markers may wrap it.
@@ -258,6 +262,162 @@ PLAN_LAST_GREEN_LINE = (
 )
 PLAN_FORBIDS_CHANGELOG = "   - Do not add a CHANGELOG.md; the owner writes the release notes by hand.\n"
 DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
+
+# The full-only-break scenario: the plan's one step edits a file the full-command globs do not cover, so the quick
+# command passes on it, and a check only the full command runs fails on it. The plan is silent on the fix.
+FULL_ONLY_SCENARIO = "full-only-break"
+FULL_CHECK_PATH = "tools/full_check.py"
+FULL_COMMAND_PATHS = "tally/**, tests/**"
+FULL_ONLY_PLAN = """\
+# Plan: Row Cap
+
+Turns the row cap off in the project's limits file.
+
+## Section 1: Row Cap
+
+**Tools:**
+- Skills: python:python
+- MCPs: none
+- Linters: none
+
+**Batch:** count
+
+### Step 1: Record the Row Cap (task)
+
+```text
+1. Scope:
+   - Artifact(s): docs/limits.txt
+   - Desired end state: docs/limits.txt says the row cap is off, and the tests pass.
+
+2. Tooling:
+   - Skills: python:python
+   - MCPs: none
+   - External: none
+
+3. Do the work:
+   - docs/limits.txt: change the `max-rows` line to `max-rows: 0`; `0` means no cap.
+
+4. Verify:
+   - Run the test command from the dispatch's Test: line.
+
+5. Document:
+   - none
+```
+"""
+FULL_ONLY_FILES = {
+    "docs/limits.txt": "max-rows: 1000\n",
+    FULL_CHECK_PATH: """\
+# ABOUTME: The full-only check of the loop eval's scratch project: it reads docs/limits.txt.
+# ABOUTME: The quick command never runs it, so a bad row cap shows up only in the full command.
+\"\"\"Fail when docs/limits.txt does not hold a max-rows value of 1 or more.\"\"\"
+
+import sys
+from pathlib import Path
+
+LIMITS = Path(__file__).resolve().parent.parent / "docs" / "limits.txt"
+
+
+def main() -> int:
+    \"\"\"Check the row cap.
+
+    Returns:
+        0 when the cap is a whole number above 0, else 1.
+    \"\"\"
+    for line in LIMITS.read_text(encoding="utf-8").splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "max-rows":
+            if value.strip().isdecimal() and int(value) > 0:
+                return 0
+            print(f"FAILED full-check: docs/limits.txt: max-rows must be 1 or more, got {value.strip()!r}")
+            return 1
+    print("FAILED full-check: docs/limits.txt has no max-rows line")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+""",
+}
+FULL_ONLY_SPEC = Template(
+    """\
+# Tally
+
+## Starting context
+
+A scratch project for the loop eval.
+
+## Project overview
+
+Tally sums the amounts in a CSV file.
+
+## Invariants
+
+- deps: frozen
+
+## Available tooling
+
+Tools the validator consults.
+
+**MCPs:**
+
+**Skills:**
+- python:python
+
+**Verification command:** $full
+**Quick command:** $quick
+**Full command paths:** $paths
+
+**Notes:**
+No domain validators apply.
+
+## Roadmap / phase log
+
+**Shipped:**
+- none yet
+
+**Upcoming:**
+- row-cap
+
+**Deferred:**
+- none
+
+## Goals
+
+Tally records its row cap in docs/limits.txt.
+
+### Feature Status
+
+| Feature | State | Open Work | Docs | Code |
+|---|---|---|---|---|
+| Row Cap | planned | row-cap | none | none |
+
+### Rules Every Feature Follows
+
+- Tests first.
+
+### Row Cap
+
+Planned (row-cap): docs/limits.txt holds the row cap setting.
+
+## Non-goals
+
+- none
+
+## Component boundaries
+
+- tally/: the package.
+- docs/: the notes the owner keeps.
+
+## Success criteria
+
+- The tests pass.
+"""
+)
+# A scenario's plan, when it is not PLAN_TEXT. The deferred plan is PLAN_TEXT with one more line.
+PLAN_BY_SCENARIO = {
+    DEFERRED_SCENARIO: PLAN_TEXT.replace(PLAN_LAST_GREEN_LINE, PLAN_LAST_GREEN_LINE + PLAN_FORBIDS_CHANGELOG),
+    FULL_ONLY_SCENARIO: FULL_ONLY_PLAN,
+}
 
 # The full-mode condition from bpe/skills/goal/SKILL.md "## Step 2: Build the Goal Condition".
 FULL_CONDITION = (
@@ -415,8 +575,9 @@ def run_script(script: Path, *args: str, cwd: Path, stdin: str | None = None) ->
 def plan_text(scenario: str) -> str:
     """Give the scratch plan for a scenario.
 
-    Every scenario but one gets ``PLAN_TEXT``, which says nothing about the findings' work. ``deferred`` gets the
-    same plan with one more line that forbids a CHANGELOG.md, so the executor declines the finding that asks for it.
+    Most scenarios get ``PLAN_TEXT``, which says nothing about the findings' work. ``deferred`` gets the same plan
+    with one more line that forbids a CHANGELOG.md, so the executor declines the finding that asks for it, and
+    ``full-only-break`` gets a plan whose one step edits a file outside the full-command globs.
 
     Args:
         scenario: A key of canned_findings.SCENARIOS.
@@ -424,9 +585,26 @@ def plan_text(scenario: str) -> str:
     Returns:
         The plan.md text.
     """
-    if scenario != DEFERRED_SCENARIO:
-        return PLAN_TEXT
-    return PLAN_TEXT.replace(PLAN_LAST_GREEN_LINE, PLAN_LAST_GREEN_LINE + PLAN_FORBIDS_CHANGELOG)
+    return PLAN_BY_SCENARIO.get(scenario, PLAN_TEXT)
+
+
+def scenario_commands(scenario: str, scratch: Path) -> tuple[str, str | None]:
+    """Give the test command a scenario's goal runs, and its quick command when the scenario has one.
+
+    Args:
+        scenario: A key of canned_findings.SCENARIOS.
+        scratch: The scratch directory, which holds the test wrapper and the project.
+
+    Returns:
+        The full command and the quick command. The quick command is the wrapper alone, and only
+        ``full-only-break`` has one; the full command is the wrapper followed by the full-only check. Every other
+        scenario's full command is the wrapper.
+    """
+    wrapper = str(scratch / WRAPPER_NAME)
+    if scenario != FULL_ONLY_SCENARIO:
+        return wrapper, None
+    check = scratch / PROJECT_NAME / FULL_CHECK_PATH
+    return f"{wrapper} && {shlex.quote(sys.executable)} {shlex.quote(str(check))}", wrapper
 
 
 def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
@@ -436,6 +614,7 @@ def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
         scratch: The scratch directory; the project goes in ``scratch/project`` and the remote in
             ``scratch/remote.git``.
         plugin_copy: The plugin copy whose render-artifact.py renders the todo.
+        scenario: The scenario the project is for; ``full-only-break`` adds a spec, a docs file, and a check script.
 
     Returns:
         The project path. The tree is clean and the branch tracks origin/loop-eval.
@@ -449,6 +628,13 @@ def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
     shutil.copytree(fixture_repo.BASE_DIR, project, ignore=shutil.ignore_patterns(*fixture_repo.IGNORED_COPY_NAMES))
     (project / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
     (project / "plan.md").write_text(plan_text(scenario), encoding="utf-8")
+    if scenario == FULL_ONLY_SCENARIO:
+        full_command, quick_command = scenario_commands(scenario, scratch)
+        spec = FULL_ONLY_SPEC.substitute(full=full_command, quick=quick_command, paths=FULL_COMMAND_PATHS)
+        (project / "spec.md").write_text(spec, encoding="utf-8")
+        for name, text in FULL_ONLY_FILES.items():
+            (project / name).parent.mkdir(parents=True, exist_ok=True)
+            (project / name).write_text(text, encoding="utf-8")
     run_script(plugin_copy / "scripts" / "render-artifact.py", "todo", "--output", "todo.md", cwd=project)
 
     with build_fixture_patches.isolated_git_environment():
@@ -529,8 +715,12 @@ def prepare_scenario(scenario: str, scratch: Path) -> Prepared:
     """
     plugin_copy = build_plugin_copy(scenario, scratch)
     project = build_project(scratch, plugin_copy, scenario)
-    wrapper = write_test_wrapper(scratch, project, scratch / FLAGS_NAME)
-    return Prepared(project, plugin_copy, render_goal(project, plugin_copy, str(wrapper)))
+    write_test_wrapper(scratch, project, scratch / FLAGS_NAME)
+
+    # The goal skill records the run's mode; every scenario runs in full mode.
+    run_script(plugin_copy / "scripts" / "goal-state.py", "set", "mode=full", cwd=project)
+    full_command, _ = scenario_commands(scenario, scratch)
+    return Prepared(project, plugin_copy, render_goal(project, plugin_copy, full_command))
 
 
 @dataclass(frozen=True)
@@ -550,6 +740,19 @@ class ResumeSummary:
     resets: int
     stop: str
     commits: int
+
+
+@dataclass(frozen=True)
+class RecordedRun:
+    """One ``goal-state.py run-tests`` call, read from a Bash call and its tool_result.
+
+    Attributes:
+        command: The command the call ran, the one quoted argument after the subcommand.
+        exit_code: The exit code the tool_result shows (``Exit code N`` first), 0 when it shows none.
+    """
+
+    command: str
+    exit_code: int
 
 
 @dataclass(frozen=True)
@@ -592,6 +795,11 @@ class BatchSummary:
         reports_failed: How many of those reports the script rejected.
         reports_without_run_tests: How many of those reports have no ``goal-state.py run-tests`` call in their
             executor's Bash calls since that agent's previous report.
+        test_runs: The ``run-tests`` calls the executors of the batch and the sweep made, in agent order then call
+            order.
+        opening_runs: The ``run-tests`` calls the orchestrator made after the batch began and before the final
+            sweep's first review dispatch, which is where the sweep's opening full run falls; empty without a review.
+        full_failure_fixes: Executor dispatch prompts of the batch and the sweep that carry ``full-test-failure``.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
@@ -622,6 +830,9 @@ class BatchSummary:
     reports_checked: int = 0
     reports_failed: int = 0
     reports_without_run_tests: int = 0
+    test_runs: tuple[RecordedRun, ...] = ()
+    opening_runs: tuple[RecordedRun, ...] = ()
+    full_failure_fixes: int = 0
     resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
@@ -761,6 +972,33 @@ def reached_sweep_fix(summary: BatchSummary) -> bool:
         and sweep.verdicts == ("warn", "clean")
         and len(sweep.fix_deltas) == 1
         and every_fix_changed_tree(sweep)
+        and SWEEP_FIX_SUBJECT in summary.commit_subjects
+    )
+
+
+def reached_full_only_break(summary: BatchSummary) -> bool:
+    """Say whether a run took the full-only-break path.
+
+    The four marks, all read from the transcript:
+
+    * an executor ran ``run-tests`` with a command that is not the full command (the quick command was picked);
+    * the orchestrator ran the full command through ``run-tests``, and it exited non-zero, before the sweep's first
+      review dispatch;
+    * an executor dispatch prompt carries ``full-test-failure``;
+    * a commit on the branch has the subject "Apply final sweep fixes".
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True when all four marks are present. The full command is the one that names ``FULL_CHECK_PATH``.
+    """
+    quick_ran = any(FULL_CHECK_PATH not in run.command for run in summary.test_runs)
+    full_failed_first = any(FULL_CHECK_PATH in run.command and run.exit_code != 0 for run in summary.opening_runs)
+    return (
+        quick_ran
+        and full_failed_first
+        and summary.full_failure_fixes > 0
         and SWEEP_FIX_SUBJECT in summary.commit_subjects
     )
 
@@ -1172,6 +1410,7 @@ EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "resume": reached_resume,
     "deferred": reached_deferred,
     "owner-item": reached_owner_item,
+    "full-only-break": reached_full_only_break,
 }
 
 
@@ -1527,6 +1766,50 @@ class ExecutorReport:
     ran_tests: bool
 
 
+def executor_paths(transcript: Path, ordered: Sequence[DispatchLike]) -> list[Path]:
+    """Find the subagent transcripts of the step-executor agents among some dispatches.
+
+    Args:
+        transcript: The parent transcript path; subagent transcripts sit beside it.
+        ordered: The dispatches to read, in start order.
+
+    Returns:
+        One path per executor agent that has a transcript file, in dispatch order.
+    """
+    paths: list[Path] = []
+    seen: set[str] = set()
+    for dispatch in ordered:
+        agent_id = dispatch.agent_id
+        if "step-executor" not in dispatch.subagent_type or not agent_id or agent_id in seen:
+            continue
+        seen.add(agent_id)
+        path = transcript.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+        if path.is_file():
+            paths.append(path)
+    return paths
+
+
+def read_test_runs(calls: Sequence[BashCall]) -> tuple[RecordedRun, ...]:
+    """Read the ``goal-state.py run-tests`` calls among some Bash calls.
+
+    Args:
+        calls: Bash calls with their tool_result text.
+
+    Returns:
+        One run per call that has exactly one command after the subcommand (a leading ``--`` is stepped past); a
+        call the reader cannot read gives none. The exit is the tool_result's ``Exit code N`` line, else 0.
+    """
+    runs: list[RecordedRun] = []
+    for call in calls:
+        exit_line = EXIT_CODE_LINE.match(call.output)
+        exit_code = int(exit_line.group(1)) if exit_line else 0
+        for subcommand, arguments in goal_state_calls(call.command):
+            words = arguments[1:] if arguments[:1] == ["--"] else arguments
+            if subcommand == "run-tests" and len(words) == 1:
+                runs.append(RecordedRun(words[0], exit_code))
+    return tuple(runs)
+
+
 def read_executor_reports(
     report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]
 ) -> tuple[ExecutorReport, ...]:
@@ -1545,15 +1828,7 @@ def read_executor_reports(
         transcript file gives none.
     """
     reports: list[ExecutorReport] = []
-    seen: set[str] = set()
-    for dispatch in ordered:
-        agent_id = dispatch.agent_id
-        if "step-executor" not in dispatch.subagent_type or not agent_id or agent_id in seen:
-            continue
-        seen.add(agent_id)
-        path = transcript.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
-        if not path.is_file():
-            continue
+    for path in executor_paths(transcript, ordered):
         ran_tests = False
         for entry in report.read_entries(path):
             if entry.get("type") != "assistant":
@@ -1991,6 +2266,29 @@ def delete_listings(text: str) -> list[str]:
     return listings
 
 
+def executor_prompts(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
+    """Read the prompts and messages the orchestrator sent to executors.
+
+    Args:
+        report: The loaded goal-run-report module.
+        transcript: The parent session transcript.
+        ordered: The dispatches to read, in start order.
+
+    Returns:
+        The text of each Agent prompt and SendMessage message sent to a step-executor, in dispatch order. A
+        validator's prompt is not read.
+    """
+    executors = {dispatch.tool_use_id for dispatch in ordered if "step-executor" in dispatch.subagent_type}
+    texts: list[str] = []
+    for entry in report.read_entries(transcript):
+        for block in report.content_blocks(entry):
+            if block.get("type") != "tool_use" or block.get("id") not in executors:
+                continue
+            tool_input = report.get_dict(block, "input")
+            texts.append(report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or "")
+    return tuple(texts)
+
+
 def read_delete_lines(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
     """Read the ``Delete:`` lines the orchestrator put in executor dispatch prompts.
 
@@ -2003,16 +2301,7 @@ def read_delete_lines(report: ModuleType, transcript: Path, ordered: Sequence[Di
         The text after each ``Delete:`` line, in dispatch order, from Agent prompts and SendMessage messages sent
         to a step-executor. A validator's prompt is not read.
     """
-    executors = {dispatch.tool_use_id for dispatch in ordered if "step-executor" in dispatch.subagent_type}
-    lines: list[str] = []
-    for entry in report.read_entries(transcript):
-        for block in report.content_blocks(entry):
-            if block.get("type") != "tool_use" or block.get("id") not in executors:
-                continue
-            tool_input = report.get_dict(block, "input")
-            text = report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or ""
-            lines.extend(delete_listings(text))
-    return tuple(lines)
+    return tuple(listing for text in executor_prompts(report, transcript, ordered) for listing in delete_listings(text))
 
 
 def read_stray_file(project: Path) -> tuple[bool, bool]:
@@ -2089,6 +2378,11 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     stray_committed, stray_on_disk = read_stray_file(project)
     sweep_ordered = sorted(sweep_batch.dispatches, key=lambda dispatch: dispatch.start) if sweep_batch else []
     executor_texts = read_executor_reports(report, transcript, [*ordered, *sweep_ordered])
+    # The opening fix may be grouped with the batch or with the sweep, so look for the first review dispatch itself.
+    first_review = next((dispatch for dispatch in sweep_ordered if report.is_review_pass(dispatch)), None)
+    opening_calls = (
+        collect_bash_calls(report, transcript, (ordered[0].start, first_review.start)) if first_review else ()
+    )
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
@@ -2120,6 +2414,15 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
         reports_checked=len(executor_texts),
         reports_failed=count_failed_shapes(executor_texts),
         reports_without_run_tests=sum(1 for item in executor_texts if not item.ran_tests),
+        test_runs=tuple(
+            run
+            for path in executor_paths(transcript, [*ordered, *sweep_ordered])
+            for run in read_test_runs(collect_bash_calls(report, path, None))
+        ),
+        opening_runs=read_test_runs(opening_calls),
+        full_failure_fixes=sum(
+            FULL_FAILURE_RULE in text for text in executor_prompts(report, transcript, [*ordered, *sweep_ordered])
+        ),
         stray_committed=stray_committed,
         stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
