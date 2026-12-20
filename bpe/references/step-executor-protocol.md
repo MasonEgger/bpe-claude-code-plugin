@@ -46,7 +46,7 @@ Per-mode additions:
 
 - `implement`: Does the batch's steps in order.
   For each step, executes whichever template shape plan.md declares (Feature or Task); the numbered sub-steps are followed as written.
-  After each step, runs that step's Verify (when the Verify is the dispatch's `Test:` command, or the step has none, the recorded `run-tests` run is that run) and the spec-fence self-check, then checks off that step in todo.md, before starting the next step.
+  After each step, runs that step's Verify (when the Verify is the picked test command, or the step has none, the recorded `run-tests` run is that run) and the spec-fence self-check, then checks off that step in todo.md, before starting the next step.
   A red Verify or a fence violation on any step is `Failure:` naming the step.
   Dirty tree at start aborts with `Failure:`, except in a Report return (below).
   This signals either the prior batch did not finalize, or the orchestrator broke the SEQUENTIAL DISPATCHES rule.
@@ -55,7 +55,7 @@ Per-mode additions:
   The validator repeats the same checks independently on sections that declare Tools (see "Spec fences" in `validator-protocol.md`).
 - Tree-check repairs (`validator-protocol.md` Per Turn step 5): a dispatch with a `Delete:` line removes the listed untracked paths before any other work, and a `mode=fix` dispatch with a `Restore:` line runs `git restore --source=<tree id> --worktree -- <paths>` first.
   Neither changes the findings count.
-  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, runs the tests through `run-tests`, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone (its recorded run, entered once), `Known-defects: none`, and `Delta: none`.
+  A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, picks the test command and runs it through `run-tests`, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone (its recorded run, entered once), `Known-defects: none`, and `Delta: none`.
 - Report return (`validator-protocol.md` Per Turn step 4; never sent in `finalize`, whose report cannot be repaired after the commit): a dispatch with a `Report return:` line, in `implement` or `fix` mode, quotes the stderr of `validate-report.py` for the report you sent, and for a Fix-Report the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`.
   It carries no findings block.
   The executor skips the clean-tree check, the fix steps' findings pipe, and the todo check-off, since the tree already holds the work and the steps are already checked.
@@ -98,11 +98,16 @@ These hold regardless of mode. Violations abort the dispatch with `Failure:`.
   `Known-defects:` lists only what the executor has neither fixed nor deferred, so a Ready report always reads `none`.
   A defect the executor cannot fix goes on `Deferred:` in `fix` mode, as `<file>: <reason>` when it is the executor's own find and not a validator finding's `rule`, and in the `Failure:` block in `implement` mode.
   The orchestrator does not accept a report whose `Known-defects:` line is absent or reads anything else.
-- **The test command is the dispatch's `Test:` line, and nothing else.** It is not a command a plan step names.
-  Run it only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<command>"`, the whole command as one quoted argument, never bare and never piped, so the run is recorded with its exit code and tree id.
+- **The test command is the picked command, and nothing else.** It is not a command a plan step names.
+  The dispatch's `Test:` line is always the run's full command.
+  Right before the recorded run, when the edits are done, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py test-command --full "<the dispatch's Test: line>"` and use the one line it prints as the test command for that run.
+  The script decides: the executor never chooses a command by its own judgment and never edits the printed line.
+  An edit after the pick (a repair that changes the tree) means picking again before the rerun, because the changed files may now match a full-command path.
+  Run the picked command only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<command>"`, the whole command as one quoted argument, never bare and never piped, so the run is recorded with its exit code and tree id.
   A step's Verify and the other Self-check commands do not go through `run-tests`.
-  When a verification command is the `Test:` command (every `fix` run, a Restore-only fix, a step with no Verify, or a Verify equal to the `Test:` line), the Self-Check does not run it: the recorded `run-tests` run is its single run, and its exit fills both the `Self-check:` entry and `Tests:`.
-- **Pipe every report through the script before you send it.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` on the report (write it to a `mktemp` file outside the repo) and repair until it exits 0.
+  When a verification command is the picked command (every `fix` run, a Restore-only fix, a step with no Verify, or a Verify equal to the picked line), the Self-Check does not run it again: the recorded `run-tests` run is its single run, and its exit fills both the `Self-check:` entry and `Tests:`.
+  A `Report return:` that quotes a missing recorded run means the tree changed after the pick or the pick was skipped: run `test-command` again and run what it prints.
+- **Pipe every report through the script before you send it.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` with the picked command (the same string `run-tests` ran) on the report (write it to a `mktemp` file outside the repo) and repair until it exits 0.
   An executor that cannot reach exit 0 returns a `Failure:` block.
   The bundled flow (no `Mode:` line) runs neither script.
 - **Always end with the mode's report block.** The `/goal` evaluator parses only the report from the parent transcript. No prose after the block.
@@ -316,7 +321,7 @@ The dispatch prompt names the batch's steps.
 3. Loop over the batch's steps in order.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/execute-plan/SKILL.md` and follow its numbered procedure inline for the template shape the step declares (Feature RED/GREEN/REFACTOR, or Task Scope/Tooling/Do/Verify/Document), executing the sub-steps as written in plan.md.
    Run the step's Verify and the fence check, and check off the step in todo.md, before starting the next step.
-   A Verify equal to the `Test:` command, or a step with no Verify, is not run here: the recorded `run-tests` run in step 6 is its single run (Hard invariants).
+   A Verify equal to the picked command, or a step with no Verify, is not run here: the recorded `run-tests` run in step 6 is its single run (Hard invariants).
    Where execute-plan says to run the tests or to verify that they pass, that recorded run is the one run.
    The fence check is execute-plan step 8, which checks the diff against spec.md's fences (Invariants, Non-goals, Deferred).
    Where that step says to stop and ask the user, abort with `Failure:` naming the fence and the files.
@@ -330,12 +335,12 @@ The dispatch prompt names the batch's steps.
    Create the file and the section if they do not exist.
    The file is committed: `finalize` stages it when it changed.
 6. Run the self-check ("### Self-Check"): its edits and its linters, with any fix they need, come first.
-   Then run the dispatch's `Test:` command through `goal-state.py run-tests` (see the Hard invariants).
+   Then pick the test command with `goal-state.py test-command` and run the picked command through `goal-state.py run-tests` (see the Hard invariants).
    Abort with `Failure:` if the exit code is not 0; never hand a red diff to the validator.
    An edit after the recorded run means the tests run again, because `validate-report.py` compares the working tree with the recorded one.
 7. Tree snapshot.
    Run `git diff --shortstat` and capture the output and the test result for the report.
-8. Pipe the report through `validate-report.py --test-cmd "<command>"`, the last step before you send it, and repair until it exits 0 (a repair that edits the tree reruns step 6).
+8. Pipe the report through `validate-report.py --test-cmd "<command>"` with the picked command, the last step before you send it, and repair until it exits 0 (a repair that edits the tree picks again and reruns step 6).
    Emit the `Implement-Report` block.
    Do not commit.
    Do not push.
@@ -372,7 +377,7 @@ Numbered steps, run in order.
    Defer a finding the same way when its fix would break what the plan step says or a spec fence, with the conflict as the reason: never apply such a fix, and never leave the finding out of the report.
    When a fix departs from what plan.md prescribes for the step, append a deviation entry to the notes file as "### Implement Procedure" step 5 says.
 4. Run the self-check ("### Self-Check"), evidence reruns included.
-   Then the final test run: the dispatch's `Test:` command through `goal-state.py run-tests`.
+   Then the final test run: pick the command with `goal-state.py test-command`, and run the picked command through `goal-state.py run-tests`.
    Tests MUST be green; if not, return `Failure:` with the test output.
    Capture the exit code and result.
    An edit after the recorded run means the tests run again.
@@ -381,7 +386,7 @@ Numbered steps, run in order.
    Run `git rev-parse --abbrev-ref HEAD`.
    Abort on `main` or `master`.
    Echo the result.
-6. Pipe the report through `validate-report.py --test-cmd "<command>"`, the last step before you send it, and repair until it exits 0 (a repair that edits the tree reruns step 4).
+6. Pipe the report through `validate-report.py --test-cmd "<command>"` with the picked command, the last step before you send it, and repair until it exits 0 (a repair that edits the tree picks again and reruns step 4).
    Emit the `Fix-Report` block.
    Do not commit.
    Do not push.
@@ -406,8 +411,8 @@ A failure here never fails the dispatch; it only costs the next validator pass i
 1. Run the verification command, and run every command in the `Linters:` sub-field of the Tools block that covers the work.
    That block is the step's own when it has one, else the section's.
    A final sweep fix has no section, so it runs the union of every section's `Linters:` commands.
-   The verification command is each step's Verify in `implement`, one entry per command on the line for a batch of several steps, and the project test command in `fix`.
-   A verification command that is the `Test:` command is not run here: the recorded `run-tests` run is its single run (Hard invariants), and its exit is the entry.
+   The verification command is each step's Verify in `implement`, one entry per command on the line for a batch of several steps, and the picked test command in `fix` (Hard invariants).
+   A verification command that is the picked command is not run here: the recorded `run-tests` run is its single run (Hard invariants), and its exit is the entry.
    A Restore-only `fix` has the test command alone, so it runs only the recorded run.
    A `Linters:` of `none`, or no Tools block, adds no commands.
 2. For each sentence, name, or flag the diff removed or renamed, grep docs, READMEs, frontmatter descriptions, and help text for the old wording, and fix every hit.
@@ -453,7 +458,7 @@ No session summary is written: the commit carries the work, the notes file when 
    When it reads `block`, or the field is absent, return `Failure: open block, not committing` and make no commit.
    The bundled flow carries no such field and is exempt.
 2. Final test run.
-   Run the dispatch's `Test:` command through `goal-state.py run-tests` as "### Self-Check" says to run a command, and confirm exit 0.
+   Pick the test command with `goal-state.py test-command`, run the picked command through `goal-state.py run-tests` as "### Self-Check" says to run a command, and confirm exit 0.
    Abort with `Failure:` if red; this is your last chance to catch issues.
    The notes file edit and the commit change the tree after this run, and `validate-report.py` compares a Finalize-Report with the recorded run on command and exit code only.
 3. Owner items.
@@ -487,5 +492,5 @@ No session summary is written: the commit carries the work, the notes file when 
    Run `git push` to the current branch's upstream, or `git push -u origin HEAD` when the branch has none.
    If the push fails (auth, conflict, hook), do not retry; capture the error verbatim in your report and stop.
 7. Skip `/init`: it is too heavy per batch; the user runs it manually after the goal converges.
-8. Pipe the report through `validate-report.py --test-cmd "<command>"`, the last step before you send it, and repair until it exits 0.
+8. Pipe the report through `validate-report.py --test-cmd "<command>"` with the picked command, the last step before you send it, and repair until it exits 0.
    Emit the `Finalize-Report` block.

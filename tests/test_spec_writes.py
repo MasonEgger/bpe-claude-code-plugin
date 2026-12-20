@@ -120,6 +120,18 @@ def test_the_reference_holds_the_legacy_line_and_the_new_rules() -> None:
         assert f"`{rule}`" in text, rule
 
 
+def test_the_available_tooling_section_defines_the_quick_pair_and_the_cascade() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+    start = text.index("## Available Tooling Section (spec.md)")
+    section = text[start : text.index("\n## ", start + 1)]
+
+    assert "`**Quick command:**`" in section
+    assert "`**Full command paths:**`" in section
+    assert "`tooling-quick-pair`" in section
+    cascade = section[section.index("pre-flight resolves") :]
+    assert cascade.index("this field first") < cascade.index("manifest autodetect") < cascade.index("asking the user")
+
+
 def test_brainstorm_sends_later_items_to_deferred() -> None:
     saving = slice_from(BRAINSTORM, "5. `## Roadmap / phase log`", re.compile(r"\n6\. "))
 

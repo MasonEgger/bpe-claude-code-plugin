@@ -14,10 +14,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: The Contracts
 
-- [ ] Step 1: The Two Lines and the New Cascade in session-management.md
-- [ ] Step 2: The Executor Picks Its Test Command
-- [ ] Step 3: The Orchestrator Checks Reports Against the Picked Command
-- [ ] Step 4: The Final Sweep Opens with the Full Command
+- [x] Step 1: The Two Lines and the New Cascade in session-management.md
+- [x] Step 2: The Executor Picks Its Test Command
+- [x] Step 3: The Orchestrator Checks Reports Against the Picked Command
+- [x] Step 4: The Final Sweep Opens with the Full Command
 
 ## Section 4: The Skills
 

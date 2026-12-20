@@ -953,3 +953,85 @@ def test_the_deviations_heading_is_retired_as_a_heading_only() -> None:
 
     assert "## Deviations from Plan" in lines
     assert "Deviations from Plan" not in lines
+
+
+def test_the_executor_protocol_picks_the_test_command_in_its_hard_invariants() -> None:
+    invariants = EXECUTOR_PROTOCOL_TEXT.split("## Hard invariants (all modes)", 1)[1].split("\n## ", 1)[0]
+
+    assert 'goal-state.py test-command --full "<the dispatch\'s Test: line>"' in invariants
+    assert "never chooses a command by its own judgment" in invariants
+    assert "picking again before the rerun" in invariants
+
+
+def test_each_executor_procedure_runs_the_picked_command_through_run_tests() -> None:
+    for heading in ("### Implement Procedure", "### Fix Procedure", "### Finalize Procedure"):
+        procedure = EXECUTOR_PROTOCOL_TEXT.split(f"\n{heading}\n", 1)[1].split("\n### ", 1)[0]
+
+        assert "picked command" in procedure, heading
+        assert "goal-state.py run-tests" in procedure, heading
+
+
+def test_the_executor_agent_points_at_the_picked_command_rule() -> None:
+    text = (AGENTS_DIR / "step-executor.md").read_text(encoding="utf-8")
+
+    assert "goal-state.py test-command --full" in text
+    assert "never replaced by a command you chose" in text
+
+
+def test_the_report_check_asks_test_command_and_names_rev_for_a_finalize_report() -> None:
+    step4 = per_turn_step("4", "5")
+
+    assert 'goal-state.py test-command --full "<Test: line>"' in step4
+    assert "--rev <the reported commit SHA>" in step4
+    assert "pass the line it prints as `--test-cmd`" in step4
+    assert "A `Failure:` block needs no pick" in step4
+
+
+def test_the_playbook_says_the_test_line_is_the_full_command() -> None:
+    step4 = per_turn_step("4", "5")
+
+    assert "That line is the full command" in step4
+    assert "there is no new send-back kind" in step4
+
+
+def final_sweep_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_final_sweep_opens_with_the_full_command_before_pass_1() -> None:
+    sweep = final_sweep_section()
+    opening = sweep.split("Before the pass-1 dispatch", 1)[1]
+
+    assert 'goal-state.py run-tests -- "<Test: line>"' in opening
+    assert opening.index("run-tests") < opening.index("pass 1 still follows")
+
+
+def test_the_opening_sweep_block_is_full_test_failure_saved_as_sweep_0_and_uses_no_pass() -> None:
+    opening = final_sweep_section().split("Before the pass-1 dispatch", 1)[1]
+
+    assert "`rule: full-test-failure`" in opening
+    assert "`findings-sweep-0.json`" in opening
+    assert "uses none of the sweep's three passes" in opening
+    assert "executor-`Failure:` row" in opening
+
+
+def test_the_interrupted_dispatches_section_reruns_the_sweep_for_the_opening_fix() -> None:
+    heading = "\n## Interrupted dispatches (usage limits, crashes)\n"
+    interrupted = PROTOCOL_TEXT.split(heading, 1)[1].split("\n## ", 1)[0]
+
+    assert "opening `mode=fix` for the final sweep's `full-test-failure` block" in interrupted
+    assert "takes the sweep case of Per Turn step 2" in interrupted
+    assert "resent from `findings-sweep-0.json`" not in interrupted
+    assert "starts with the opening run of the full command again" in interrupted
+
+
+def test_the_needs_you_list_reads_no_opening_block() -> None:
+    holds_no_info = "`findings-sweep-0.json`, the opening `full-test-failure` block, holds no `info` finding"
+    assert holds_no_info in needs_you_section()
+
+
+def test_stops_has_a_row_for_test_command_exit_1() -> None:
+    stops = PROTOCOL_TEXT.split("\n## Stops\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "`goal-state.py test-command` exits 1" in stops
+    assert "`test-command` exit 1" in per_turn_step("4", "5")

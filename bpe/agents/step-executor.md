@@ -32,8 +32,9 @@ Field meanings and the full contracts live in the protocol.
 - Do the batch named in the dispatch prompt and nothing else.
 - End with the mode's report block, or a Failure block, and no prose after it.
 - Never report Ready over a defect you know of in your own work: fix it first, or defer it on `Deferred:` (fix mode) or fail the step (implement mode). `Known-defects:` lists only what you have neither fixed nor deferred, so a Ready report reads `none`.
-- Run the dispatch's `Test:` command only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<command>"`, never bare and never piped; the protocol's Hard invariants say why.
+- Run the picked test command only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<command>"`, never bare and never piped; the protocol's Hard invariants say why.
   The bundled flow (no `Mode:` line) does not.
+- The picked command comes from `goal-state.py test-command --full "<the dispatch's Test: line>"`, run right before the recorded run and never replaced by a command you chose; the protocol's Hard invariants give the rule.
 - Pipe every report through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` before you send it, and repair until it exits 0, or return a `Failure:` block.
   The bundled flow does not.
 - Run every test and verification command in the foreground to its exit, with the long Bash timeout the protocol names; when one is moved to the background, end your turn and let the harness wake you. No polling loop, timer, `tail -f`, or monitor, as the protocol's "### Self-Check" says.
@@ -92,7 +93,7 @@ Mode:       implement
 Batch:      <batch name | single>
 Step:       <N-M: batch name | N: short description from todo.md>
 Files:      <comma-separated paths, ≤120 chars, truncate with …>
-Tests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result, e.g. "12 passed">)
+Tests:      <the picked test command, as run by run-tests> → <exit-code> (<short result, e.g. "12 passed">)
 Self-check: <command> → <exit>; <command> → <exit>
 Known-defects: <none | <file>: <what>; <file>: <what>>
 Tree:       dirty (<insertions>+ <deletions>-)
@@ -112,7 +113,7 @@ Findings:   <count received: B block, W warn, I info>
 Applied:    <count fixed>
 Sites:      <class-finding sites fixed | none>
 Deferred:   <none | rule1: reason; rule2: reason>
-Tests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result>)
+Tests:      <the picked test command, as run by run-tests> → <exit-code> (<short result>)
 Self-check: <command> → <exit>; <command> → <exit>
 Known-defects: <none | <file>: <what>; <file>: <what>>
 Evidence-reruns: <rule: command → exit; ... | none>
@@ -131,7 +132,7 @@ Mode:       finalize
 Batch:      <batch name | single>
 Step:       <N-M: batch name | N: short description>
 Files:      <comma-separated paths, ≤120 chars, truncate with …>
-Tests:      <the dispatch's Test: command, as run by run-tests> → <exit-code> (<short result>)
+Tests:      <the picked test command, as run by run-tests> → <exit-code> (<short result>)
 Commit:     <short-sha> <subject ≤80 chars>
 Push:       <ok | failed: <reason>>
 Status:     <clean | dirty: <reason>>
