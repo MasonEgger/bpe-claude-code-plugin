@@ -54,6 +54,10 @@ It never edits, never commits, and its findings route back to a `fix` dispatch b
 The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
 Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
 The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in the notes file in a follow-ups commit.
+The goal condition names the project's full test command.
+A spec can add a quick command and the paths that need the full one.
+In a full or section run, a batch that touches none of those paths runs the quick command.
+The final sweep opens with the full command.
 The orchestrator accepts an executor report only when `validate-report.py` passes it, and a validator's findings block only when it carries a `tree` and the dispatch's `batch`.
 A finished run ends with a `Needs you` list, and nothing is filed as an issue: in full and section runs it holds every owner item the final sweep reported (ones already recorded in the notes file included), and in step mode the owner items the step's finalize added to the notes file.
 A stop is ended by the user.

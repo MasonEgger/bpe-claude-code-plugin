@@ -57,7 +57,7 @@ It describes the project as it behaves today and what is planned, is edited in p
 | `## Starting context` | Your context answer, verbatim |
 | `## Project overview` | What the project is and where it is going |
 | `## Invariants` | Rules that hold across every phase. Checkable ones carry a key prefix the validator enforces mechanically: `- deps: frozen` (no dependency changes without a spec change) and `- paths: src/**` (changes stay inside these paths). Everything else is prose a reader judges |
-| `## Available tooling` | The MCPs, skills, and verification command the validator and executor use |
+| `## Available tooling` | The MCPs, skills, and verification command the validator and executor use, plus an optional quick command and the paths that need the full one |
 | `## Roadmap / phase log` | `Shipped:` (one line per converged archived plan, appended by `/bpe:plan --archive`), `Upcoming:` (specified work items, each with a Planned sentence, added by brainstorm, retrofit, the plan route of `/bpe:gh-issue`, or by hand), `Deferred:` (work deliberately not done now but worth revisiting) |
 | `## Goals` | The project as it behaves today, indexed by feature (never by phase, release, or issue). Opens with a `### Feature Status` table (Feature, State, Open Work, Docs, Code), then `### Rules Every Feature Follows`, then one entry per feature holding its surface, contract, options, and decided rules. A sentence starting `Planned (ITEM):` is behavior the named `Upcoming:` item will build and has not built yet; one starting `Known gap:` is a place the code or docs fall short |
 | `## Non-goals` | What the project never does |
@@ -176,6 +176,19 @@ Modes:
 - `section <name>`: converges after every item in a labeled section is checked off, tests pass, and the final sweep's last pass returned clean.
 - `step`: converges after one item, with no final sweep. Rarely useful; for a single interactive step, use `/bpe:execute-plan` instead. `step` is here for the case where you want the autonomous-mode contracts (SHA verification, one commit per batch, push) on one item.
 
+Quick and full test commands:
+
+- The spec's `## Available tooling` section may hold two optional lines, `**Quick command:** <command>` and `**Full command paths:** <glob>[, <glob>]`.
+  A spec has both or neither (`check-artifacts.py` fails a lone line as `tooling-quick-pair`).
+- `/bpe:goal` resolves the verification command through a cascade: the spec's `**Verification command:**` line first, then the test-runner manifest, then asking you.
+  That command is the run's full command, and it is what the goal condition and goal.md's `Test:` line name.
+- Each executor dispatch picks the command it runs with `goal-state.py test-command --full "<Test: line>"`.
+  In a full or section run, a batch whose changed files (untracked, deleted, and both names of a moved file included) match none of the globs runs the quick command, and any other batch runs the full one.
+  Step mode, a run with no recorded mode, and the final sweep always run the full command.
+- The orchestrator picks the command again for each executor report, with `--rev <sha>` for a Finalize-Report because the tree is clean after the commit.
+- The final sweep opens with one run of the full command, since a quick-command batch never ran it.
+  A red run becomes a `full-test-failure` finding and goes to a cold `mode=fix` before pass 1.
+
 Hard guarantees:
 
 - **Refuses to run on `main`/`master`.** Create a feature branch first.
@@ -199,10 +212,10 @@ A defect the run introduced, or whose fix is small, is at least a `warn`, so the
 `info` is for the owner only: it never triggers a fix and carries an `owner_reason` of `pre-existing-large`, `decision`, or `environment`.
 A preference is not a finding at all.
 Every executor report goes through `scripts/validate-report.py` before the orchestrator acts on it.
-The script checks the required fields, that `Known-defects:` reads `none`, that every `Self-check:` exit is 0, and that the `Tests:` line matches the run `goal-state.py run-tests` recorded for the dispatch's `Test:` command (a command piped to something else, a different exit code, or a tree edited after the last recorded run fails).
+The script checks the required fields, that `Known-defects:` reads `none`, that every `Self-check:` exit is 0, and that the `Tests:` line matches the run `goal-state.py run-tests` recorded for the picked test command (`goal-state.py test-command`; a command piped to something else, a different exit code, or a tree edited after the last recorded run fails).
 A report that fails is sent back once, in the same mode, with a `Report return:` line that quotes the script's stderr; a second failing report stops the run.
 A `Failure:` block gets no send-back, and neither does a failing Finalize-Report, whose commit is already made: that is a rule violation and stops the run.
-The executor runs the dispatch's `Test:` command only through `goal-state.py run-tests`, never bare or piped, so the record exists to compare against.
+The executor runs the picked test command only through `goal-state.py run-tests`, never bare or piped, so the record exists to compare against.
 A validator's findings block in a goal run must carry `tree` and `batch`: `validate-findings.py --batch NAME` exits 4 on a block with no `tree`, no `batch`, or another batch's name, and the orchestrator drops that block and dispatches the validator again once.
 
 Validators may run the code they review, in a probes directory and a scratch copy of the tree, and never edit the repo.

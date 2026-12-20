@@ -32,5 +32,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: Docs and Release
 
-- [ ] Step 1: READMEs and CLAUDE.md Describe the Quick Command
-- [ ] Step 2: Bump the Version to 0.7.12
+- [x] Step 1: READMEs and CLAUDE.md Describe the Quick Command
+- [x] Step 2: Bump the Version to 0.7.12
