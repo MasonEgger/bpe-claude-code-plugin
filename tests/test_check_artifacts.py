@@ -1363,6 +1363,114 @@ class TestPhaseScopedSpecFixture:
         assert set(checker.SPEC_SECTION_ORDER) <= headings
 
 
+QUICK_LINE = "**Quick command:** uv run pytest"
+PATHS_LINE = "**Full command paths:** src/**, tests/**"
+
+
+def spec_with_tooling(*tooling_lines: str, section: str = "## Available tooling") -> str:
+    """Build a clean spec whose tooling section holds the given lines.
+
+    Args:
+        *tooling_lines: Lines to put under the heading, after the MCPs line.
+        section: The heading to put the lines under.
+
+    Returns:
+        The spec text.
+    """
+    body = "\n\n".join(["**MCPs:** none", *tooling_lines])
+    return CLEAN_SPEC.replace("## Available tooling\n\n**MCPs:** none", f"{section}\n\n{body}")
+
+
+class TestToolingQuickPair:
+    def test_both_lines_pass(self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+        spec = write_spec(tmp_path, spec_with_tooling(QUICK_LINE, PATHS_LINE))
+
+        assert run_checker(checker, capsys, [spec]) == (0, [])
+
+    def test_neither_line_passes(self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+        spec = write_spec(tmp_path, spec_with_tooling())
+
+        assert run_checker(checker, capsys, [spec]) == (0, [])
+
+    def test_a_lone_quick_line_names_the_missing_paths_line(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        text = spec_with_tooling(QUICK_LINE)
+        quick_line_number = text.splitlines().index(QUICK_LINE) + 1
+        spec = write_spec(tmp_path, text)
+
+        exit_code, printed = run_checker(checker, capsys, [spec])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["tooling-quick-pair"]
+        assert f"spec.md:{quick_line_number}:" in printed[0]
+        assert "**Full command paths:**" in printed[0]
+
+    def test_a_lone_paths_line_names_the_missing_quick_line(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, spec_with_tooling(PATHS_LINE))
+
+        exit_code, printed = run_checker(checker, capsys, [spec])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["tooling-quick-pair"]
+        assert "**Quick command:**" in printed[0]
+
+    @pytest.mark.parametrize(
+        ("quick", "paths"),
+        [
+            ("**Quick command:**", PATHS_LINE),
+            (QUICK_LINE, "**Full command paths:**"),
+            (QUICK_LINE, "**Full command paths:** , ,"),
+        ],
+    )
+    def test_an_empty_value_fires(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path, quick: str, paths: str
+    ) -> None:
+        spec = write_spec(tmp_path, spec_with_tooling(quick, paths))
+
+        exit_code, printed = run_checker(checker, capsys, [spec])
+
+        assert exit_code == 1
+        assert rules_of(printed) == ["tooling-quick-pair"]
+
+    def test_fenced_lines_are_not_read(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, spec_with_tooling(f"```\n{QUICK_LINE}\n```"))
+
+        assert run_checker(checker, capsys, [spec]) == (0, [])
+
+    def test_lines_under_another_section_are_not_read(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, CLEAN_SPEC.replace("Auth is one module.", f"Auth is one module.\n\n{QUICK_LINE}"))
+
+        assert run_checker(checker, capsys, [spec]) == (0, [])
+
+    def test_a_legacy_spec_prints_a_warning_and_exits_zero(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, with_legacy_line(spec_with_tooling(QUICK_LINE)))
+
+        exit_code, printed = run_checker(checker, capsys, [spec])
+
+        assert exit_code == 0
+        assert rules_of(printed) == ["tooling-quick-pair", "spec-legacy"]
+
+    def test_hard_only_prints_the_rule_on_a_strict_spec_and_not_on_a_legacy_one(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        strict = write_spec(tmp_path, spec_with_tooling(QUICK_LINE))
+        assert checker.main(["--hard-only", str(strict)]) == 1
+        assert rules_of(capsys.readouterr().out.splitlines()) == ["tooling-quick-pair"]
+
+        legacy = write_spec(tmp_path, with_legacy_line(spec_with_tooling(QUICK_LINE)))
+        assert checker.main(["--hard-only", str(legacy)]) == 0
+        assert capsys.readouterr().out == ""
+
+
 class TestHardOnlyFlag:
     """--hard-only prints the hard lines and leaves the exit code alone."""
 

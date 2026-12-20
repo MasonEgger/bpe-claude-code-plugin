@@ -82,6 +82,9 @@ The other three are shape checks and are hard.
     roadmap-upcoming-missing
                           Hard. `## Roadmap / phase log` has no line that starts with `**Upcoming:**` exactly,
                           so a list under a near-miss label (`**Upcoming**:`, `### Upcoming`) is never read.
+    tooling-quick-pair    Hard. Under `## Available tooling`, a line that starts with `**Quick command:**` has no
+                          `**Full command paths:**` line, or the other way round, or either line has an empty
+                          value (for the paths, nothing but commas and spaces). A spec has both lines or neither.
     upcoming-item-name    Hard. An Upcoming item's name holds a backtick, a parenthesis, or a comma, so
                           `Planned (ITEM):` and the Open Work list could not name it.
                           Such an item gets this problem and not upcoming-unplanned.
@@ -173,6 +176,9 @@ RESERVED_NAME_CHARACTER = re.compile(r"[`(),]")
 # A span opens on a run of backticks and closes on the next run of the same length.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 UPCOMING_LABEL = "**Upcoming:**"
+TOOLING_HEADING = "## Available tooling"
+QUICK_LABEL = "**Quick command:**"
+PATHS_LABEL = "**Full command paths:**"
 LABEL_LINE = re.compile(r"^\*\*[^*]+:\*\*")
 KNOWN_GAP_MISSING_COLON = re.compile(r"Known gap\b(?!:)")
 
@@ -713,6 +719,8 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
             )
         )
 
+    problems.extend(check_tooling_pair(path, lines))
+
     # Goals shape rules; goals-phase-heading is the one warning.
     goals_start = next((line_number for line_number, heading in h2_headings if heading == "## Goals"), None)
     if goals_start is None:
@@ -727,6 +735,39 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
             goals_lines.append((line_number, line))
 
     problems.extend(check_goals(path, goals_start, goals_lines, upcoming_items(lines)))
+    return problems
+
+
+def check_tooling_pair(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
+    """Report a lone or empty quick-command line under `## Available tooling`.
+
+    Args:
+        path: The spec file, used in the problem lines.
+        lines: The spec's lines from outside_fences, with line numbers.
+
+    Returns:
+        One problem per lone line and one per empty value.
+    """
+    quick: tuple[int, str] | None = None
+    paths: tuple[int, str] | None = None
+    in_section = False
+    for line_number, line in lines:
+        if line.startswith("## "):
+            in_section = line.strip() == TOOLING_HEADING
+        elif in_section and line.startswith(QUICK_LABEL):
+            quick = (line_number, line.removeprefix(QUICK_LABEL).strip())
+        elif in_section and line.startswith(PATHS_LABEL):
+            paths = (line_number, line.removeprefix(PATHS_LABEL).strip(" ,"))
+
+    problems: list[Problem] = []
+    if quick is not None and paths is None:
+        problems.append(Problem(path, quick[0], "tooling-quick-pair", f"add a {PATHS_LABEL} line, or remove this one"))
+    if paths is not None and quick is None:
+        problems.append(Problem(path, paths[0], "tooling-quick-pair", f"add a {QUICK_LABEL} line, or remove this one"))
+    if quick is not None and not quick[1]:
+        problems.append(Problem(path, quick[0], "tooling-quick-pair", f"write a command after {QUICK_LABEL}"))
+    if paths is not None and not paths[1]:
+        problems.append(Problem(path, paths[0], "tooling-quick-pair", f"write a glob after {PATHS_LABEL}"))
     return problems
 
 

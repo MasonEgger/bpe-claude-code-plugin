@@ -452,6 +452,19 @@ class TestNewKeys:
 
             assert result.returncode == 0, rule
 
+    def test_full_test_failure_needs_no_evidence_in_a_batch_and_in_the_sweep(self) -> None:
+        batch_block = make_block([make_finding(severity="block", rule="full-test-failure")])
+        sweep_block = {**make_block([make_finding(severity="block", rule="full-test-failure")]), "batch": "sweep"}
+
+        assert run_block(batch_block).returncode == 0
+        assert run_block({**sweep_block, "tree": TREE_ID}, "--batch", "sweep").returncode == 0
+
+    def test_a_rule_that_only_starts_like_full_test_failure_needs_evidence(self) -> None:
+        result = run_block(make_block([make_finding(severity="block", rule="full-test-other")]))
+
+        assert result.returncode == 1
+        assert "evidence" in result.stderr
+
     def test_warn_and_info_need_no_evidence(self) -> None:
         assert run_block(make_block([make_finding(severity="warn")])).returncode == 0
         assert run_block(make_block([make_info_finding()])).returncode == 0

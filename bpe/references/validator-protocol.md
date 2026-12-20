@@ -679,7 +679,7 @@ Each finding object:
 A `block` finding carries `evidence`: the command that was run, what was expected, and what was observed.
 `{consequence}` is the form for a cited rule whose violation cannot be staged.
 A linter finding carries evidence like any other: the linter command and the hit.
-These rules are exempt: any `rule` starting `spec.` (the fence rules in "Spec fences"), `finalize-test-failure`, and `mcp-unavailable`.
+These rules are exempt: any `rule` starting `spec.` (the fence rules in "Spec fences"), `finalize-test-failure`, `full-test-failure`, and `mcp-unavailable`.
 `iter` is the pass number; there is no separate `round` key.
 `tree` and `batch` are required in a block a goal run dispatched and optional otherwise, and `rule` is required on a `block` finding.
 `validate-findings.py --batch <name>` checks the first two: the block must carry a `tree` and a `batch` equal to `<name>`.

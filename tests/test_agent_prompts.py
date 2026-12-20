@@ -80,6 +80,13 @@ def test_protocol_grades_an_upheld_deferral_info_even_when_small_or_run_introduc
     assert "even when it is small or run-introduced" in PROTOCOL_TEXT
 
 
+def test_protocol_lists_full_test_failure_among_the_rules_exempt_from_evidence() -> None:
+    schema = PROTOCOL_TEXT.split("## Findings schema (canonical)", 1)[1]
+    exempt_sentence = next(line for line in schema.splitlines() if line.startswith("These rules are exempt"))
+
+    assert "`full-test-failure`" in exempt_sentence
+
+
 def test_protocol_keeps_a_linter_that_cannot_run_out_of_environment() -> None:
     assert "`environment`: a declared tool could not run (`rule: mcp-unavailable`)" in PROTOCOL_TEXT
     assert "A linter that cannot run stays in `notes`" in PROTOCOL_TEXT

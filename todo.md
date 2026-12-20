@@ -9,8 +9,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The Checker Rule and the Findings Exemption
 
-- [ ] Step 1: The tooling-quick-pair Rule in check-artifacts.py
-- [ ] Step 2: The full-test-failure Evidence Exemption in validate-findings.py
+- [x] Step 1: The tooling-quick-pair Rule in check-artifacts.py
+- [x] Step 2: The full-test-failure Evidence Exemption in validate-findings.py
 
 ## Section 3: The Contracts
 

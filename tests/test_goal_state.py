@@ -1258,6 +1258,90 @@ class TestTestCommand:
         assert capsys.readouterr().out == f"{QUICK}\n"
 
 
+CHECKER_PATH = SCRIPT_PATH.parent / "check-artifacts.py"
+CHECKED_SPEC = """# Demo
+
+## Starting context
+
+Familiar.
+
+## Project overview
+
+A demo.
+
+## Invariants
+
+- deps: frozen
+
+## Available tooling
+
+**MCPs:** none
+
+{tooling}
+
+## Roadmap / phase log
+
+**Upcoming:** none
+
+## Goals
+
+### Feature Status
+
+| Feature | State | Open Work | Docs | Code |
+|---|---|---|---|---|
+| Login | shipped | none | yes | yes |
+
+### Login
+
+Users sign in.
+
+## Non-goals
+
+- Never SSO.
+
+## Component boundaries
+
+One module.
+
+## Success criteria
+
+Tests pass.
+"""
+
+
+def checker_exit(spec: Path) -> int:
+    """Run check-artifacts.py on a spec and return its exit code.
+
+    Args:
+        spec: The spec.md path.
+
+    Returns:
+        The checker's exit code.
+    """
+    return subprocess.run([sys.executable, str(CHECKER_PATH), str(spec)], capture_output=True, check=False).returncode
+
+
+class TestCheckerAgreement:
+    def test_a_pair_the_checker_passes_gives_the_quick_command_for_a_docs_only_change(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:** src/**, tests/**, justfile"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    def test_a_fenced_quick_line_passes_the_checker_and_gives_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling="```\n**Quick command:** uv run pytest\n```"))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+
 class TestTestCommandSubprocess:
     def test_test_command_prints_the_pick_on_stdout_and_nothing_on_stderr(self, picker_repo: Path) -> None:
         (picker_repo / "docs" / "guide.md").write_text("v2\n")
