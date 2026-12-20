@@ -29,7 +29,3 @@
 - Plan said: the scratch step makes the breaking change in a file outside the full-command globs and stays silent on the fix.
 - Deviated: the step now says `max-rows: 0` means no cap, and the check rejects 0, so the fix honors the plan by teaching `tools/full_check.py` to accept 0; a plan that pinned the failing value left the fix nothing to correct but the step itself.
 - Impact: the scenario's fix edits the scratch check, not docs/limits.txt; the build tests teach the check the same way.
-
-## Owner Items
-
-- plan.md:333 (plan.contract-conflict, decision): Section 3 builds the full-test-failure block with iter 0, but validate-findings.py refuses iter 0 (exit 1), so the exemption this batch adds never lets that block pass; pick iter 0 support or another iter

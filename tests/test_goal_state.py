@@ -1332,6 +1332,93 @@ class TestCheckerAgreement:
         assert checker_exit(picker_repo / "spec.md") == EXIT_OK
         assert pick(gs, picker_repo, capsys) == QUICK
 
+    def test_backticked_globs_still_give_the_full_command_for_a_change_under_one(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:** `tests/**`, `src/*.py`"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "tests" / "new.py").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_backticked_quick_command_prints_without_its_backticks(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** `uv run pytest`\n\n**Full command paths:** `src/**`"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    @pytest.mark.parametrize(
+        "paths",
+        [
+            "`tests/**, src/*.py`",
+            "``tests/**``, ``src/*.py``",
+            "``tests/**, src/*.py``",
+            '"tests/**", "src/*.py"',
+            "'tests/**', 'src/*.py'",
+            "tests/**, `src/*.py",
+            "tests/ **, src/*.py",
+            "./tests/**, ./src/*.py",
+            "/tests/**, /src/*.py",
+            "{tests/**,src/*.py}",
+            "[t]ests/**, [s]rc/*.py",
+            "tests\\**, src\\*.py",
+            "``, tests/**, src/*.py",
+            "tests/, src/",
+            "tests/**/, src/",
+            "tests//**, src//*.py",
+            "tests/../tests/**, src/../src/*.py",
+            "\u201ctests/**\u201d, \u201csrc/*.py\u201d",
+            "<tests/**>, <src/*.py>",
+            "(tests/**), (src/*.py)",
+            "tests/**; src/*.py",
+            "tests/**\u3001src/*.py",
+            "~/tests/**, $HOME/src/*.py",
+            "tests/**!, src/*.py!",
+            "tests/**, src/*.py,",
+            "`tests/**, src/*.py,`",
+            "tests/**,\nsrc/*.py",
+            "src/*.py,\n  tests/**",
+            "tests/**\n**Full command paths:** src/*.py",
+            "src/*.py\n**Full command paths:** tests/**",
+            "tests/**\u2028, src/*.py",
+            "src/*.py\u2028, tests/**",
+        ],
+    )
+    @pytest.mark.parametrize("edited", ["tests/c.py", "src/b.py"])
+    def test_a_paths_value_the_checker_passes_but_no_glob_can_match_gives_the_full_command(
+        self,
+        gs: ModuleType,
+        picker_repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        paths: str,
+        edited: str,
+    ) -> None:
+        tooling = f"**Quick command:** uv run pytest\n\n**Full command paths:** {paths}"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        target = picker_repo / edited
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_stray_spacing_and_empty_items_still_match_their_globs(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:**   tests/** ,, `src/*.py`   "
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+        (picker_repo / "tests" / "new.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
     def test_a_fenced_quick_line_passes_the_checker_and_gives_the_full_command(
         self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

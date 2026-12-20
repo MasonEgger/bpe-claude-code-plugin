@@ -1000,14 +1000,18 @@ def final_sweep_section() -> str:
 
 def test_the_final_sweep_opens_with_the_full_command_before_pass_1() -> None:
     sweep = final_sweep_section()
-    opening = sweep.split("Before the pass-1 dispatch", 1)[1]
+    opening = sweep.split("before the pass-1 dispatch", 1)[1]
 
     assert 'goal-state.py run-tests -- "<Test: line>"' in opening
     assert opening.index("run-tests") < opening.index("pass 1 still follows")
 
 
+def test_the_opening_full_run_comes_after_start_batch_sweep() -> None:
+    assert "After `start-batch sweep` and before the pass-1 dispatch" in final_sweep_section()
+
+
 def test_the_opening_sweep_block_is_full_test_failure_saved_as_sweep_0_and_uses_no_pass() -> None:
-    opening = final_sweep_section().split("Before the pass-1 dispatch", 1)[1]
+    opening = final_sweep_section().split("before the pass-1 dispatch", 1)[1]
 
     assert "`rule: full-test-failure`" in opening
     assert "`findings-sweep-0.json`" in opening

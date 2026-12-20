@@ -443,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--repo", type=Path, default=None, help="repository to compare (default: the current directory)"
     )
-    parser.add_argument("--test-cmd", default=None, help="the dispatch's Test: command")
+    parser.add_argument("--test-cmd", default=None, help="the picked test command (goal-state.py test-command)")
     parser.add_argument("--shape-only", action="store_true", help="check fields only, not the recorded run")
     return parser
 

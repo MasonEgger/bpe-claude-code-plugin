@@ -107,7 +107,7 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 
 When step 7 collected the quick pair, add the `**Quick command:**` and `**Full command paths:**` lines after `**Verification command:**` and before `**Notes:**`.
 
-When step 6 collected a verification command, add a `**Verification command:** <command>` line between `**Skills:**` and `**Notes:**`. Omit the line when a test runner is autodetectable. `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` documents the full section format canonically.
+When step 6 collected a verification command, add a `**Verification command:** <command>` line between `**Skills:**` and `**Notes:**`. Omit the line when a test runner is autodetectable and step 7 collected no quick pair. `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` documents the full section format canonically.
 
 If the user says no validators apply at the project level, write the section with both lists empty and `**Notes:** No domain validators apply for this project. /bpe:plan will declare "**Tools:** none" for every section.` This still creates the section so plan.md has a known structure to read.
 

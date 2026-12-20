@@ -102,6 +102,11 @@ test-command
     full or section, the batch is not sweep, at least one path changed, and no
     changed path matches a path glob (** crosses directories, * and ? do not).
     Every doubt prints the --full command, which is the dispatch's Test: line.
+    A path value is a doubt when a glob, after one code span around the whole list or
+    one around each glob is read, holds a character outside A-Z a-z 0-9 . _ * ? / @ + -,
+    starts or ends with /, or has an empty, . or .. segment. It is also a doubt when it
+    ends with a comma (a list wrapped onto the next line, which is not read) or when
+    either label appears twice in the section.
     The changed paths are those of the working tree against HEAD (both names of a
     moved file, untracked files included). With --rev SHA they are the paths that
     commit changed against its first parent (against the empty tree for a root
@@ -176,6 +181,7 @@ SWEEP_BATCH = "sweep"
 FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
 GLOB_TOKEN = re.compile(r"\*\*/|\*\*|\*|\?|[^*?]+")
+GLOB_ALLOWED = re.compile(r"[A-Za-z0-9._*?/@+-]+")
 GLOB_PATTERNS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 
 
@@ -651,21 +657,39 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     return {"confined": True} if not reasons else {"confined": False, "reasons": list(reasons)}
 
 
+def unquote(value: str) -> str:
+    """Strip whitespace and one pair of surrounding backticks from a spec value.
+
+    Args:
+        value: A quick command or one glob as written in spec.md.
+
+    Returns:
+        The value without the backticks that mark it as code.
+    """
+    value = value.strip()
+    if len(value) > 1 and value[0] == value[-1] == "`":
+        return value[1:-1].strip()
+    return value
+
+
 def tooling_lines(text: str) -> tuple[str, str]:
     """Read the quick command and the full-command paths from a spec.
 
-    Only lines under the "## Available tooling" heading and outside a code fence count.
+    Only lines under the "## Available tooling" heading and outside a code fence count. Lines end at a
+    newline only, so any other line separator stays in the value, and a label that appears twice is a doubt.
 
     Args:
         text: The contents of spec.md.
 
     Returns:
-        The quick command and the paths value; an empty string for a line that is absent.
+        The quick command and the paths value; an empty string for a line that is absent, and two empty
+        strings when either label appears more than once.
     """
     quick = paths = ""
+    quick_lines = paths_lines = 0
     in_section = False
     opener = ""
-    for line in text.splitlines():
+    for line in text.split("\n"):
         if opener:
             closing = FENCE_CLOSE.match(line)
             if closing and closing[1][0] == opener[0] and len(closing[1]) >= len(opener):
@@ -677,9 +701,13 @@ def tooling_lines(text: str) -> tuple[str, str]:
         elif line.startswith("## "):
             in_section = line.strip() == TOOLING_HEADING
         elif in_section and line.startswith(QUICK_LABEL):
-            quick = line.removeprefix(QUICK_LABEL).strip()
+            quick = unquote(line.removeprefix(QUICK_LABEL))
+            quick_lines += 1
         elif in_section and line.startswith(PATHS_LABEL):
             paths = line.removeprefix(PATHS_LABEL).strip()
+            paths_lines += 1
+    if quick_lines > 1 or paths_lines > 1:
+        return "", ""
     return quick, paths
 
 
@@ -696,6 +724,52 @@ def glob_regex(glob: str) -> re.Pattern[str]:
     return re.compile("".join(parts))
 
 
+def glob_is_readable(item: str) -> bool:
+    """Say whether a glob is plain enough to be sure it can match a repo-relative path.
+
+    Args:
+        item: One unquoted glob.
+
+    Returns:
+        True when it holds only letters, digits, and . _ * ? / @ + -, has no leading or trailing "/",
+        and has no segment that is empty, ".", or "..".
+    """
+    if not GLOB_ALLOWED.fullmatch(item) or item.startswith("/") or item.endswith("/"):
+        return False
+    return all(segment not in ("", ".", "..") for segment in item.split("/"))
+
+
+def parse_globs(paths: str) -> list[re.Pattern[str]]:
+    """Read the full-command globs, or give up when any of them could silently match nothing.
+
+    A value that is one code span holding the whole list loses its backticks first; otherwise each item
+    loses one pair of its own. An item that is not a plain glob (see glob_is_readable) cannot be trusted to
+    match a repo-relative path the way its author meant, so it is a doubt. A value that ends with a comma
+    reads as a list that continues on the next line, which is not read, so it is a doubt too. Items between
+    commas that are blank are skipped.
+
+    Args:
+        paths: The spec's comma-separated full-command globs.
+
+    Returns:
+        The compiled globs, or an empty list on a doubt (the caller then picks the full command).
+    """
+    value = paths.strip()
+    if value.count("`") == 2:
+        value = unquote(value)
+    if value.endswith(","):
+        return []
+    globs: list[re.Pattern[str]] = []
+    for raw in value.split(","):
+        if not raw.strip():
+            continue
+        item = unquote(raw)
+        if not glob_is_readable(item):
+            return []
+        globs.append(glob_regex(item))
+    return globs
+
+
 def choose_test_command(quick: str, paths: str, changed: Sequence[str], full: str, *, quick_allowed: bool) -> str:
     """Pick the quick command or the full one for a set of changed paths.
 
@@ -709,7 +783,7 @@ def choose_test_command(quick: str, paths: str, changed: Sequence[str], full: st
     Returns:
         The quick command when every condition holds, else the full command.
     """
-    globs = [glob_regex(item.strip()) for item in paths.split(",") if item.strip()]
+    globs = parse_globs(paths)
     if not (quick_allowed and quick and globs and changed):
         return full
     if any(pattern.fullmatch(path) for pattern in globs for path in changed):

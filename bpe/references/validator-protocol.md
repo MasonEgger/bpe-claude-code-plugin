@@ -112,7 +112,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    For a Finalize-Report add `--rev <the reported commit SHA>` to the `test-command` call, because the tree is clean after the commit.
    A `Failure:` block needs no pick: pass the `Test:` line.
    A report that ran the quick command on a tree that needs the full one has no recorded run of the full command at that tree, so `validate-report.py` exits 1 and the one `Report return:` below covers it; there is no new send-back kind.
-   `test-command` exit 1 (not a git repository, or `--rev` does not resolve) is the orchestrator's own error, a stop with its own row in "## Stops": echo the message, echo RESUME, STOP.
+   `test-command` exit 1 (not a git repository, `--rev` does not resolve, or a state file it cannot read) is the orchestrator's own error, a stop with its own row in "## Stops": echo the message, echo RESUME, STOP.
    Exit 0: the report is accepted and the step goes on; the script has checked the fields, the `Self-check:` and `Known-defects:` lines, and the `Tests:` line against the run `goal-state.py run-tests` recorded.
    Exit 1: the report is not accepted yet.
    Send the same mode once to the same agent (SendMessage, cold fallback per above) with a `Report return:` line that quotes the script's stderr.
@@ -318,7 +318,7 @@ Every path that ends a batch or a run, and who acts next.
 | A findings block still exits 3 (length caps) after the resend or the cold redispatch (Per Turn step 5) | one resend, or one cold redispatch if the resend errors or returns no block | Read the cap errors in the Failure block, fix the validator prompt so it shortens before returning, then resume. |
 | The validator returns `Validator-Failure:` | none | Read the reason (often an unavailable tool), correct the plan or the environment, then resume. |
 | `validate-report.py` exits 2 (a missing argument, a report it cannot read, or a state file, recorded run, or `--repo` it cannot use, Per Turn step 4) | none | Read the stderr message, repair or remove the state file (`goal-state.py path` prints it), then resume. |
-| `goal-state.py test-command` exits 1 (not a git repository, or `--rev` does not resolve, Per Turn step 4) | none | Read the stderr message, check that the reported Commit SHA resolves and the run is in a git repository, then resume. |
+| `goal-state.py test-command` exits 1 (not a git repository, `--rev` does not resolve, or a state file it cannot read, Per Turn step 4) | none | Read the stderr message, check that the reported Commit SHA resolves and the run is in a git repository, repair or remove the state file (`goal-state.py path` prints it), then resume. |
 | A second report that fails validate-report.py (Per Turn step 4) | one send-back per dispatch | Read the script's stderr in the Failure block, fix the failing linter, Verify command, or test run, the plan's Linters entry, or the defect it names, clean the tree per "### RESUME", then resume. |
 | The executor returns `Failure:` in implement or fix | none | Read the reason, fix the root cause, clean the tree per "### RESUME", then resume. |
 | A finalize `Failure:` that is not a test failure (commit hook, push) | none | Fix the hook, auth, or upstream; commit or push the finished work by hand, check off the todo items, then resume. |
@@ -561,7 +561,7 @@ A sweep that stops on a Failure leaves the list in place, and the resumed sweep 
 A rerun after either sweep commit landed starts clean and makes no second commit when it finds nothing new; a fix, an info finding not already a bullet, or a bullet that no longer holds still commits, as the verdict handling above says.
 The sweep runs under the batch key `sweep`: the orchestrator first removes any `findings-sweep-*.json` and the probes directories in `probes_dir` that an earlier sweep left (a sweep that stopped on a Failure leaves them, and `start-batch` clears the `probes_dir` list), so the `Needs you` list reads only this sweep's blocks; it then runs `goal-state.py start-batch sweep` before pass 1 (it keeps `unconfirmed_deltas`), and `findings-sweep-<iter>.json` is where each sweep block is saved.
 
-Before the pass-1 dispatch the sweep opens with one run of the run's full command, because a quick-command batch never ran the full one.
+After `start-batch sweep` and before the pass-1 dispatch, the sweep opens with one run of the run's full command, because a quick-command batch never ran the full one.
 The orchestrator runs `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<Test: line>"` in the foreground (the long Bash timeout of `step-executor-protocol.md`, "### Self-Check", applies).
 Exit 0: go on to pass 1.
 A non-zero exit: build a one-finding block with verdict `block` and one finding of severity `block` with `rule: full-test-failure`, `file` set to the first failing test file the output names (or `plan.md` when none is named), and a `message` that quotes the first failure line, as "## Finalize-red recovery" builds the `finalize-test-failure` block.
