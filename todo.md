@@ -21,9 +21,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: The Skills
 
-- [ ] Step 1: /bpe:goal Reads the Spec's Line First and Records the Mode
-- [ ] Step 2: /bpe:init Resolves the Command in the New Order
-- [ ] Step 3: /bpe:brainstorm and /bpe:retrofit Offer the Two Lines on a Slow-Test Signal
+- [x] Step 1: /bpe:goal Reads the Spec's Line First and Records the Mode
+- [x] Step 2: /bpe:init Resolves the Command in the New Order
+- [x] Step 3: /bpe:brainstorm and /bpe:retrofit Offer the Two Lines on a Slow-Test Signal
 
 ## Section 5: The Loop Harness Scenario
 

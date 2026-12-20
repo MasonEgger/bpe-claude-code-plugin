@@ -376,7 +376,7 @@ This section is the canonical definition of that record; both skills conform to 
 - **Placement**: after `## Invariants`, before `## Roadmap / phase log` in spec.md.
 - **Purpose**: `/bpe:plan` propagates the MCP and skill lists to per-section `**Tools:**` declarations in plan.md (legacy plans: `**Validator consults:**`); `/bpe:goal` passes them to the `bpe:validator` agent when dispatching it.
 - **Verification command field**: a single line, `**Verification command:** <command>`, e.g. `**Verification command:** vale docs/`.
-  `/bpe:brainstorm` and `/bpe:retrofit` write it when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod).
+  `/bpe:brainstorm` and `/bpe:retrofit` write it when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod), and when the user accepts the quick pair below and the line is absent.
   `/bpe:init` offers to record any resolved command when the line is absent and never changes an existing line.
   `/bpe:goal`'s pre-flight resolves its verification command through a cascade: this field first, then manifest autodetect, then asking the user, so a project with a manifest can name another command.
   When the two lines below are present, this field is the full command.

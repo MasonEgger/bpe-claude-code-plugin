@@ -10,6 +10,7 @@ RETROFIT = REPO_ROOT / "bpe" / "skills" / "retrofit" / "SKILL.md"
 PLAN = REPO_ROOT / "bpe" / "skills" / "plan" / "SKILL.md"
 BRAINSTORM = REPO_ROOT / "bpe" / "skills" / "brainstorm" / "SKILL.md"
 INIT = REPO_ROOT / "bpe" / "skills" / "init" / "SKILL.md"
+GOAL = REPO_ROOT / "bpe" / "skills" / "goal" / "SKILL.md"
 SESSION_MANAGEMENT = REPO_ROOT / "bpe" / "references" / "session-management.md"
 
 MARKERS = (
@@ -305,3 +306,66 @@ def test_every_scratch_spec_check_passes_decisions_after_the_spec_path() -> None
         assert len(checks) == expected, (skill.parent.name, checks)
         for _, flags in checks:
             assert flags.lstrip().startswith("--decisions "), (skill.parent.name, flags)
+
+
+def test_goal_resolves_the_spec_line_before_the_manifest_and_records_the_mode() -> None:
+    text = GOAL.read_text(encoding="utf-8")
+    section = text[text.index("## Step 1: Pre-Flight Checks") : text.index("## Step 2:")]
+
+    assert section.index("`**Verification command:**`") < section.index("`pyproject.toml` present")
+    assert "goal-state.py set mode=" in text
+    assert "`**Quick command:**` in the spec never fills either" in section
+
+
+def test_init_reads_the_spec_line_first_and_does_not_offer_the_quick_pair() -> None:
+    step = slice_from(INIT, "4. Verification command.", re.compile(r"\n\n"))
+
+    assert step.index("**Verification command:**") < step.index("`pyproject.toml`")
+    assert "does not offer `**Quick command:**` or `**Full command paths:**`" in step
+
+
+def test_brainstorm_offers_the_quick_pair_only_on_a_slow_check() -> None:
+    text = BRAINSTORM.read_text(encoding="utf-8")
+
+    assert "`**Quick command:**`" in text
+    assert "`**Full command paths:**`" in text
+    assert "the full check is slow" in text
+    assert "With no such statement, do not ask" in text
+
+
+def test_retrofit_offers_the_quick_pair_in_new_spec_mode_and_resync() -> None:
+    text = RETROFIT.read_text(encoding="utf-8")
+    new_spec = text[text.index("4. **Shortened Q&A.**") : text.index("5. **Write spec.md at the repo root.**")]
+    resync = text[text.index("## Resync Mode") : text.index("## Old Records")]
+
+    for part in (new_spec, resync):
+        assert "`**Quick command:**`" in part
+        assert "`**Full command paths:**`" in part
+        assert "version matrix" in part
+        assert "end-to-end" in part
+
+
+def test_no_skill_says_goal_falls_back_to_the_verification_command_field() -> None:
+    for path in (BRAINSTORM, RETROFIT):
+        assert "falls back to this field" not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_the_quick_pair_part_proposes_the_full_command_in_both_skills_and_the_reference() -> None:
+    text = RETROFIT.read_text(encoding="utf-8")
+    resync = text[text.index("## Resync Mode") : text.index("## Old Records")]
+    new_spec = text[text.index("4. **Shortened Q&A.**") : text.index("5. **Write spec.md at the repo root.**")]
+    brainstorm = BRAINSTORM.read_text(encoding="utf-8")
+    reference = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+    start = reference.index("- **Verification command field**")
+    field = reference[start : reference.index("- **Quick command and full", start)]
+
+    for part in (brainstorm, new_spec, resync):
+        assert "propose the full command" in part
+    assert "written too when absent" in resync
+    assert "quick pair" in field
+
+
+def test_resync_step_4_names_the_quick_pair_offer_as_an_exception() -> None:
+    step = slice_from(RETROFIT, "4. Ask only about contradictions", re.compile(r"\n5\. "))
+
+    assert "quick pair" in step

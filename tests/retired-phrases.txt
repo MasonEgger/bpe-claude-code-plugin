@@ -66,3 +66,4 @@ summary's Follow-Ups
 Plan Archives (accomplishment.md)
 so the field decides the command only when no manifest matches
 first sweep `mode=fix` dispatch starts on a clean tree, because every batch is already committed
+falls back to this field when it can't autodetect

@@ -1,6 +1,6 @@
 ---
 name: goal
-description: Autonomous-mode BPE run via /goal. Modes are full (default) | section <name> | step. Pre-flights branch safety (refuses on main, requires a clean tree), resolves the project verification command (test-runner autodetect, spec.md fallback, or ask), builds a verifiable completion condition, and writes the assembled /goal block (condition + a read instruction pointing at the orchestrator playbook in references/validator-protocol.md + the hard rules) to goal.md at the repo root for you to paste. Requires Claude Code v2.1.139+; put your session in auto mode before pasting for unattended execution.
+description: Autonomous-mode BPE run via /goal. Modes are full (default) | section <name> | step. Pre-flights branch safety (refuses on main, requires a clean tree), resolves the project verification command (the spec's line, test-runner autodetect, or ask), builds a verifiable completion condition, and writes the assembled /goal block (condition + a read instruction pointing at the orchestrator playbook in references/validator-protocol.md + the hard rules) to goal.md at the repo root for you to paste. Requires Claude Code v2.1.139+; put your session in auto mode before pasting for unattended execution.
 argument-hint: "[full | section <name> | step]"
 model: sonnet
 disable-model-invocation: true
@@ -11,7 +11,7 @@ disable-model-invocation: true
 Set up a `/goal`-driven autonomous BPE run.
 The parent session orchestrates; each batch is executed by the `bpe:step-executor` subagent in modes (`implement`, optional `fix` loop, `finalize`).
 The executor runs per batch and stays warm across a batch's modes; the orchestrator continues it with `SendMessage`.
-Every executor dispatch carries the run's `Test:` command; the executor runs it through `goal-state.py run-tests` and pipes each report through `validate-report.py`, and the orchestrator branches on that script's exit code alone (`validator-protocol.md`, Per Turn step 4).
+Every executor dispatch carries the run's `Test:` command; the executor runs the command `goal-state.py test-command` picks through `goal-state.py run-tests` and pipes each report through `validate-report.py`, and the orchestrator branches on that script's exit code alone (`validator-protocol.md`, Per Turn step 4).
 A batch of one is a step.
 When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.
@@ -49,13 +49,16 @@ git log --format=%s "$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)
 
 Then resolve the verification command through a three-stage cascade:
 
-1. Autodetect the test runner by manifest file:
+1. spec.md's `## Available tooling` section holds a `**Verification command:**` line (format documented in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`): use its value verbatim.
+2. No such line → autodetect the test runner by manifest file:
    - `pyproject.toml` present → `pytest -q`
    - `package.json` present → `npm test --silent`
    - `Cargo.toml` present → `cargo test --quiet`
    - `go.mod` present → `go test ./...`
-2. No manifest match → read spec.md's `## Available tooling` section for a `**Verification command:**` field (format documented in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`). If present, use its value verbatim.
 3. Still nothing → ask the user for the exact verification command and use what they provide.
+
+The resolved command is the run's full command: it fills `<test-cmd>` in the condition and the `Test:` line of goal.md, and a `**Quick command:**` in the spec never fills either.
+How a dispatch picks the command it runs is in `validator-protocol.md` (Per Turn step 4); it is not restated here.
 
 The resolved command need not be a test runner; for a prose or config project it can be any exit-0-on-success check (e.g. `vale docs/`). Whatever resolves substitutes for `<test-cmd>` in steps 2-3, and its exit 0 is the goal condition's success signal.
 
@@ -70,7 +73,7 @@ The resolved command need not be a test runner; for a prose or config project it
 - `goal-state.py base` exits 1 in full or section mode (step mode has no final sweep and skips this check). Tell the user: "No default branch found (origin/HEAD, origin/main, origin/master, main, or master); the final sweep needs one to diff against. Run `git remote set-head origin --auto` or create the branch."
 - `commit-msg.md` is not gitignored. Tell the user to add it and re-run.
 - `goal.md` is not gitignored. Tell the user to add it and re-run; this command writes the `/goal` block there as a working artifact.
-- The verification-command cascade resolves nothing: no manifest match, no `**Verification command:**` field in spec.md, and the user didn't supply one.
+- The verification-command cascade resolves nothing: no `**Verification command:**` field in spec.md, no manifest match, and the user didn't supply one.
 
 Zero unchecked items in full or section mode, with no sweep commit on the branch, is not a refusal.
 Say "Every todo item is checked; this run goes straight to the final sweep." and continue.
@@ -137,6 +140,9 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py goal --output goal.md <
 The output is plain text only: no fenced code block, no surrounding ruler lines, no leading `/goal `. The file contents ARE the `/goal` argument.
 Count the characters of the written file for the report line below (`wc -m goal.md`).
 
+Then record the run's mode in the state file with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py set mode=<mode>`, with the routed mode (`full`, `section`, or `step`).
+`goal-state.py test-command` gives the full command when no mode is recorded and for `step`, so the recorded mode is what lets a `full` or `section` run use a quick command.
+
 After writing the file, print this in user-facing text; concise, no fenced /goal block, no tilde rulers, no inlined contents:
 
 ```
@@ -201,10 +207,11 @@ A saved block the orchestrator synthesized after a red finalize (`finalize-test-
 
 Re-run `/bpe:goal` before `/goal @goal.md` if any of these changed since the last invocation:
 
-- **Mode.** Switching from `full` to `step` (or vice versa) requires a new goal.md so the condition matches.
+- **Mode.** Switching from `full` to `step` (or vice versa) requires a new goal.md so the condition matches, and the skill runs again so the recorded mode changes too.
 - **Environment.** Test runner switched, branch was renamed, or plan.md's section names changed.
 - **Plugin file fix.** Editing a subagent file (fresh per dispatch) doesn't need regeneration.
   Editing `references/validator-protocol.md` "## Orchestrator Playbook" takes effect on the next turn with no regeneration.
+- **Spec lines.** An edit to the spec's `**Quick command:**` or `**Full command paths:**` lines takes effect on the next dispatch, with no regeneration.
 - **Template change.** Editing `templates/goal.md.tmpl` still requires re-running `/bpe:goal` to rewrite goal.md.
 
 `/goal clear` ends the evaluator's loop.
