@@ -164,6 +164,7 @@ It need not report `tree` or `probes_dir`.
 
 1. The skill runs `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree` before and after each dispatch.
    When the two ids differ, it stops, shows `git status`, and writes nothing.
+   When `goal-state.py tree` exits non-zero before the dispatch (not a git repository), the skill stops, quotes the stderr line, names `git init`, dispatches nothing, and writes nothing.
 2. It pipes the returned block to `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-findings.py` with no `--batch`, and accepts the block only on exit 0.
 3. A block the script rejects is sent back to the same agent once, with the script's stderr.
 4. A checker that ends with no block is dispatched again once, cold.

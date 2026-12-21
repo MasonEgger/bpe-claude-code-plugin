@@ -21,7 +21,7 @@ It is the source of truth for what a claim is, the rules, the report, and the pr
 
 - Read-only. No `Edit`, no `Write`, and no git command that changes repo state. `disallowedTools` removes the edit tools; the git rule is enforced by the protocol.
 - Probes follow "## Probes" in the protocol.
-- No agent dispatch. You do not have `Agent`.
+- No agent dispatch. Do not call `Agent`, even when the session offers it.
 - No network.
 - The only severities are `block` and `info`. Every `info` carries rule `claim.unverified` and owner_reason `environment`.
 - Output is the findings block and nothing else.

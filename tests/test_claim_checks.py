@@ -144,6 +144,13 @@ def test_the_agent_dispatches_no_agents_and_uses_no_network() -> None:
     assert "no network" in text.lower()
 
 
+def test_the_protocol_stops_when_the_tree_check_fails_outside_a_git_repo() -> None:
+    text = PROTOCOL_PATH.read_text()
+
+    assert "exits non-zero before the dispatch (not a git repository)" in text
+    assert "names `git init`, dispatches nothing, and writes nothing" in text
+
+
 @pytest.mark.parametrize("heading", ["Shipped Tiers"])
 def test_model_tiers_names_the_claim_checker(heading: str) -> None:
     text = MODEL_TIERS_PATH.read_text(encoding="utf-8")
