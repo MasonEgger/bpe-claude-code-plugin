@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Transform spec.md into an implementation roadmap (plan.md + todo.md) of TDD Feature steps and non-TDD Task steps
+description: Transform spec.md into an implementation roadmap (plan.md + todo.md) of TDD Feature steps and non-TDD Task steps; a cold agent checks each claim a step makes about existing code before plan.md is written
 disable-model-invocation: true
 argument-hint: "[--archive [--regen] | --regen] [--no-discover]"
 ---
@@ -317,9 +317,42 @@ The grammar for the `**Batch:**` line lives in `references/validator-protocol.md
 - Mark a section `single` when its steps need a human check between them, or touch files a running loop depends on.
 - Batched sections declare Tools at section level only, since the batch validator judges the whole batch against one block.
 
+## Claims Pass
+
+The pass looks for three kinds of plan error: a false claim about existing code, a change that reaches files the step does not name, and an instruction that breaks a rule of the section it edits.
+"## What a Claim Is" in `${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md` defines a claim, and that file holds every rule the pass shares with other skills.
+The pass has no flag and runs on every plan, on a spec with or without the Feature Status table.
+
+While drafting:
+
+- For each step that changes a contract, grep the old wording across the repo and name every file that holds it in that step.
+- For each step that edits a section, read that section's own rules before the step says what to add to it or leave out of it.
+
+Dispatch: with the draft at `<scratch-dir>/plan.md` and `check-artifacts.py <scratch-dir>/plan.md` at exit 0, dispatch `bpe:claim-checker` with the Agent tool.
+The prompt holds `Mode: plan`, `Draft: <absolute path>`, and `Iteration: 1`, and none of the drafter's reasoning.
+Run `goal-state.py tree` before and after the dispatch, accept the block, and handle a failed block or a missing block as "## What the Dispatching Skill Does" in the reference says.
+
+Each `block`: rewrite the step from the finding's evidence.
+When the false claim traces to spec.md (a built sentence in an entry the plan builds on, or a `Planned (ITEM):` sentence that assumes something untrue about existing code), show the user the sentence and the evidence and ask once.
+On a yes, correct the spec the way "### Caching results to spec.md" writes it (the whole spec to `<scratch-dir>/spec.md`, `check-artifacts.py` with `--decisions .ai-sessions/decisions.md`, `diff -u`, move only after the user confirms, each `[D-NNNN]` tag kept on its sentence), then finish the plan from the corrected text.
+When the correction would change what the item is meant to build, and not only a fact about existing code, or the user answers no, stop, write no plan.md, and name `/bpe:brainstorm`.
+
+Each `info` (rule `claim.unverified`): put the claim to the user, one at a time.
+The user settles it, or says they cannot; then the step gets a first sub-step with this text, the claim filled in: `Check first: <claim>. Verify this against the code before any edit. If it is false, build against what the code does and record a deviation in .ai-sessions/notes.md.`
+
+Confirm: when pass 1 led to a rewritten step, send the same agent `Mode: plan`, `Draft: <absolute path>`, `Iteration: 2`, `Rewritten steps:`, and `Previous findings:` for one confirm pass, with the tree check around it.
+With no rewritten step there is no confirm pass.
+A plan takes two checker dispatches at most and never loops on its own.
+
+After the confirm pass: show the user each claim that is still false with its evidence, one at a time; the user corrects the step, or it gets the `Check first:` sub-step.
+Put each `info` from the confirm pass to the user the same way as in pass 1.
+
+Closing message: how many steps were checked, how many claims were found false and fixed, and how many steps carry a `Check first:` sub-step.
+plan.md records nothing about the pass beyond those sub-steps.
+
 ## Output Format
 
-Store the plan in @plan.md with:
+Draft the plan as `plan.md` inside a `mktemp -d` directory outside the repo, with:
 - A header that names the `**Upcoming:**` item the plan builds (when the spec has a Feature Status table)
 - Current Status section showing implementation progress
 - Each step as a detailed prompt with numbered sub-instructions
@@ -332,8 +365,10 @@ Also create a @todo.md that:
 - Mirrors the plan.md structure with one checkbox per step (not per numbered sub-step)
 - Can be updated by execute-plan as work progresses
 
+Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/plan.md` and repair until it exits 0, run the Claims Pass above, then move the draft to `plan.md` at the repo root.
+
 Do not write todo.md by hand.
-After plan.md is written, render it: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py todo --output todo.md`.
+After the draft is moved to the repo root, render it: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/render-artifact.py todo --output todo.md`.
 Use `--output`, never a shell redirect onto todo.md: the shell truncates the file before the script reads the `[x]` marks it must carry over.
 The marks carry over by section heading and step title, so give every step in a section its own title; `check-artifacts.py` rejects two steps in one section with the same title.
 Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md` and repair plan.md until it exits 0, re-rendering todo.md after each repair.

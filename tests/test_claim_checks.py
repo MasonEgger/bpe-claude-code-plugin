@@ -152,3 +152,137 @@ def test_model_tiers_names_the_claim_checker(heading: str) -> None:
     tables = re.split(r"^### ", text, flags=re.MULTILINE)[1]
     first_cells = [line.split("|")[1].strip() for line in tables.splitlines() if line.startswith("| ")]
     assert any("`claim-checker`" in cell for cell in first_cells)
+
+
+PLAN_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "plan" / "SKILL.md"
+BRAINSTORM_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "brainstorm" / "SKILL.md"
+RETROFIT_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "retrofit" / "SKILL.md"
+PROTOCOL_REF = "${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md"
+
+
+def skill_text(path: Path) -> str:
+    """Return a skill file's text."""
+    return path.read_text(encoding="utf-8")
+
+
+def level2_headings(text: str) -> list[str]:
+    """Return the level-2 headings of a Markdown text, in order."""
+    return re.findall(r"^## (.+)$", text, re.MULTILINE)
+
+
+def test_plan_skill_has_the_claims_pass_between_batch_boundaries_and_output_format() -> None:
+    headings = level2_headings(skill_text(PLAN_SKILL_PATH))
+
+    assert "Claims Pass" in headings
+    assert headings.index("Batch Boundaries") < headings.index("Claims Pass") < headings.index("Output Format")
+
+
+def test_plan_claims_pass_names_the_checker_and_its_fields() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    for needle in ("bpe:claim-checker", "Mode: plan", PROTOCOL_REF, "goal-state.py tree", "Check first:"):
+        assert needle in body, needle
+
+
+def test_plan_claims_pass_holds_the_three_kinds_sentence() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    assert (
+        "The pass looks for three kinds of plan error: a false claim about existing code, "
+        "a change that reaches files the step does not name, and an instruction that breaks "
+        "a rule of the section it edits."
+    ) in body
+
+
+def test_plan_claims_pass_caps_dispatches_and_has_no_skip_flag() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+
+    assert "two checker dispatches at most" in section(text, "Claims Pass")
+    assert "--no-check" not in text
+
+
+def test_plan_output_format_drafts_in_a_scratch_directory() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Output Format")
+
+    assert "mktemp -d" in body
+    assert "Store the plan in @plan.md" not in skill_text(PLAN_SKILL_PATH)
+
+
+def test_plan_description_mentions_the_claim_check() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    description = next(line for line in text.splitlines() if line.startswith("description:"))
+
+    assert "before plan.md is written" in description
+    assert "existing code" in description
+
+
+def test_brainstorm_has_the_drift_check_between_mode_and_blindspot() -> None:
+    headings = level2_headings(skill_text(BRAINSTORM_SKILL_PATH))
+
+    assert "Drift Check (Merge Mode)" in headings
+    assert (
+        headings.index("Mode: New Spec or Merge")
+        < headings.index("Drift Check (Merge Mode)")
+        < headings.index("Step 0: Blindspot pass")
+    )
+
+
+def test_brainstorm_drift_check_names_the_checker_and_its_fields() -> None:
+    body = section(skill_text(BRAINSTORM_SKILL_PATH), "Drift Check (Merge Mode)")
+
+    for needle in (
+        "bpe:claim-checker",
+        "Mode: spec",
+        "Entries:",
+        "Bullets:",
+        PROTOCOL_REF,
+        "goal-state.py tree",
+        "Known gap:",
+    ):
+        assert needle in body, needle
+
+
+def test_brainstorm_drift_check_needs_the_table_and_has_no_skip_flag() -> None:
+    text = skill_text(BRAINSTORM_SKILL_PATH)
+    body = section(text, "Drift Check (Merge Mode)")
+
+    assert "no Feature Status table" in body
+    assert "--no-check" not in text
+
+
+def test_brainstorm_merge_bullet_and_decisions_name_the_drift_check() -> None:
+    text = skill_text(BRAINSTORM_SKILL_PATH)
+
+    assert "Drift Check" in section(text, "Mode: New Spec or Merge")
+    assert "drift-check answer" in section(text, "Recording Decisions")
+    description = next(line for line in text.splitlines() if line.startswith("description:"))
+    assert "against the code" in description
+
+
+def test_the_comparison_wording_lives_in_one_markdown_file() -> None:
+    phrase = "against whether the gap is still open"
+    holders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "bpe").rglob("*.md")
+        if phrase in path.read_text(encoding="utf-8")
+    ]
+
+    assert holders == ["bpe/references/claim-check-protocol.md"]
+
+
+def test_retrofit_resync_points_at_the_comparison_rule() -> None:
+    text = skill_text(RETROFIT_SKILL_PATH)
+
+    assert PROTOCOL_REF in text
+    assert "Comparing a Goals Entry Against the Code" in text
+    assert "dispatches no checker" in text
+    assert "no longer exists" in text or "still exists" in text
+    assert "no entry covers" in text
+
+
+def test_plan_confirm_pass_carries_mode_and_draft() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+    confirm = next(line for line in body.splitlines() if line.startswith("Confirm:"))
+
+    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Rewritten steps:", "Previous findings:"):
+        assert field in confirm, field

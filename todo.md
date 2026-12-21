@@ -9,9 +9,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The Skills Call the Checker
 
-- [ ] Step 1: The Claims Pass in /bpe:plan
-- [ ] Step 2: The Drift Check in Merge-Mode /bpe:brainstorm
-- [ ] Step 3: Resync Points at the Comparison Rule
+- [x] Step 1: The Claims Pass in /bpe:plan
+- [x] Step 2: The Drift Check in Merge-Mode /bpe:brainstorm
+- [x] Step 3: Resync Points at the Comparison Rule
 
 ## Section 3: The Claim Eval
 
