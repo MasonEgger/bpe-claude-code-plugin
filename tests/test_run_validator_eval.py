@@ -140,6 +140,13 @@ def log_entries(tmp_path: Path) -> list[dict[str, object]]:
 
 
 class TestPromptAndCommand:
+    def test_build_command_takes_another_agent_and_changes_only_the_agent(self, ev: ModuleType) -> None:
+        default_argv, _ = ev.build_command("claude", "PROMPT", model="opus")
+        argv, _ = ev.build_command("claude", "PROMPT", model="opus", agent="bpe:claim-checker")
+        assert argv[argv.index("--agent") + 1] == "bpe:claim-checker"
+        assert argv[: argv.index("--agent")] == default_argv[: default_argv.index("--agent")]
+        assert len(argv) == len(default_argv)
+
     def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
         assert ev.discover_fixtures() == ["first-review", "fix-now", "fix-regression", "linter-use", "nit-behavior"]
 

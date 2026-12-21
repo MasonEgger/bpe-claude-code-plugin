@@ -226,13 +226,14 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
     return "\n".join(lines)
 
 
-def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], str]:
+def build_command(claude: str, prompt: str, *, model: str, agent: str = AGENT) -> tuple[list[str], str]:
     """Build the claude command line and the text to send on stdin.
 
     Args:
         claude: The claude executable.
         prompt: The validator dispatch prompt.
         model: The model name or alias passed to claude with ``--model``.
+        agent: The agent passed to claude with ``--agent``; the validator by default.
 
     Returns:
         The argv and the stdin text.
@@ -259,7 +260,7 @@ def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], s
         "--model",
         model,
     ]
-    return [*argv, "--agent", AGENT], prompt
+    return [*argv, "--agent", agent], prompt
 
 
 def read_session(output: str) -> Session | None:

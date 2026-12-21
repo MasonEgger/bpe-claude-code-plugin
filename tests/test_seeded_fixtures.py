@@ -1,4 +1,4 @@
-# ABOUTME: Tests for the three seeded validator fixtures under tests/fixtures/seeded/ and their shared helper.
+# ABOUTME: Tests for the five seeded validator fixtures under tests/fixtures/seeded/ and their shared helper.
 # ABOUTME: Pins that each patch applies, each answer-key probe fails on the defect and passes on its reference fix.
 """Tests for the seeded fixtures: patches, answer keys, probes, and the base project."""
 
@@ -208,6 +208,19 @@ class TestKeyShape:
 
 
 class TestBuildPatchedRepo:
+    def test_build_base_repo_commits_the_base_and_each_setup_patch_and_leaves_a_clean_tree(
+        self, tmp_path: Path
+    ) -> None:
+        key: Key = fixture_repo.load_key("fix-now")
+        repo = fixture_repo.build_base_repo("fix-now", tmp_path)
+        assert fixture_repo.git(repo, "status", "--porcelain") == ""
+        assert fixture_repo.git(repo, "rev-list", "--count", "HEAD") == str(1 + len(key["setup"]))
+
+    def test_build_base_repo_does_not_apply_the_change(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_base_repo("first-review", tmp_path)
+        assert fixture_repo.git(repo, "rev-list", "--count", "HEAD") == "1"
+        assert fixture_repo.git(repo, "status", "--porcelain") == ""
+
     @pytest.mark.parametrize("name", FIXTURE_NAMES)
     def test_leaves_change_uncommitted_and_setup_committed(self, name: str, tmp_path: Path) -> None:
         key: Key = fixture_repo.load_key(name)

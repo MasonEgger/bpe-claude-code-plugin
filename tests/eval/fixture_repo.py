@@ -1,10 +1,11 @@
-# ABOUTME: Builds a scratch git repo from a seeded fixture under tests/fixtures/seeded/.
-# ABOUTME: Shared by tests/test_seeded_fixtures.py and tests/eval/run_validator_eval.py; loaded by path, not installed.
-"""Build the patched scratch repo for a seeded validator fixture.
+# ABOUTME: Builds a scratch git repo from a seeded or claims fixture over tests/fixtures/seeded/base/.
+# ABOUTME: Shared by the seeded and claim fixture tests and run_validator_eval.py; loaded by path, not installed.
+"""Build the scratch repo for a seeded validator fixture or a claims fixture.
 
-A fixture directory holds ``key.json`` (the answer key), ``change.patch`` (the diff under review), any setup
-patches the key names, and optional reference-fix patches. ``build_patched_repo`` copies the shared base
-project, commits it, commits each setup patch in order, and applies ``change.patch`` without committing,
+A fixture directory holds ``key.json`` (the answer key), any setup patches the key names, and optional
+reference-fix patches. A seeded fixture also holds ``change.patch`` (the diff under review); a claims fixture
+holds a ``plan.md`` instead. ``build_base_repo`` copies the shared base project, commits it, and commits each
+setup patch in order. ``build_patched_repo`` does that and then applies ``change.patch`` without committing,
 which is the state a validator sees when it reviews an uncommitted batch.
 """
 
@@ -134,19 +135,18 @@ def apply_patch(repo: Path, patch: Path) -> None:
     git(repo, "apply", str(patch))
 
 
-def build_patched_repo(fixture: str | Path, tmp_path: Path) -> Path:
-    """Build the scratch repo a validator reviews for one fixture.
+def build_base_repo(fixture: str | Path, tmp_path: Path) -> Path:
+    """Build the committed scratch repo for one fixture, with no change applied.
 
     Args:
         fixture: A fixture name under FIXTURES_ROOT, or a directory path.
         tmp_path: A directory the repo is created under, as ``tmp_path/repo``.
 
     Returns:
-        The repo path. HEAD holds the base project plus each setup patch, one commit each, and
-        ``change.patch`` is applied on top, uncommitted.
+        The repo path. HEAD holds the base project plus each setup patch, one commit each, and the tree is clean.
 
     Raises:
-        FixtureError: When a fixture file is missing or a patch does not apply.
+        FixtureError: When a fixture file is missing or a setup patch does not apply.
     """
     key = load_key(fixture)
     fixture_dir = FIXTURES_ROOT / fixture
@@ -161,6 +161,23 @@ def build_patched_repo(fixture: str | Path, tmp_path: Path) -> Path:
         apply_patch(repo, fixture_dir / patch_name)
         git(repo, "add", "-A")
         git(repo, "commit", "--quiet", "-m", f"setup: {patch_name}")
+    return repo
 
-    apply_patch(repo, fixture_dir / "change.patch")
+
+def build_patched_repo(fixture: str | Path, tmp_path: Path) -> Path:
+    """Build the scratch repo a validator reviews for one fixture.
+
+    Args:
+        fixture: A fixture name under FIXTURES_ROOT, or a directory path.
+        tmp_path: A directory the repo is created under, as ``tmp_path/repo``.
+
+    Returns:
+        The repo path. HEAD holds the base project plus each setup patch, one commit each, and
+        ``change.patch`` is applied on top, uncommitted.
+
+    Raises:
+        FixtureError: When a fixture file is missing or a patch does not apply.
+    """
+    repo = build_base_repo(fixture, tmp_path)
+    apply_patch(repo, FIXTURES_ROOT / fixture / "change.patch")
     return repo

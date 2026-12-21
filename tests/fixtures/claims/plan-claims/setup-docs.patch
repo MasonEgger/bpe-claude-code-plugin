@@ -1,0 +1,14 @@
+diff --git a/docs/exit-codes.md b/docs/exit-codes.md
+new file mode 100644
+index 0000000..a4c9f6a
+--- /dev/null
++++ b/docs/exit-codes.md
+@@ -0,0 +1,8 @@
++# Exit Codes
++
++This table lists every exit code the tally command returns, and a code the command can return is never left out of it.
++
++| Code | Meaning |
++|------|---------|
++| 0 | Success |
++| 2 | An unreadable file or a bad row |

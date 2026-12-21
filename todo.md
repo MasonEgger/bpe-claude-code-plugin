@@ -15,8 +15,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: The Claim Eval
 
-- [ ] Step 1: Shared Pieces for a Second Eval
-- [ ] Step 2: The Plan-Claims Fixture
+- [x] Step 1: Shared Pieces for a Second Eval
+- [x] Step 2: The Plan-Claims Fixture
 - [ ] Step 3: The Claim Eval Runner
 
 ## Section 4: Docs and Release
