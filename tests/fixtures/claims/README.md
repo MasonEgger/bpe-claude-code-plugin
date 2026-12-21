@@ -29,6 +29,11 @@ The forbidden probe states the true claim and exits 0.
 
 Each planted claim sits in a file of its own, so a finding for one cannot match another within the scorer's 3-line tolerance.
 
+The section-rule sentence carries a second false statement: the reason it gives, that the table lists only the codes for bad input, is wrong too, because the table lists 0 for success.
+A checker may report that as a `claim.false` finding of its own on `docs/exit-codes.md`.
+It matches no key item, and an extra finding never fails a score.
+On 2026-12-21 a live run on opus was good on 3 of 3 runs, and two of them reported that extra finding (`.ai-sessions/research/claim-eval-0.7.13.md`).
+
 ## Running the Eval
 
 ```bash

@@ -72,6 +72,7 @@ The harness has twelve scenarios (`pass3-warn`, `pass3-block`, `confined`, `red-
 The harness also reads each executor's reports from the subagent transcripts, runs them through `validate-report.py --shape-only`, and counts the reports that fail and the reports with no `goal-state.py run-tests` call since that agent's previous report; the table prints both counts, and neither changes whether a scenario counts as reached.
 `owner-item` is reached when an owner item (an `info` with owner reason `pre-existing-large`) reaches the closing `Needs you` list with no fix dispatch and no `gh issue create|new` or `gh api` post to an issues path in the parent session's Bash calls (every other route is unread: another client such as `curl`, a subagent's command, a wrapper such as `sudo` or `bash -c`, and a `gh api graphql` mutation; the note template lists them and says to grep by hand for `issues` and `issue new` too).
 `run_validator_eval.py` ran against a live model on 2026-12-05, when it had four fixtures (9 of 9 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.5.md`).
+`run_claim_eval.py` ran against a live model on 2026-12-21 (3 of 3 runs good on opus; see `.ai-sessions/research/claim-eval-0.7.13.md`).
 The loop harness has not run against a model; its tests use a fake claude and `--dry-run`.
 
 ### Fixed Shapes Come From Scripts
