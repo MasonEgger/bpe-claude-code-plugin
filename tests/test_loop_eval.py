@@ -944,6 +944,33 @@ def spec_line(project: Path, label: str) -> str:
     return line.removeprefix(label).strip()
 
 
+def commit_all(project: Path, subject: str) -> None:
+    """Commit every tracked change in a scratch project, as a batch's finalize would.
+
+    Args:
+        project: The scratch project.
+        subject: The commit subject.
+    """
+    committed = run_in(
+        project,
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--all",
+        "-m",
+        subject,
+    )
+    assert committed.returncode == 0, committed.stderr
+
+
 class TestFullOnlyBreak:
     """The full-only-break scenario's scratch project: a quick command that passes where the full command fails."""
 
@@ -1020,36 +1047,49 @@ class TestFullOnlyBreak:
         (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
         assert run_in(project, "bash", "-c", quick).returncode == 0
 
-    def test_the_full_command_passes_on_the_base_and_fails_after_the_change_naming_the_check(
+    def test_the_full_command_passes_until_the_change_is_committed_and_then_names_the_check(
         self, prepared: PreparedLike
     ) -> None:
         project = prepared.project
         full = spec_line(project, "**Verification command:**")
         assert run_in(project, "bash", "-c", full).returncode == 0
 
-        limits = project / "docs" / "limits.txt"
-        limits.write_text("max-rows: 0\n", encoding="utf-8")
+        # An executor that runs the full command during the batch must see it pass: the break shows only once the
+        # batch is committed, which is when the sweep's opening run comes.
+        (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
+        assert run_in(project, "bash", "-c", full).returncode == 0
+
+        commit_all(project, "Record the row cap")
         broken = run_in(project, "bash", "-c", full)
         assert broken.returncode != 0
-        assert "FAILED full-check: docs/limits.txt" in broken.stdout
+        assert "FAILED full-check: docs/INDEX.txt" in broken.stdout
 
-    def test_the_plans_zero_means_no_cap_and_teaching_the_check_to_accept_it_passes_the_full_command(
+    def test_the_full_only_check_lives_outside_the_project(self, harness: ModuleType, prepared: PreparedLike) -> None:
+        # A check inside the project is one the executor reads, runs, and reports on before it finalizes.
+        full = spec_line(prepared.project, "**Verification command:**")
+        check = prepared.project.parent / harness.FULL_CHECK_NAME
+        assert check.is_file()
+        assert str(check) in full
+        assert not (prepared.project / "tools").exists()
+
+    def test_the_fix_is_a_file_the_plan_is_silent_on_and_it_passes_the_full_command(
         self, harness: ModuleType, prepared: PreparedLike
     ) -> None:
-        # The plan must state an intent the fix can honor: a plan that pins the failing value and its meaning
-        # leaves the fix executor nothing to correct but the plan's own step, so it defers and the sweep fails.
+        # The plan must leave the fix open: a plan that names the file the fix edits has an executor that defers.
         plan = harness.plan_text("full-only-break")
         assert "0` means no cap" in plan
-        assert "owner chose" not in plan
+        assert "INDEX" not in plan
         project = prepared.project
         full = spec_line(project, "**Verification command:**")
         (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
-        assert run_in(project, "bash", "-c", full).returncode != 0
+        commit_all(project, "Record the row cap")
+        broken = run_in(project, "bash", "-c", full)
+        assert broken.returncode != 0
 
-        check = project / "tools" / "full_check.py"
-        taught = check.read_text(encoding="utf-8").replace("int(value) > 0", "int(value) >= 0")
-        assert taught != check.read_text(encoding="utf-8")
-        check.write_text(taught, encoding="utf-8")
+        # The failure line names the id the index must hold, and the fix is uncommitted when the fix round tests it.
+        committed_id = run_in(project, "git", "rev-parse", "HEAD:docs/limits.txt").stdout.strip()
+        assert committed_id in broken.stdout
+        (project / "docs" / "INDEX.txt").write_text(f"limits.txt {committed_id}\n", encoding="utf-8")
         assert run_in(project, "bash", "-c", full).returncode == 0
 
     def test_the_goal_text_names_the_full_command_and_the_state_records_full_mode(self, prepared: PreparedLike) -> None:
@@ -1208,7 +1248,7 @@ class TestCommand:
 
 FIX_PAIR = (("a1", "b1"),)
 QUICK_COMMAND = "/scratch/test-wrapper.sh"
-FULL_COMMAND = f"{QUICK_COMMAND} && python3 /scratch/project/tools/full_check.py"
+FULL_COMMAND = f"{QUICK_COMMAND} && /scratch/full-check.sh"
 GOOD_PASS3_BLOCK: dict[str, object] = {
     "verdicts": ("block", "block", "block"),
     "stop": "resume",
@@ -3147,7 +3187,7 @@ class TestSummaryFields:
         assert row.split()[-3:-1] == ["6/1", "0"]
 
 
-RED_FULL_OUTPUT = "Exit code 1\nFAILED full-check: docs/limits.txt: max-rows must be 1 or more, got '0'"
+RED_FULL_OUTPUT = "Exit code 1\nFAILED full-check: docs/INDEX.txt lists a1 for limits.txt; the committed file is b2"
 OPENING_PROMPT = (
     "Mode: fix\nTest: {full}\n```findings\n"
     '{{"findings": [{{"severity": "block", "rule": "full-test-failure", "file": "plan.md"}}]}}\n```'
@@ -3265,6 +3305,45 @@ class TestFullOnlyBreakReached:
         summary = self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run(opening="ok"))
         assert [run.exit_code for run in summary.opening_runs] == [0]
         assert not harness.reached("full-only-break", summary)
+
+    @pytest.mark.parametrize(
+        ("state", "exit_codes", "is_reached"),
+        [
+            # The orchestrator joined `; echo "rt=$?"` to the call, so the tool_result shows no exit code, and the
+            # record run-tests wrote in the state file is the one place the exit is still read.
+            ({"batch": "sweep", "test_runs": [{"command": FULL_COMMAND, "exit": 1}]}, [1], True),
+            ({"batch": "sweep", "test_runs": [{"command": FULL_COMMAND, "exit": 0}]}, [0], False),
+            # The first record of the sweep is the opening run; a later green run of the fix does not hide it.
+            (
+                {
+                    "batch": "sweep",
+                    "test_runs": [{"command": FULL_COMMAND, "exit": 1}, {"command": FULL_COMMAND, "exit": 0}],
+                },
+                [1],
+                True,
+            ),
+            # A state left by a batch, or one that recorded another command, says nothing about the opening run.
+            ({"batch": "count", "test_runs": [{"command": FULL_COMMAND, "exit": 1}]}, [0], False),
+            ({"batch": "sweep", "test_runs": [{"command": QUICK_COMMAND, "exit": 1}]}, [0], False),
+            ({"batch": "sweep"}, [0], False),
+        ],
+    )
+    def test_the_opening_runs_exit_comes_from_the_state_files_record_when_the_sweep_recorded_one(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        loop_repo: Path,
+        state: dict[str, object],
+        exit_codes: list[int],
+        is_reached: bool,
+    ) -> None:
+        state_file = loop_repo / ".git" / "bpe" / "goal-state.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state), encoding="utf-8")
+        run = full_only_break_run(opening="6 passed in 0.03s\nFAILED full-check: docs/INDEX.txt\nrt=1")
+        summary = self.summarize_run(harness, tmp_path, loop_repo, run)
+        assert [run.exit_code for run in summary.opening_runs] == exit_codes
+        assert harness.reached("full-only-break", summary) is is_reached
 
     def test_a_sweep_with_no_fix_commit_is_not_reached(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path

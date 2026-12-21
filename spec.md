@@ -716,10 +716,14 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Pass 1 then reviews the branch diff with that fix in it, and the fix lands in the "Apply final sweep fixes" commit; an executor that cannot get the full command to exit 0 returns a `Failure:` block, which stops the run. [D-0037]
   Every sweep `mode=fix` and `mode=finalize` runs the full command, and the orchestrator's run of the full command after the sweep stays as the goal condition's check. [D-0037]
 - `just loop-eval` has a twelfth scenario, `full-only-break`: the scratch spec names a quick command and full-command paths, the batch touches none of those paths and finalizes on the quick command, and the full command fails. [D-0044]
-  The scratch step sets `max-rows: 0` in `docs/limits.txt` and says 0 means no cap, and the full-only check rejects 0, so the opening fix teaches the check to accept it.
+  The full-only check sits beside the test wrapper, outside the scratch project, and compares `docs/INDEX.txt` with the id of the committed `docs/limits.txt`, so it passes while the batch is uncommitted, even when an executor runs it, and fails once the batch is committed; the opening fix updates `docs/INDEX.txt`, which the scratch plan is silent on.
   It counts as reached when the transcript shows a `run-tests` call with the quick command in the batch, a red `run-tests` call with the full command before the sweep's first validator dispatch, a fix dispatch that carries the `full-test-failure` block, and a sweep that ends with the fixes commit. [D-0044]
   The check reads the `run-tests` calls of the batch's and the sweep's executors, and counts any call that is not the full command as the quick run.
-- Known gap: no run against a model has covered the quick command: `full-only-break`, a report that ran the quick command on a tree that needs the full one, and the opening run's fix are covered by tests with a fake claude and by wording tests only, and the live `just loop-eval` run for 0.7.12 is still to do.
+  It takes the opening run's exit from the record `run-tests` wrote in the scratch state file, because a tool result shows only the exit of the last command of its call.
+- On 2026-12-20 a live run on opus reached the eleven earlier scenarios on the first run (`.ai-sessions/research/loop-eval-0.7.12.md`).
+  `full-only-break` stopped in its first form, because the implement executor found the full-only check in the project, ran it, and returned a Failure; the scenario was reworked, and its rerun took the whole path: a quick-command batch, a red opening run, the `full-test-failure` fix, and the fixes commit.
+  The harness printed that rerun as not reached until its reader took the opening run's exit from the state file, and the same transcripts then read as reached.
+- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has not printed `yes` from a live run of its own (`.ai-sessions/research/loop-eval-0.7.12.md`).
 
 ### Validation
 
@@ -1055,6 +1059,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - On 2026-12-12 a live run on opus was good on 14 of 15 runs and on at least 2 of 3 for each of the five fixtures: `fix-now` was 3 of 3, and one first-review run reported the class defect as a single instance (`.ai-sessions/research/validator-eval-0.7.9.md`).
 
 - On 2026-12-14 a live run on opus, with the five fixtures unchanged, was good on 14 of 15 runs and on at least 2 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.10.md`). [D-0010]
+- On 2026-12-20 a live run on opus, with the five fixtures unchanged, was good on 15 of 15 runs (`.ai-sessions/research/validator-eval-0.7.12.md`).
 
 ### Rule Audit
 

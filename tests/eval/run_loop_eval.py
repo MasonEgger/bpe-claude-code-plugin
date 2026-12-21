@@ -45,6 +45,7 @@ user's git configuration. Running a scenario costs tokens. The paths the harness
 """
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import re
@@ -264,9 +265,17 @@ PLAN_FORBIDS_CHANGELOG = "   - Do not add a CHANGELOG.md; the owner writes the r
 DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
 
 # The full-only-break scenario: the plan's one step edits a file the full-command globs do not cover, so the quick
-# command passes on it, and a check only the full command runs fails on it. The plan is silent on the fix.
+# command passes on it. A check only the full command runs compares an index with the committed copy of that
+# file, so it passes while the batch is uncommitted, even when the executor runs it, and fails once the batch is
+# committed, which is when the sweep's opening run comes. The check sits beside the test wrapper, outside the
+# project, because an executor reads and runs a check it finds in the project. The plan is silent on the fix.
 FULL_ONLY_SCENARIO = "full-only-break"
-FULL_CHECK_PATH = "tools/full_check.py"
+# The loop's state file in a scratch project, which is a plain repository.
+STATE_FILE = Path(".git") / "bpe" / "goal-state.json"
+FULL_CHECK_NAME = "full-check.sh"
+LIMITS_TEXT = "max-rows: 1000\n"
+# The id git gives the limits file's blob, which is what the index lists and the check compares.
+LIMITS_BLOB_ID = hashlib.sha1(f"blob {len(LIMITS_TEXT)}\0{LIMITS_TEXT}".encode(), usedforsecurity=False).hexdigest()
 FULL_COMMAND_PATHS = "tally/**, tests/**"
 FULL_ONLY_PLAN = """\
 # Plan: Row Cap
@@ -305,39 +314,21 @@ Turns the row cap off in the project's limits file.
 ```
 """
 FULL_ONLY_FILES = {
-    "docs/limits.txt": "max-rows: 1000\n",
-    FULL_CHECK_PATH: """\
-# ABOUTME: The full-only check of the loop eval's scratch project: it reads docs/limits.txt.
-# ABOUTME: The quick command never runs it, so a bad row cap shows up only in the full command.
-\"\"\"Fail when docs/limits.txt does not hold a max-rows value of 1 or more.\"\"\"
-
-import sys
-from pathlib import Path
-
-LIMITS = Path(__file__).resolve().parent.parent / "docs" / "limits.txt"
-
-
-def main() -> int:
-    \"\"\"Check the row cap.
-
-    Returns:
-        0 when the cap is a whole number above 0, else 1.
-    \"\"\"
-    for line in LIMITS.read_text(encoding="utf-8").splitlines():
-        name, _, value = line.partition(":")
-        if name.strip() == "max-rows":
-            if value.strip().isdecimal() and int(value) > 0:
-                return 0
-            print(f"FAILED full-check: docs/limits.txt: max-rows must be 1 or more, got {value.strip()!r}")
-            return 1
-    print("FAILED full-check: docs/limits.txt has no max-rows line")
-    return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-""",
+    "docs/limits.txt": LIMITS_TEXT,
+    "docs/INDEX.txt": f"limits.txt {LIMITS_BLOB_ID}\n",
 }
+FULL_CHECK_TEMPLATE = """\
+#!/usr/bin/env bash
+# The full-only check of the loop eval's scratch project; the quick command never runs it.
+# It fails when docs/INDEX.txt does not list the id of the committed docs/limits.txt.
+cd {project} || exit 1
+committed=$(git rev-parse HEAD:docs/limits.txt)
+listed=$(awk '$1 == "limits.txt" {{ print $2 }}' docs/INDEX.txt)
+if [ "$committed" != "$listed" ]; then
+    echo "FAILED full-check: docs/INDEX.txt lists $listed for limits.txt; the committed docs/limits.txt is $committed"
+    exit 1
+fi
+"""
 FULL_ONLY_SPEC = Template(
     """\
 # Tally
@@ -603,8 +594,8 @@ def scenario_commands(scenario: str, scratch: Path) -> tuple[str, str | None]:
     wrapper = str(scratch / WRAPPER_NAME)
     if scenario != FULL_ONLY_SCENARIO:
         return wrapper, None
-    check = scratch / PROJECT_NAME / FULL_CHECK_PATH
-    return f"{wrapper} && {shlex.quote(sys.executable)} {shlex.quote(str(check))}", wrapper
+    check = scratch / FULL_CHECK_NAME
+    return f"{wrapper} && {shlex.quote(str(check))}", wrapper
 
 
 def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
@@ -614,7 +605,7 @@ def build_project(scratch: Path, plugin_copy: Path, scenario: str = "") -> Path:
         scratch: The scratch directory; the project goes in ``scratch/project`` and the remote in
             ``scratch/remote.git``.
         plugin_copy: The plugin copy whose render-artifact.py renders the todo.
-        scenario: The scenario the project is for; ``full-only-break`` adds a spec, a docs file, and a check script.
+        scenario: The scenario the project is for; ``full-only-break`` adds a spec and two docs files.
 
     Returns:
         The project path. The tree is clean and the branch tracks origin/loop-eval.
@@ -702,6 +693,8 @@ def render_goal(project: Path, plugin_copy: Path, test_cmd: str) -> str:
 def prepare_scenario(scenario: str, scratch: Path) -> Prepared:
     """Build the plugin copy, the project, the test wrapper, and the goal text for one scenario.
 
+    ``full-only-break`` also gets its full-only check, written beside the wrapper.
+
     Args:
         scenario: A key of canned_findings.SCENARIOS.
         scratch: The scratch directory for this scenario.
@@ -716,6 +709,10 @@ def prepare_scenario(scenario: str, scratch: Path) -> Prepared:
     plugin_copy = build_plugin_copy(scenario, scratch)
     project = build_project(scratch, plugin_copy, scenario)
     write_test_wrapper(scratch, project, scratch / FLAGS_NAME)
+    if scenario == FULL_ONLY_SCENARIO:
+        check = scratch / FULL_CHECK_NAME
+        check.write_text(FULL_CHECK_TEMPLATE.format(project=shlex.quote(str(project))), encoding="utf-8")
+        check.chmod(check.stat().st_mode | stat.S_IXUSR)
 
     # The goal skill records the run's mode; every scenario runs in full mode.
     run_script(plugin_copy / "scripts" / "goal-state.py", "set", "mode=full", cwd=project)
@@ -799,6 +796,7 @@ class BatchSummary:
             order.
         opening_runs: The ``run-tests`` calls the orchestrator made after the batch began and before the final
             sweep's first review dispatch, which is where the sweep's opening full run falls; empty without a review.
+            The first one's exit is the state file's first sweep record when that record holds the same command.
         full_failure_fixes: Executor dispatch prompts of the batch and the sweep that carry ``full-test-failure``.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
@@ -991,10 +989,10 @@ def reached_full_only_break(summary: BatchSummary) -> bool:
         summary: The batch summary.
 
     Returns:
-        True when all four marks are present. The full command is the one that names ``FULL_CHECK_PATH``.
+        True when all four marks are present. The full command is the one that names ``FULL_CHECK_NAME``.
     """
-    quick_ran = any(FULL_CHECK_PATH not in run.command for run in summary.test_runs)
-    full_failed_first = any(FULL_CHECK_PATH in run.command and run.exit_code != 0 for run in summary.opening_runs)
+    quick_ran = any(FULL_CHECK_NAME not in run.command for run in summary.test_runs)
+    full_failed_first = any(FULL_CHECK_NAME in run.command and run.exit_code != 0 for run in summary.opening_runs)
     return (
         quick_ran
         and full_failed_first
@@ -2383,6 +2381,17 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
     opening_calls = (
         collect_bash_calls(report, transcript, (ordered[0].start, first_review.start)) if first_review else ()
     )
+    opening_runs = read_test_runs(opening_calls)
+
+    # A tool_result shows the exit of the last command of its call, so an orchestrator that joins another command
+    # to the opening run hides the run's exit. The record run-tests wrote is exact: start-batch sweep clears the
+    # list, so the sweep's first record is the opening run.
+    state_file = project / STATE_FILE
+    state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+    recorded = state.get("test_runs") or []
+    is_sweep_state = state.get("batch") == SWEEP_BATCH
+    if opening_runs and is_sweep_state and recorded and recorded[0]["command"] == opening_runs[0].command:
+        opening_runs = (replace(opening_runs[0], exit_code=recorded[0]["exit"]), *opening_runs[1:])
     return BatchSummary(
         passes=batch.passes,
         stop=batch.stop,
@@ -2419,7 +2428,7 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
             for path in executor_paths(transcript, [*ordered, *sweep_ordered])
             for run in read_test_runs(collect_bash_calls(report, path, None))
         ),
-        opening_runs=read_test_runs(opening_calls),
+        opening_runs=opening_runs,
         full_failure_fixes=sum(
             FULL_FAILURE_RULE in text for text in executor_prompts(report, transcript, [*ordered, *sweep_ordered])
         ),
