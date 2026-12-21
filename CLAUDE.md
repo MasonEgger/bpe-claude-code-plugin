@@ -19,6 +19,7 @@ just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
 just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the five seeded fixtures, 3 runs each on opus by default; not part of check
+just claim-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:claim-checker on the plan-claims fixture, 3 runs each on opus by default; not part of check
 just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator, twelve scenarios; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
 claude plugin validate ./bpe    # manifest and component check; a missing-icon warning is expected
@@ -44,7 +45,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Layout Under `bpe/`
 
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
-- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`) plus `cheap-research`.
+- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan and brainstorm checks), and `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
   `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
@@ -60,7 +61,8 @@ The fifth, `fix-now`, plants one defect the change introduces, one small pre-exi
 The scorer reads `owner_reason` and `min_severity` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `tests/fixtures/plans/setup-0.7.4/` holds the real `plan.md` and `todo.md` of the 0.7.4 release, which the checker and the todo renderer are tested against; a root `plan.md` joins those tests only while a plan is in flight.
-`just validator-eval` and `just loop-eval` are the only recipes that call a model, so both stay out of `just check`.
+`tests/fixtures/claims/plan-claims/` holds a seeded draft plan, and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
+`just validator-eval`, `just claim-eval`, and `just loop-eval` are the only recipes that call a model, so all three stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
 `run_loop_eval.py`, `canned_findings.py`, and `tests/eval/loop/` are the loop harness: `just loop-eval` runs headless goal loops on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings, and reports which paths the loop reached.
@@ -92,6 +94,7 @@ Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
+- `claim-check-protocol.md`: the claim kinds, the five `claim.*` rules, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
 
 The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
@@ -106,7 +109,8 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 ### The Artifacts the Skills Pass Between Each Other
 
 `/bpe:brainstorm` (or `/bpe:retrofit`) writes `spec.md`, which is permanent and edited in place.
-`/bpe:plan` turns a slice of it into `plan.md` and `todo.md`.
+`/bpe:plan` turns a slice of it into `plan.md` and `todo.md`: it drafts `plan.md` in a scratch directory and runs the claims pass before the file reaches the repo root.
+Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
 It folds the `Planned` sentences into Goals and places each notes entry through one diff (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` on confirmation.
@@ -151,6 +155,7 @@ The closing message then names `/bpe:plan --archive` as the next step.
 
 Shipped frontmatter uses family aliases only (`opus`, `sonnet`, `haiku`).
 Five skills (apply-review, brainstorm, plan, retrofit, review) ship no `model:` line and run on the session's model.
+`claim-checker` ships `opus`.
 `final-validator` ships no `model:` line either, so the final sweep runs on the model of the session that runs the goal loop.
 A model comes only from a skill's or agent's frontmatter or from the session; nothing in the plugin reads a per-user model setting.
 `references/model-tiers.md` holds the shipped tiers and the dated advice on which model to choose.

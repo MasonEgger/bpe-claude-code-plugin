@@ -21,4 +21,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: Docs and Release
 
-- [ ] Step 1: READMEs, CLAUDE.md, and Version 0.7.13
+- [x] Step 1: READMEs, CLAUDE.md, and Version 0.7.13
