@@ -77,3 +77,28 @@ D-0001 to D-0015 were written by hand on 2026-12-12 and 2026-12-13, because the 
   Answer: All four as stated.
 - D-0034 (2026-12-17): What should `/bpe:plan --regen` do with `.ai-sessions/notes.md`? Today it deletes plan.md and todo.md and keeps the notes file, so the next plan's executors and validator would read the discarded plan's deviations and owner items as if they were its own.
   Answer: Show, then delete. `--regen` lists every notes entry, then deletes the notes file with plan.md and todo.md on one yes. A no stops the skill and deletes nothing.
+- D-0035 (2026-12-18): What is the idea for this brainstorm?
+  Answer: "merge issue #84" (Run only the tests a batch can affect during a goal run).
+  The issue carries two decisions the owner already made: the changed files pick the command (a command named per plan section was turned down, because a fix can touch something its section did not expect), and the full command always runs in the final sweep.
+- D-0036 (2026-12-18): Who picks the test command for a dispatch? An implement dispatch starts on a clean tree, so the changed files are only known once the executor has finished its edits.
+  Answer: Executor picks, orchestrator verifies. The executor runs a new goal-state.py subcommand right before its recorded test run and runs the command it prints. When the report returns, the orchestrator runs the same subcommand and passes its answer to validate-report.py as --test-cmd, so a report that ran the quick command on a tree that needs the full one fails the existing comparison and gets the existing one Report return. No new send-back kind.
+- D-0037 (2026-12-19): When does the full command run in the final sweep, and what happens when it is red? Today the orchestrator runs the test command once after the sweep ends, and a clean sweep dispatches no executor.
+  Answer: Before pass 1, and red becomes a block. The orchestrator runs the full command through goal-state.py run-tests before the sweep's first review. A red run becomes a one-finding block, built as the red-finalize path builds one, that joins the sweep's pass-1 findings and gets a fix round and a confirm like any sweep finding. Sweep fix and finalize dispatches always run the full command. The closing run after the sweep stays, as the goal condition's check.
+- D-0038 (2026-12-19): Step mode (/bpe:goal step) has no final sweep, so nothing would ever run the full command there. Which command does a step-mode run use?
+  Answer: Always the full command. Step mode ignores the quick command, and every dispatch runs the full one, as today.
+- D-0039 (2026-12-19): Should a `**Verification command:**` line in spec.md win over manifest autodetect? Today a manifest beats the spec, so this repo's goal.md is corrected to `just check` by hand.
+  Answer: Spec line wins. The cascade becomes the spec's line, then manifest autodetect, then asking.
+- D-0040 (2026-12-19): What does this repo record for itself? The full command is `just check`, and a Markdown-only batch still needs pytest once, because the wording tests read the Markdown.
+  Answer: Quick: uv run pytest, wide paths. `**Verification command:** just check`, `**Quick command:** uv run pytest`, and `**Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/**, justfile, pyproject.toml`.
+- D-0041 (2026-12-19): When do the authoring skills offer the two new fields (`**Quick command:**` and `**Full command paths:**`) to a project?
+  Answer: Only on a slow-test signal. /bpe:brainstorm adds one part to its single confirm only when the user said in the Q&A that the full check is slow. /bpe:retrofit (new-spec and resync) adds it when the repo shows a signal: a version matrix, or browser or end-to-end tests. Each proposes a command and globs and writes both fields only on the user's answer. /bpe:init does not offer them.
+- D-0042 (2026-12-19): Tools: which should the validator consult for this change?
+  Answer: Same five, as proposed: plugin-dev:skill-development, agent-development, hook-development, plugin-structure, and python:python, with the two ruff commands as linters on Python sections. No MCPs.
+- D-0043 (2026-12-19): Invariants: add two rules? (1) The quick command never decides a run: the final sweep, step mode, and the goal condition use the full command. (2) A script picks the test command from the changed files, and a missing field, an unreadable spec, or an unrecorded mode always gives the full command.
+  Answer: Add both.
+- D-0044 (2026-12-19): Scope: where do the neighbors go? A twelfth loop-eval scenario for a break only the full command shows; the quick command in /bpe:execute-plan; a map from paths to several commands; picking linters by changed files; a run-report column for which command a dispatch ran; single tests from a coverage map; tests in parallel.
+  Answer: Scenario now, the rest Deferred.
+  Choice made: the scenario is named `full-only-break`.
+- D-0045 (2026-12-19): Details: the subcommand is `goal-state.py test-command --full "<command>" [--rev <sha>]` (--rev reads a finalize commit's files, since the tree is clean after the commit); globs match repo-relative paths with ** crossing directories; /bpe:goal records the run's mode in the state file; goal.md's Test: line stays the full command and the template does not change; a red pre-sweep run is a `full-test-failure` block fixed before pass 1; the checker rule is `tooling-quick-pair`; the Upcoming item is `quick tests`, shipping as 0.7.12. OK?
+  Answer: All as stated.
+  Choice made: the red pre-sweep block is saved as findings-sweep-0.json and uses none of the sweep's three passes; `test-command` also prints the full command when no file changed and when the state's batch is `sweep`.

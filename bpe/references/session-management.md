@@ -372,14 +372,24 @@ This section is the canonical definition of that record; both skills conform to 
 The tool discovery pass in `/bpe:brainstorm` ("Tool discovery and the single confirm" section) and `/bpe:retrofit` (procedure step 4) records the user's confirmed validator tooling in spec.md.
 This section is the canonical definition of that record; both skills conform to it.
 
-- **Format**: an H2 heading, `## Available tooling`, followed by one intro sentence, then labeled fields in this order: `**MCPs:**` (bullet list), `**Skills:**` (bullet list), `**Verification command:**` (optional single line, see below), `**Notes:**` (free-form validator guidance). Empty MCP and skill lists are valid; the section still exists so plan.md has a known structure to read.
+- **Format**: an H2 heading, `## Available tooling`, followed by one intro sentence, then labeled fields in this order: `**MCPs:**` (bullet list), `**Skills:**` (bullet list), `**Verification command:**` (optional single line, see below), `**Quick command:**` (optional), `**Full command paths:**` (optional), `**Notes:**` (free-form validator guidance). Empty MCP and skill lists are valid; the section still exists so plan.md has a known structure to read.
 - **Placement**: after `## Invariants`, before `## Roadmap / phase log` in spec.md.
 - **Purpose**: `/bpe:plan` propagates the MCP and skill lists to per-section `**Tools:**` declarations in plan.md (legacy plans: `**Validator consults:**`); `/bpe:goal` passes them to the `bpe:validator` agent when dispatching it.
 - **Verification command field**: a single line, `**Verification command:** <command>`, e.g. `**Verification command:** vale docs/`.
-  `/bpe:brainstorm` and `/bpe:retrofit` write it when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod).
+  `/bpe:brainstorm` and `/bpe:retrofit` write it when the project's tech stack matches none of the test-runner manifests `/bpe:goal` autodetects (pyproject.toml, package.json, Cargo.toml, go.mod), and when the user accepts the quick pair below and the line is absent.
   `/bpe:init` offers to record any resolved command when the line is absent and never changes an existing line.
-  `/bpe:goal`'s pre-flight resolves its verification command through a cascade: manifest autodetect, then this field, then asking the user, so the field decides the command only when no manifest matches.
+  `/bpe:goal`'s pre-flight resolves its verification command through a cascade: this field first, then manifest autodetect, then asking the user, so a project with a manifest can name another command.
+  When the two lines below are present, this field is the full command.
   Exit 0 of the resolved command is the goal condition's success signal, so the command must succeed only when the work is verifiably done.
+- **Quick command and full command paths fields**: `**Quick command:** <command>` holds one command.
+  `**Full command paths:** <glob>[, <glob>]` holds comma-separated globs matched against repo-relative paths, where `**` matches any number of directories and `*` and `?` do not cross a `/`.
+  A spec has both lines or neither: `check-artifacts.py` fails a lone line or an empty value as `tooling-quick-pair`.
+  A goal run in full or section mode uses the quick command for a batch whose changed files match none of the globs.
+  The final sweep, step mode, and the goal condition always use the full command.
+  The picking procedure lives in `validator-protocol.md`.
+  `/bpe:brainstorm` proposes the two lines only when the user said in the Q&A that the full check is slow.
+  `/bpe:retrofit` (new-spec mode and resync) proposes them when the repo shows a version matrix or browser or end-to-end tests.
+  Both write them only on the user's answer, and `/bpe:init` does not offer them.
 
 ## Invariants Section (spec.md)
 

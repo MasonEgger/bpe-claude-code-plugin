@@ -71,7 +71,7 @@ OPTIONAL_FINDING = frozenset(
 )
 RUN_EVIDENCE_KEYS = ("command", "expect", "observed")
 CONSEQUENCE_KEY = "consequence"
-EVIDENCE_EXEMPT_RULES = frozenset({"finalize-test-failure", "mcp-unavailable"})
+EVIDENCE_EXEMPT_RULES = frozenset({"finalize-test-failure", "full-test-failure", "mcp-unavailable"})
 EVIDENCE_EXEMPT_PREFIX = "spec."
 TREE_PATTERN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -291,7 +291,7 @@ def check_patch(prefix: str, finding: dict[str, object]) -> None:
 def check_evidence_required(prefix: str, finding: dict[str, object]) -> None:
     """Require evidence on a block finding unless its rule is exempt.
 
-    Exempt rules start with `spec.` or are `finalize-test-failure` or `mcp-unavailable`.
+    Exempt rules start with `spec.` or are `finalize-test-failure`, `full-test-failure`, or `mcp-unavailable`.
 
     Args:
         prefix: Path of the finding, used in errors.

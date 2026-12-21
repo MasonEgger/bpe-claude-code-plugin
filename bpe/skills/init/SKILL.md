@@ -37,9 +37,11 @@ These are the pieces the `/bpe:goal` pre-flight refuses on (items 1, 2, and 4), 
 2. `goal.md` is not in `.gitignore`: offer to append the line.
 3. `.ai-sessions/` does not exist: offer `mkdir -p .ai-sessions`.
 4. Verification command.
-   Autodetect as `/bpe:goal` does, by manifest file: `pyproject.toml` means `pytest -q`, `package.json` means `npm test --silent`, `Cargo.toml` means `cargo test --quiet`, `go.mod` means `go test ./...`.
-   With no manifest match and no `**Verification command:**` already in spec.md, ask the user for the exact command.
+   When spec.md's `## Available tooling` section already holds a `**Verification command:**` line, that is the resolved command: report it, ask nothing, and write nothing.
+   Otherwise autodetect as `/bpe:goal` does, by manifest file: `pyproject.toml` means `pytest -q`, `package.json` means `npm test --silent`, `Cargo.toml` means `cargo test --quiet`, `go.mod` means `go test ./...`.
+   With no line and no manifest match, ask the user for the exact command.
    Report what resolved.
+   `/bpe:init` does not offer `**Quick command:**` or `**Full command paths:**`; `/bpe:brainstorm` and `/bpe:retrofit` do.
    When spec.md exists and its `## Available tooling` section has no `**Verification command:**` line, offer to record the resolved command there, in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines.
    Leave an existing line alone.
    Run the checker on the existing spec.md first; when it already fails the checker (exit 1), stop with the checker's lines and name `/bpe:retrofit --resync`, because init does not repair a failure that was there before it ran.

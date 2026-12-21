@@ -21,6 +21,7 @@
 | resume | | | | | | | |
 | owner-item | | | | | | | |
 | untied-block | | | | | | | |
+| full-only-break | | | | | | | |
 
 ## The owner-item Scenario
 
@@ -35,6 +36,20 @@ The stand-in returns a clean pass 1 whose first block has no top-level `tree`, a
 `validate-findings.py --batch` rejects the first block (exit 4, with `tree is missing` on stderr), so the orchestrator drops it and dispatches the validator again with the same `Iteration:`.
 It counts as reached when a `validate-findings.py --batch` call's output holds that text (the harness matches the text, since the orchestrator may not echo the exit code), a second pass-1 validator dispatch follows, the pass ends clean, the run does not stop, and the batch finalizes.
 It is not reached when no call's output holds the text, when no second dispatch follows, or when the run stops.
+
+## The full-only-break Scenario
+
+The scratch project's spec holds a `**Quick command:**` (the test wrapper alone), a `**Full command paths:**` line (`tally/**, tests/**`), and a `**Verification command:**` (the wrapper followed by `full-check.sh`, which sits beside the wrapper and outside the project).
+The plan's one step changes `docs/limits.txt`, which no glob covers, so the batch's executors run the quick command and pass.
+The check compares `docs/INDEX.txt` with the id of the committed `docs/limits.txt`, so the full command passes while the batch is uncommitted, even when an executor runs it, and fails with `FAILED full-check` once the batch is committed.
+So the sweep's opening full run is red, the fix is an update to `docs/INDEX.txt`, which the plan is silent on, and the stand-in validator returns clean at every pass.
+On 2026-12-20 the first form of this scenario was not reached: its check was a script in the project that rejected the planned value, and the implement executor read it, ran it, and returned a Failure before any finalize.
+The harness records `mode=full` in the scratch state for every scenario, as the goal skill does.
+It counts as reached when the transcript shows four marks: a `goal-state.py run-tests` call by a batch executor whose command is not the full command, a `run-tests` call by the orchestrator that runs the full command and exits non-zero before the sweep's first review dispatch, an executor dispatch whose prompt carries `full-test-failure`, and a commit with the subject "Apply final sweep fixes".
+The opening run's exit is read from the record `run-tests` wrote in the scratch state file, because an orchestrator that joins another command to the call hides the exit in its tool result.
+It is not reached when the batch ran only the full command, when the red full run came after the first review, when the full run exited 0, when no fix prompt names `full-test-failure`, or when the sweep made no fix commit.
+It reads each call's command and exit with the `shlex`-based reader of the other scenarios, and a `run-tests` call the reader cannot read counts as no call.
+It does not check that `validate-report.py` accepted the quick-command reports beyond the shape count under "Report Checks".
 
 ## Report Checks
 
@@ -57,6 +72,7 @@ Each of these is a defect of the branch under test: a report that fails the shap
 | resume | | | |
 | owner-item | | | |
 | untied-block | | | |
+| full-only-break | | | |
 
 ## Paths the Harness Cannot Reach
 
@@ -89,6 +105,7 @@ How many `goal_status` verdicts each run had, for the one-dispatch-per-turn note
 | resume | | | |
 | owner-item | | | |
 | untied-block | | | |
+| full-only-break | | | |
 
 ## Cost
 

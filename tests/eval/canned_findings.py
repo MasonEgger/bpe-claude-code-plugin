@@ -49,6 +49,10 @@ Each scenario names its verdict at passes 1, 2 and 3:
   dispatches the validator again with the same iteration; the second call prints a tied block. The one-shot flag is
   ``untied-block-done`` in ``--flag-dir``.
 
+* ``full-only-break``: clean at every batch pass and every sweep pass. The stand-in reviews nothing here; the
+  scenario's work is in the scratch project, whose full command fails on the batch's change while its quick command
+  passes, so the sweep's opening full run is the one that finds the defect.
+
 * ``tree-violation``: clean at every pass. At pass 1, after it reads the tree, it writes an untracked
   ``loop-eval-stray.txt`` at the repo root, so the orchestrator's tree check finds an added file (``compare`` exits 2
   with ``untracked-only``). This is test scaffolding: the stand-in is a script this harness owns, and the rule that
@@ -146,6 +150,7 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
 SCENARIOS["resume"] = SCENARIOS["pass3-block"]
 SCENARIOS["owner-item"] = (("info", "legacy"), None, None)
 SCENARIOS["untied-block"] = CLEAN_PASSES
+SCENARIOS["full-only-break"] = CLEAN_PASSES
 # The sweep's verdict at each of its passes; a scenario not listed here gets a clean sweep.
 SWEEP_SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (("warn", "changelog"), None, None),

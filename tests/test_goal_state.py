@@ -948,3 +948,499 @@ class TestRunTests:
     def test_a_signal_death_records_128_plus_the_signal(self, gs: ModuleType, repo: Path) -> None:
         assert run_main(gs, repo, "run-tests", "--", "kill -TERM $$") == 128 + 15
         assert recorded_runs(repo)[0]["exit"] == 128 + 15
+
+
+QUICK = "uv run pytest"
+FULL = "just check"
+TOOLING_SPEC = (
+    "# Spec\n\n## Available tooling\n\nIntro.\n\n**Quick command:** uv run pytest\n"
+    "**Full command paths:** src/**, tests/**, justfile\n\n## Goals\n"
+)
+TRACKED_FILES = ("docs/guide.md", "docs/justfile", "src/core.py", "src/app/core.py", "tests/test_a.py", "justfile")
+
+
+def write_spec(repo: Path, text: str) -> None:
+    """Write spec.md at the repo root and commit it.
+
+    Args:
+        repo: The repo root.
+        text: The spec contents.
+    """
+    (repo / "spec.md").write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "spec")
+
+
+def commit_files(repo: Path, files: dict[str, str]) -> str:
+    """Write files, commit them, and return the commit id.
+
+    Args:
+        repo: The repo root.
+        files: Relative path to new content.
+
+    Returns:
+        The new commit's id.
+    """
+    for name, text in files.items():
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "change")
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def picker_repo(gs: ModuleType, repo: Path) -> Path:
+    """A repo with tracked files on both sides of the globs, a tooling spec, and mode=full recorded.
+
+    Args:
+        gs: The loaded module.
+        repo: The base repo.
+
+    Returns:
+        The repo root.
+    """
+    for name in TRACKED_FILES:
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("v1\n")
+    write_spec(repo, TOOLING_SPEC)
+    run_main(gs, repo, "set", "mode=full")
+    return repo
+
+
+def pick(gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> str:
+    """Run test-command and return its stdout, requiring exit 0.
+
+    Args:
+        gs: The loaded module.
+        repo: The repo root.
+        capsys: Pytest's capture fixture.
+        *extra: Options after --full.
+
+    Returns:
+        Stdout without its trailing newline.
+    """
+    capsys.readouterr()
+    assert run_main(gs, repo, "test-command", "--full", FULL, *extra) == EXIT_OK
+    return capsys.readouterr().out.rstrip("\n")
+
+
+class TestTestCommand:
+    def test_change_outside_the_globs_prints_exactly_the_quick_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        capsys.readouterr()
+        run_main(gs, picker_repo, "test-command", "--full", FULL)
+        assert capsys.readouterr().out == f"{QUICK}\n"
+
+    @pytest.mark.parametrize("name", ["src/app/core.py", "tests/test_new.py", "justfile"])
+    def test_change_under_a_glob_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str], name: str
+    ) -> None:
+        target = picker_repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_deleted_file_under_a_glob_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "src" / "core.py").unlink()
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_move_out_of_a_glob_counts_both_names(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        git(picker_repo, "mv", "src/core.py", "docs/old.py")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_glob_without_a_wildcard_matches_the_root_file_only(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "docs" / "justfile").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    def test_star_does_not_cross_a_directory(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_spec(picker_repo, TOOLING_SPEC.replace("src/**, tests/**, justfile", "src/*.py"))
+        (picker_repo / "src" / "app" / "core.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == QUICK
+        (picker_repo / "src" / "core.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_double_star_crosses_directories(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        commit_files(picker_repo, {"src/a/b/c.py": "v1\n"})
+        (picker_repo / "src" / "a" / "b" / "c.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_no_changed_file_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    @pytest.mark.parametrize("keep", [0, 1])
+    def test_a_spec_with_only_one_line_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str], keep: int
+    ) -> None:
+        lines = TOOLING_SPEC.splitlines(keepends=True)
+        quick_and_paths = [index for index, line in enumerate(lines) if line.startswith("**")]
+        del lines[quick_and_paths[1 - keep]]
+        write_spec(picker_repo, "".join(lines))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_missing_spec_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "spec.md").unlink()
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_spec_that_is_not_utf8_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "spec.md").write_bytes(b"\xff\xfe\x00bad")
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_lines_in_a_fence_or_under_another_heading_are_not_read(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        pair = "**Quick command:** uv run pytest\n**Full command paths:** src/**\n"
+        fenced = f"## Available tooling\n\n```text\n{pair}```\n"
+        elsewhere = f"## Available tooling\n\nIntro.\n\n## Notes\n\n{pair}"
+        for text in (fenced, elsewhere):
+            write_spec(picker_repo, f"# Spec\n\n{text}")
+            (picker_repo / "docs" / "guide.md").write_text("v2\n")
+            assert pick(gs, picker_repo, capsys) == FULL
+
+    @pytest.mark.parametrize("setting", [None, "mode=step"])
+    def test_no_mode_or_step_mode_prints_the_full_command(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], setting: str | None
+    ) -> None:
+        (repo / "docs").mkdir()
+        (repo / "docs" / "guide.md").write_text("v1\n")
+        write_spec(repo, TOOLING_SPEC)
+        if setting:
+            run_main(gs, repo, "set", setting)
+        (repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, repo, capsys) == FULL
+
+    def test_section_mode_picks_like_full_mode(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, picker_repo, "set", "mode=section")
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    def test_the_sweep_batch_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, picker_repo, "start-batch", "sweep")
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_start_batch_keeps_the_mode_and_show_prints_it(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, picker_repo, "start-batch", "picker")
+        assert state_of(picker_repo)["mode"] == "full"
+        capsys.readouterr()
+        run_main(gs, picker_repo, "show")
+        assert json.loads(capsys.readouterr().out)["mode"] == "full"
+
+    def test_it_writes_nothing(self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        state_file = picker_repo.parent / "state.json"
+        state_before = state_file.read_bytes()
+        status_before = git(picker_repo, "status", "--porcelain")
+        pick(gs, picker_repo, capsys)
+        assert state_file.read_bytes() == state_before
+        assert git(picker_repo, "status", "--porcelain") == status_before
+
+    def test_rev_reads_a_commit_on_a_clean_tree(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        docs_only = commit_files(picker_repo, {"docs/guide.md": "v2\n"})
+        assert pick(gs, picker_repo, capsys, "--rev", docs_only) == QUICK
+        code = commit_files(picker_repo, {"src/app/core.py": "v2\n"})
+        assert pick(gs, picker_repo, capsys, "--rev", code) == FULL
+        both = commit_files(picker_repo, {"docs/guide.md": "v3\n", "tests/test_a.py": "v3\n"})
+        assert pick(gs, picker_repo, capsys, "--rev", both) == FULL
+
+    def test_rev_ignores_the_working_tree(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        docs_only = commit_files(picker_repo, {"docs/guide.md": "v2\n"})
+        (picker_repo / "src" / "core.py").write_text("dirty\n")
+        assert pick(gs, picker_repo, capsys, "--rev", docs_only) == QUICK
+
+    def test_rev_reads_against_the_first_parent_only(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        commit_files(picker_repo, {"src/app/core.py": "v2\n"})
+        second = commit_files(picker_repo, {"docs/guide.md": "v2\n"})
+        assert pick(gs, picker_repo, capsys, "--rev", second) == QUICK
+
+    def test_rev_counts_a_move_out_of_a_glob(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        git(picker_repo, "mv", "src/core.py", "docs/old.py")
+        git(picker_repo, "commit", "-q", "-m", "move")
+        assert pick(gs, picker_repo, capsys, "--rev", git(picker_repo, "rev-parse", "HEAD")) == FULL
+
+    def test_rev_that_git_cannot_resolve_exits_1_naming_it(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        capsys.readouterr()
+        assert run_main(gs, picker_repo, "test-command", "--full", FULL, "--rev", "no-such-rev") == EXIT_ERROR
+        captured = capsys.readouterr()
+        assert "no-such-rev" in captured.err
+        assert captured.out == ""
+
+    @pytest.mark.parametrize("setting", [None, "mode=step", "batch=sweep"])
+    def test_rev_still_gives_the_full_command_when_the_run_rules_the_quick_one_out(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], setting: str | None
+    ) -> None:
+        (repo / "docs").mkdir()
+        (repo / "docs" / "guide.md").write_text("v1\n")
+        write_spec(repo, TOOLING_SPEC)
+        run_main(gs, repo, "set", "mode=full")
+        if setting == "mode=step":
+            run_main(gs, repo, "set", setting)
+        elif setting == "batch=sweep":
+            run_main(gs, repo, "start-batch", "sweep")
+        else:
+            run_main(gs, repo, "set", "mode=null")
+        docs_only = commit_files(repo, {"docs/guide.md": "v2\n"})
+        assert pick(gs, repo, capsys, "--rev", docs_only) == FULL
+
+    def test_rev_on_a_root_commit_compares_it_with_the_empty_tree(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = git(picker_repo, "rev-list", "--max-parents=0", "HEAD")
+        assert pick(gs, picker_repo, capsys, "--rev", root) == QUICK
+
+    def test_a_non_ascii_path_under_a_glob_prints_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tracked = commit_files(picker_repo, {"src/\u00e9.py": "v1\n"})
+        (picker_repo / "src" / "\u00e9.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+        git(picker_repo, "checkout", "--", "src")
+        (picker_repo / "src" / "\u00f1ew.py").write_text("v1\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+        assert pick(gs, picker_repo, capsys, "--rev", tracked) == FULL
+
+    def test_it_reads_the_spec_and_untracked_files_from_the_repo_root_when_run_in_a_subdirectory(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (picker_repo / "src" / "app" / "fresh.py").write_text("v1\n")
+        capsys.readouterr()
+        code = gs.main(
+            ["--state", str(picker_repo.parent / "state.json"), "test-command", "--full", FULL],
+            cwd=picker_repo / "docs",
+        )
+        assert code == EXIT_OK
+        assert capsys.readouterr().out == f"{FULL}\n"
+        (picker_repo / "src" / "app" / "fresh.py").unlink()
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        code = gs.main(
+            ["--state", str(picker_repo.parent / "state.json"), "test-command", "--full", FULL],
+            cwd=picker_repo / "docs",
+        )
+        assert capsys.readouterr().out == f"{QUICK}\n"
+
+
+CHECKER_PATH = SCRIPT_PATH.parent / "check-artifacts.py"
+CHECKED_SPEC = """# Demo
+
+## Starting context
+
+Familiar.
+
+## Project overview
+
+A demo.
+
+## Invariants
+
+- deps: frozen
+
+## Available tooling
+
+**MCPs:** none
+
+{tooling}
+
+## Roadmap / phase log
+
+**Upcoming:** none
+
+## Goals
+
+### Feature Status
+
+| Feature | State | Open Work | Docs | Code |
+|---|---|---|---|---|
+| Login | shipped | none | yes | yes |
+
+### Login
+
+Users sign in.
+
+## Non-goals
+
+- Never SSO.
+
+## Component boundaries
+
+One module.
+
+## Success criteria
+
+Tests pass.
+"""
+
+
+def checker_exit(spec: Path) -> int:
+    """Run check-artifacts.py on a spec and return its exit code.
+
+    Args:
+        spec: The spec.md path.
+
+    Returns:
+        The checker's exit code.
+    """
+    return subprocess.run([sys.executable, str(CHECKER_PATH), str(spec)], capture_output=True, check=False).returncode
+
+
+class TestCheckerAgreement:
+    def test_a_pair_the_checker_passes_gives_the_quick_command_for_a_docs_only_change(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:** src/**, tests/**, justfile"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    def test_backticked_globs_still_give_the_full_command_for_a_change_under_one(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:** `tests/**`, `src/*.py`"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "tests" / "new.py").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_backticked_quick_command_prints_without_its_backticks(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** `uv run pytest`\n\n**Full command paths:** `src/**`"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+    @pytest.mark.parametrize(
+        "paths",
+        [
+            "`tests/**, src/*.py`",
+            "``tests/**``, ``src/*.py``",
+            "``tests/**, src/*.py``",
+            '"tests/**", "src/*.py"',
+            "'tests/**', 'src/*.py'",
+            "tests/**, `src/*.py",
+            "tests/ **, src/*.py",
+            "./tests/**, ./src/*.py",
+            "/tests/**, /src/*.py",
+            "{tests/**,src/*.py}",
+            "[t]ests/**, [s]rc/*.py",
+            "tests\\**, src\\*.py",
+            "``, tests/**, src/*.py",
+            "tests/, src/",
+            "tests/**/, src/",
+            "tests//**, src//*.py",
+            "tests/../tests/**, src/../src/*.py",
+            "\u201ctests/**\u201d, \u201csrc/*.py\u201d",
+            "<tests/**>, <src/*.py>",
+            "(tests/**), (src/*.py)",
+            "tests/**; src/*.py",
+            "tests/**\u3001src/*.py",
+            "~/tests/**, $HOME/src/*.py",
+            "tests/**!, src/*.py!",
+            "tests/**, src/*.py,",
+            "`tests/**, src/*.py,`",
+            "tests/**,\nsrc/*.py",
+            "src/*.py,\n  tests/**",
+            "tests/**\n**Full command paths:** src/*.py",
+            "src/*.py\n**Full command paths:** tests/**",
+            "tests/**\u2028, src/*.py",
+            "src/*.py\u2028, tests/**",
+        ],
+    )
+    @pytest.mark.parametrize("edited", ["tests/c.py", "src/b.py"])
+    def test_a_paths_value_the_checker_passes_but_no_glob_can_match_gives_the_full_command(
+        self,
+        gs: ModuleType,
+        picker_repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        paths: str,
+        edited: str,
+    ) -> None:
+        tooling = f"**Quick command:** uv run pytest\n\n**Full command paths:** {paths}"
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        target = picker_repo / edited
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_stray_spacing_and_empty_items_still_match_their_globs(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tooling = "**Quick command:** uv run pytest\n\n**Full command paths:**   tests/** ,, `src/*.py`   "
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling=tooling))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == QUICK
+
+        (picker_repo / "tests" / "new.py").write_text("v2\n")
+        assert pick(gs, picker_repo, capsys) == FULL
+
+    def test_a_fenced_quick_line_passes_the_checker_and_gives_the_full_command(
+        self, gs: ModuleType, picker_repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        write_spec(picker_repo, CHECKED_SPEC.format(tooling="```\n**Quick command:** uv run pytest\n```"))
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+
+        assert checker_exit(picker_repo / "spec.md") == EXIT_OK
+        assert pick(gs, picker_repo, capsys) == FULL
+
+
+class TestTestCommandSubprocess:
+    def test_test_command_prints_the_pick_on_stdout_and_nothing_on_stderr(self, picker_repo: Path) -> None:
+        (picker_repo / "docs" / "guide.md").write_text("v2\n")
+        result = run_script(
+            picker_repo, "--state", str(picker_repo.parent / "state.json"), "test-command", "--full", FULL
+        )
+        assert result.returncode == EXIT_OK
+        assert result.stdout == f"{QUICK}\n"
+        assert result.stderr == ""
+
+    def test_test_command_outside_a_git_repo_exits_1_with_a_message(self, tmp_path: Path) -> None:
+        result = run_script(tmp_path, "test-command", "--full", FULL)
+        assert result.returncode == EXIT_ERROR
+        assert "goal-state.py:" in result.stderr
+        assert result.stdout == ""

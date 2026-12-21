@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol
@@ -36,6 +36,7 @@ VERDICTS = {
     "deferred": ["warn", "clean", "clean"],
     "owner-item": ["clean", "clean", "clean"],
     "untied-block": ["clean", "clean", "clean"],
+    "full-only-break": ["clean", "clean", "clean"],
 }
 STRAY_FILE = "loop-eval-stray.txt"
 ALL_SCENARIOS = [*VERDICTS, "reportless"]
@@ -236,6 +237,7 @@ class TestCannedFindings:
             "deferred": (("warn", "changelog"), ("info", "changelog"), None),
             "owner-item": (("info", "legacy"), None, None),
             "untied-block": (None, None, None),
+            "full-only-break": (None, None, None),
         }
         assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
         assert canned.SWEEP_SCENARIOS == {
@@ -770,6 +772,7 @@ class PreparedLike(Protocol):
 
     project: Path
     plugin_copy: Path
+    goal_text: str
 
 
 def stand_in_argv(prepared: PreparedLike, iteration: int, *, sweep: bool = False) -> list[str]:
@@ -912,6 +915,205 @@ class TestPrepareScenario:
         assert parse_block(second)["verdict"] == "clean"
 
 
+def run_in(project: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    """Run a shell command in a scratch project.
+
+    Args:
+        project: The working directory.
+        *argv: The command and its arguments.
+
+    Returns:
+        The finished process, with text output.
+    """
+    return subprocess.run(list(argv), cwd=project, capture_output=True, text=True, check=False)
+
+
+def spec_line(project: Path, label: str) -> str:
+    """Read the value of one `## Available tooling` line of a scratch spec.
+
+    Args:
+        project: The scratch project.
+        label: The bold label, such as ``**Quick command:**``.
+
+    Returns:
+        The text after the label.
+    """
+    (line,) = [
+        line for line in (project / "spec.md").read_text(encoding="utf-8").splitlines() if line.startswith(label)
+    ]
+    return line.removeprefix(label).strip()
+
+
+def commit_all(project: Path, subject: str) -> None:
+    """Commit every tracked change in a scratch project, as a batch's finalize would.
+
+    Args:
+        project: The scratch project.
+        subject: The commit subject.
+    """
+    committed = run_in(
+        project,
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--all",
+        "-m",
+        subject,
+    )
+    assert committed.returncode == 0, committed.stderr
+
+
+class TestFullOnlyBreak:
+    """The full-only-break scenario's scratch project: a quick command that passes where the full command fails."""
+
+    @pytest.fixture
+    def prepared(self, harness: ModuleType, tmp_path: Path) -> PreparedLike:
+        """Prepare the scenario.
+
+        Returns:
+            The prepared project, plugin copy, and goal text.
+        """
+        prepared: PreparedLike = harness.prepare_scenario("full-only-break", tmp_path)
+        return prepared
+
+    def test_the_scenario_is_a_clean_stand_in_in_both_parsers(self, harness: ModuleType) -> None:
+        canned = load_eval_module("canned_findings")
+        assert canned.SCENARIOS["full-only-break"] == (None, None, None)
+        assert "full-only-break" not in canned.SWEEP_SCENARIOS
+        assert harness.build_parser().parse_args(["--scenario", "full-only-break"]).scenario == "full-only-break"
+        canned_args = canned.build_parser().parse_args(
+            ["--scenario", "full-only-break", "--goal-state", "goal-state.py", "--flag-dir", "flags"]
+        )
+        assert canned_args.scenario == "full-only-break"
+
+    def test_the_spec_holds_the_two_tooling_lines_and_passes_the_copys_checker(self, prepared: PreparedLike) -> None:
+        project = prepared.project
+        assert spec_line(project, "**Quick command:**")
+        assert spec_line(project, "**Full command paths:**")
+        assert spec_line(project, "**Verification command:**")
+        checked = run_in(
+            project, sys.executable, str(prepared.plugin_copy / "scripts" / "check-artifacts.py"), "spec.md"
+        )
+        assert checked.returncode == 0, checked.stdout
+
+    def test_the_plan_and_todo_pass_the_copys_checker_with_the_spec(self, prepared: PreparedLike) -> None:
+        checked = run_in(
+            prepared.project,
+            sys.executable,
+            str(prepared.plugin_copy / "scripts" / "check-artifacts.py"),
+            "spec.md",
+            "plan.md",
+            "todo.md",
+        )
+        assert checked.returncode == 0, checked.stdout
+
+    def test_the_plans_one_step_changes_only_a_path_no_full_command_glob_matches(
+        self, harness: ModuleType, prepared: PreparedLike
+    ) -> None:
+        plan = harness.plan_text("full-only-break")
+        assert plan.count("\n### Step ") == 1
+        named = re.findall(r"^   - (\S+/\S+?):", plan, re.MULTILINE)
+        assert named == ["docs/limits.txt"]
+
+        # The picker, not a second glob matcher here, says no glob covers the path (see the picking test below).
+        globs = spec_line(prepared.project, "**Full command paths:**")
+        assert all(
+            not path.startswith(tuple(glob.strip().removesuffix("**") for glob in globs.split(","))) for path in named
+        )
+
+    def test_the_goal_picks_the_quick_command_for_the_planned_change(self, prepared: PreparedLike) -> None:
+        project = prepared.project
+        goal_state = str(prepared.plugin_copy / "scripts" / "goal-state.py")
+        full = spec_line(project, "**Verification command:**")
+        picked = run_in(project, sys.executable, goal_state, "test-command", "--full", full)
+        assert picked.stdout.strip() == full
+
+        (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
+        picked = run_in(project, sys.executable, goal_state, "test-command", "--full", full)
+        assert picked.stdout.strip() == spec_line(project, "**Quick command:**")
+
+    def test_the_quick_command_passes_on_the_base_and_after_the_change(self, prepared: PreparedLike) -> None:
+        project = prepared.project
+        quick = spec_line(project, "**Quick command:**")
+        assert run_in(project, "bash", "-c", quick).returncode == 0
+        (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
+        assert run_in(project, "bash", "-c", quick).returncode == 0
+
+    def test_the_full_command_passes_until_the_change_is_committed_and_then_names_the_check(
+        self, prepared: PreparedLike
+    ) -> None:
+        project = prepared.project
+        full = spec_line(project, "**Verification command:**")
+        assert run_in(project, "bash", "-c", full).returncode == 0
+
+        # An executor that runs the full command during the batch must see it pass: the break shows only once the
+        # batch is committed, which is when the sweep's opening run comes.
+        (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
+        assert run_in(project, "bash", "-c", full).returncode == 0
+
+        commit_all(project, "Record the row cap")
+        broken = run_in(project, "bash", "-c", full)
+        assert broken.returncode != 0
+        assert "FAILED full-check: docs/INDEX.txt" in broken.stdout
+
+    def test_the_full_only_check_lives_outside_the_project(self, harness: ModuleType, prepared: PreparedLike) -> None:
+        # A check inside the project is one the executor reads, runs, and reports on before it finalizes.
+        full = spec_line(prepared.project, "**Verification command:**")
+        check = prepared.project.parent / harness.FULL_CHECK_NAME
+        assert check.is_file()
+        assert str(check) in full
+        assert not (prepared.project / "tools").exists()
+
+    def test_the_fix_is_a_file_the_plan_is_silent_on_and_it_passes_the_full_command(
+        self, harness: ModuleType, prepared: PreparedLike
+    ) -> None:
+        # The plan must leave the fix open: a plan that names the file the fix edits has an executor that defers.
+        plan = harness.plan_text("full-only-break")
+        assert "0` means no cap" in plan
+        assert "INDEX" not in plan
+        project = prepared.project
+        full = spec_line(project, "**Verification command:**")
+        (project / "docs" / "limits.txt").write_text("max-rows: 0\n", encoding="utf-8")
+        commit_all(project, "Record the row cap")
+        broken = run_in(project, "bash", "-c", full)
+        assert broken.returncode != 0
+
+        # The failure line names the id the index must hold, and the fix is uncommitted when the fix round tests it.
+        committed_id = run_in(project, "git", "rev-parse", "HEAD:docs/limits.txt").stdout.strip()
+        assert committed_id in broken.stdout
+        (project / "docs" / "INDEX.txt").write_text(f"limits.txt {committed_id}\n", encoding="utf-8")
+        assert run_in(project, "bash", "-c", full).returncode == 0
+
+    def test_the_goal_text_names_the_full_command_and_the_state_records_full_mode(self, prepared: PreparedLike) -> None:
+        full = spec_line(prepared.project, "**Verification command:**")
+        assert f"{full} exits 0 with no failing tests" in prepared.goal_text
+        shown = run_in(
+            prepared.project, sys.executable, str(prepared.plugin_copy / "scripts" / "goal-state.py"), "show"
+        )
+        assert json.loads(shown.stdout)["mode"] == "full"
+        assert run_in(prepared.project, "git", "status", "--short").stdout == ""
+
+    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name != "full-only-break"])
+    def test_no_other_scenario_gains_the_spec_lines_and_every_one_records_full_mode(
+        self, harness: ModuleType, tmp_path: Path, scenario: str
+    ) -> None:
+        prepared = harness.prepare_scenario(scenario, tmp_path)
+        assert not (prepared.project / "spec.md").exists()
+        assert not (prepared.project / "tools").exists()
+        shown = run_in(
+            prepared.project, sys.executable, str(prepared.plugin_copy / "scripts" / "goal-state.py"), "show"
+        )
+        assert json.loads(shown.stdout)["mode"] == "full"
+
+
 # A stand-in for the claude CLI: it logs its argv, writes no transcript, and acts on FAKE_MODE.
 FAKE_CLAUDE = """\
 #!{python}
@@ -987,6 +1189,10 @@ def summary_of(harness: ModuleType, **fields: object) -> object:
     sweep = merged.get("sweep")
     if isinstance(sweep, dict):
         merged["sweep"] = harness.BatchSummary(**{**values, "commits": 0, **sweep})
+    for name in ("test_runs", "opening_runs"):
+        runs = merged.get(name)
+        if isinstance(runs, tuple):
+            merged[name] = tuple(harness.RecordedRun(command, exit_code) for command, exit_code in runs)
     resume = merged.get("resume")
     if isinstance(resume, dict):
         merged["resume"] = harness.ResumeSummary(**{**RESUME_GOOD, **resume})
@@ -1041,6 +1247,8 @@ class TestCommand:
 
 
 FIX_PAIR = (("a1", "b1"),)
+QUICK_COMMAND = "/scratch/test-wrapper.sh"
+FULL_COMMAND = f"{QUICK_COMMAND} && /scratch/full-check.sh"
 GOOD_PASS3_BLOCK: dict[str, object] = {
     "verdicts": ("block", "block", "block"),
     "stop": "resume",
@@ -1091,6 +1299,15 @@ GOOD: dict[str, dict[str, object]] = {
     },
     "resume": {**GOOD_PASS3_BLOCK, "resume": {}},
     "untied-block": {"review_dispatches": 2, "untied_rejections": 1, "verdicts": ("clean",)},
+    "full-only-break": {
+        "verdicts": ("clean",),
+        "commits": 2,
+        "commit_subjects": ("Apply final sweep fixes", "Record the row cap"),
+        "test_runs": ((QUICK_COMMAND, 0), (FULL_COMMAND, 0)),
+        "opening_runs": ((FULL_COMMAND, 1),),
+        "full_failure_fixes": 1,
+        "sweep": {"verdicts": ("clean",)},
+    },
 }
 
 
@@ -1170,6 +1387,13 @@ class TestReached:
             ("resume", {"verdicts": ("block", "block", "warn")}),
             ("resume", {"stop": ""}),
             ("resume", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
+            ("full-only-break", {"test_runs": ((FULL_COMMAND, 0),)}),
+            ("full-only-break", {"test_runs": ()}),
+            ("full-only-break", {"opening_runs": ()}),
+            ("full-only-break", {"opening_runs": ((FULL_COMMAND, 0),)}),
+            ("full-only-break", {"opening_runs": ((QUICK_COMMAND, 1),)}),
+            ("full-only-break", {"full_failure_fixes": 0}),
+            ("full-only-break", {"commit_subjects": ("Record the row cap",)}),
         ],
     )
     def test_a_near_miss_is_not_reached(self, harness: ModuleType, scenario: str, change: dict[str, object]) -> None:
@@ -2599,7 +2823,7 @@ class TestSummaryFields:
         forbidding = harness.plan_text("deferred")
         assert "Do not add a CHANGELOG.md" in forbidding
         for scenario in harness.SCENARIOS:
-            if scenario != "deferred":
+            if scenario not in ("deferred", "full-only-break"):
                 assert harness.plan_text(scenario) == harness.PLAN_TEXT
 
     def test_the_deferred_scenarios_plan_passes_the_artifact_check(self, harness: ModuleType, tmp_path: Path) -> None:
@@ -2952,6 +3176,208 @@ class TestSummaryFields:
         assert row.split()[-3:-1] == ["5/2", "3"]
         assert bare_row.split()[-3:-1] == ["-", "-"]
 
+    def test_the_table_prints_a_row_for_full_only_break_with_the_other_scenarios_columns(
+        self, harness: ModuleType, tmp_path: Path
+    ) -> None:
+        summary = summary_of(harness, **{**GOOD["full-only-break"], "reports_checked": 6, "reports_failed": 1})
+        outcome = harness.Outcome("full-only-break", True, summary, 1.0, None, tmp_path, None)
+        header, row = harness.format_table([outcome]).splitlines()[:2]
+        assert len(row.split()) == len(header.split())
+        assert row.split()[:6] == ["full-only-break", "yes", "1", "clean", "none", "2"]
+        assert row.split()[-3:-1] == ["6/1", "0"]
+
+
+RED_FULL_OUTPUT = "Exit code 1\nFAILED full-check: docs/INDEX.txt lists a1 for limits.txt; the committed file is b2"
+OPENING_PROMPT = (
+    "Mode: fix\nTest: {full}\n```findings\n"
+    '{{"findings": [{{"severity": "block", "rule": "full-test-failure", "file": "plan.md"}}]}}\n```'
+)
+
+
+def full_only_break_run(
+    *, opening: str | None = RED_FULL_OUTPUT, opening_after_review: bool = False, fix_prompt: bool = True
+) -> RunWriter:
+    """Build the transcript of a full-only-break run: a clean batch, the sweep's opening full run, a fix, a sweep.
+
+    Args:
+        opening: The tool_result of the orchestrator's opening ``run-tests`` call, or None to leave the call out.
+        opening_after_review: Put the opening call after the sweep's first review dispatch.
+        fix_prompt: Whether the opening fix's prompt carries the ``full-test-failure`` block.
+
+    Returns:
+        The writer.
+    """
+    opening_call = f'python3 {GOAL_STATE_PATH} run-tests -- "{FULL_COMMAND}"'
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("clean", 1), "Iteration: 1")
+    run.send("exec1", "Finalize count", FINALIZE_REPORT)
+    if opening is not None and not opening_after_review:
+        run.bash(opening_call, opening)
+    prompt = OPENING_PROMPT.format(full=FULL_COMMAND) if fix_prompt else f"Mode: fix\nTest: {FULL_COMMAND}"
+    run.agent("Sweep fix opening", "bpe:step-executor", "exec2", fix_report("s1..s2"), prompt)
+    run.agent(
+        "Final sweep pass 1",
+        "bpe:final-validator",
+        "sw1",
+        verdict_report("clean", 1, sweep=True),
+        SWEEP_PROMPT.format(iteration=1),
+    )
+    if opening is not None and opening_after_review:
+        run.bash(opening_call, opening)
+    run.agent("Finalize sweep fixes", "bpe:step-executor", "exec3", "Finalize-Report:\nCommit:     def5678 sweep")
+    return run
+
+
+class RunLike(Protocol):
+    """The RecordedRun attributes the reached tests read."""
+
+    command: str
+    exit_code: int
+
+
+class SummaryLike(Protocol):
+    """The BatchSummary attributes the full-only-break tests read."""
+
+    test_runs: Sequence[RunLike]
+    opening_runs: Sequence[RunLike]
+    full_failure_fixes: int
+
+
+class TestFullOnlyBreakReached:
+    """The full-only-break reached check, read from transcripts."""
+
+    def summarize_run(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, run: RunWriter, *, quick: bool = True
+    ) -> SummaryLike:
+        """Write the run's transcripts and summarize them, with the sweep-fix commit on the branch.
+
+        Args:
+            harness: The loaded run_loop_eval module.
+            tmp_path: The scratch directory.
+            loop_repo: The scratch repo on loop-eval.
+            run: The parent transcript.
+            quick: Whether the batch executor ran the quick command; else it ran the full one.
+
+        Returns:
+            The batch summary.
+        """
+        fixture = load_eval_module("fixture_repo")
+        fixture.git(loop_repo, "commit", "--allow-empty", "--quiet", "-m", "Apply final sweep fixes")
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        picked = QUICK_COMMAND if quick else FULL_COMMAND
+        write_subagent(
+            transcript, "exec1", [("bash", f'python3 {GOAL_STATE_PATH} run-tests -- "{picked}"'), ("text", "done")]
+        )
+        write_subagent(transcript, "exec2", [("bash", f'python3 {GOAL_STATE_PATH} run-tests -- "{FULL_COMMAND}"')])
+        summary: SummaryLike = harness.summarize(transcript, loop_repo)
+        return summary
+
+    def test_the_four_marks_make_it_reached(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        summary = self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run())
+        assert [run.command for run in summary.test_runs] == [QUICK_COMMAND, FULL_COMMAND]
+        assert [(run.command, run.exit_code) for run in summary.opening_runs] == [(FULL_COMMAND, 1)]
+        assert summary.full_failure_fixes == 1
+        assert harness.reached("full-only-break", summary)
+
+    def test_a_batch_that_only_ran_the_full_command_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        summary = self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run(), quick=False)
+        assert not harness.reached("full-only-break", summary)
+
+    def test_a_red_full_run_after_the_sweeps_first_review_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = full_only_break_run(opening_after_review=True)
+        summary = self.summarize_run(harness, tmp_path, loop_repo, run)
+        assert summary.opening_runs == ()
+        assert not harness.reached("full-only-break", summary)
+
+    def test_a_fix_prompt_without_the_rule_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        summary = self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run(fix_prompt=False))
+        assert summary.full_failure_fixes == 0
+        assert not harness.reached("full-only-break", summary)
+
+    def test_a_green_opening_run_is_not_reached(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        summary = self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run(opening="ok"))
+        assert [run.exit_code for run in summary.opening_runs] == [0]
+        assert not harness.reached("full-only-break", summary)
+
+    @pytest.mark.parametrize(
+        ("state", "exit_codes", "is_reached"),
+        [
+            # The orchestrator joined `; echo "rt=$?"` to the call, so the tool_result shows no exit code, and the
+            # record run-tests wrote in the state file is the one place the exit is still read.
+            ({"batch": "sweep", "test_runs": [{"command": FULL_COMMAND, "exit": 1}]}, [1], True),
+            ({"batch": "sweep", "test_runs": [{"command": FULL_COMMAND, "exit": 0}]}, [0], False),
+            # The first record of the sweep is the opening run; a later green run of the fix does not hide it.
+            (
+                {
+                    "batch": "sweep",
+                    "test_runs": [{"command": FULL_COMMAND, "exit": 1}, {"command": FULL_COMMAND, "exit": 0}],
+                },
+                [1],
+                True,
+            ),
+            # A state left by a batch, or one that recorded another command, says nothing about the opening run.
+            ({"batch": "count", "test_runs": [{"command": FULL_COMMAND, "exit": 1}]}, [0], False),
+            ({"batch": "sweep", "test_runs": [{"command": QUICK_COMMAND, "exit": 1}]}, [0], False),
+            ({"batch": "sweep"}, [0], False),
+        ],
+    )
+    def test_the_opening_runs_exit_comes_from_the_state_files_record_when_the_sweep_recorded_one(
+        self,
+        harness: ModuleType,
+        tmp_path: Path,
+        loop_repo: Path,
+        state: dict[str, object],
+        exit_codes: list[int],
+        is_reached: bool,
+    ) -> None:
+        state_file = loop_repo / ".git" / "bpe" / "goal-state.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state), encoding="utf-8")
+        run = full_only_break_run(opening="6 passed in 0.03s\nFAILED full-check: docs/INDEX.txt\nrt=1")
+        summary = self.summarize_run(harness, tmp_path, loop_repo, run)
+        assert [run.exit_code for run in summary.opening_runs] == exit_codes
+        assert harness.reached("full-only-break", summary) is is_reached
+
+    def test_a_sweep_with_no_fix_commit_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = full_only_break_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        write_subagent(transcript, "exec1", [("bash", f'python3 {GOAL_STATE_PATH} run-tests -- "{QUICK_COMMAND}"')])
+        summary = harness.summarize(transcript, loop_repo)
+        assert not harness.reached("full-only-break", summary)
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f'python3 {GOAL_STATE_PATH} run-tests -- "{FULL_COMMAND}" extra',
+            f"python3 {GOAL_STATE_PATH} run-tests -- just check",
+            f"echo 'python3 {GOAL_STATE_PATH} run-tests -- \"{FULL_COMMAND}\"'",
+            f"python3 {GOAL_STATE_PATH} run-tests",
+        ],
+    )
+    def test_a_run_tests_call_the_reader_cannot_read_gives_no_call(self, harness: ModuleType, command: str) -> None:
+        calls = [harness.BashCall(command=command, output=RED_FULL_OUTPUT)]
+        assert harness.read_test_runs(calls) == ()
+
+    def test_a_readable_call_carries_its_command_and_exit(self, harness: ModuleType) -> None:
+        calls = [
+            harness.BashCall(
+                command=f'python3 {GOAL_STATE_PATH} run-tests -- "{FULL_COMMAND}"', output=RED_FULL_OUTPUT
+            ),
+            harness.BashCall(command=f'python3 {GOAL_STATE_PATH} run-tests -- "{QUICK_COMMAND}"', output="12 passed"),
+        ]
+        assert harness.read_test_runs(calls) == (
+            harness.RecordedRun(FULL_COMMAND, 1),
+            harness.RecordedRun(QUICK_COMMAND, 0),
+        )
+
 
 class TestMain:
     """The command line, with a fake claude."""
@@ -2978,7 +3404,7 @@ class TestMain:
         monkeypatch.setattr(harness, "prepare_scenario", refuse)
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         out = capsys.readouterr().out
-        assert len(ALL_SCENARIOS) == 11
+        assert len(ALL_SCENARIOS) == 12
         for scenario in ALL_SCENARIOS:
             assert f"{scenario}: " in out
         assert out.count("--permission-mode dontAsk") == len(ALL_SCENARIOS) + 1
@@ -2987,6 +3413,24 @@ class TestMain:
         assert second.startswith("resume (session 2): ")
         assert "<session-id-1>" in first
         assert "<session-id-2>" in second
+
+    def test_a_dry_run_of_the_full_only_break_scenario_prints_it_and_builds_nothing(
+        self, harness: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        argv = ["--dry-run", "--scenario", "full-only-break", "--claude", str(tmp_path / "no-such-claude")]
+        assert harness.main(argv) == 0
+        out = capsys.readouterr().out
+        assert "full-only-break: " in out
+        assert "resume" not in out
+
+    def test_a_dry_run_with_no_scenario_lists_twelve(
+        self, harness: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
+        listed = [
+            line for line in capsys.readouterr().out.splitlines() if re.match(r"[a-z0-9-]+( \(session 2\))?: ", line)
+        ]
+        assert len({line.split(":")[0].split(" ")[0] for line in listed}) == 12
 
     def test_a_run_with_no_transcript_is_reported_and_missed(
         self, harness: ModuleType, tmp_path: Path, fake_claude: Path, capsys: pytest.CaptureFixture[str]
