@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: The Claim Check Protocol and Agent
 
-- [ ] Step 1: The Claim Check Protocol Reference
-- [ ] Step 2: The Claim Checker Agent and Its Tier
+- [x] Step 1: The Claim Check Protocol Reference
+- [x] Step 2: The Claim Checker Agent and Its Tier
 
 ## Section 2: The Skills Call the Checker
 
