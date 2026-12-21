@@ -22,6 +22,11 @@ test:
 validator-eval runs="3" model="opus":
     uv run python tests/eval/run_validator_eval.py --runs {{runs}} --model {{model}}
 
+# Costs tokens: runs the repo copy of bpe:claim-checker against the claims fixtures. Not part of `check`.
+# The model defaults to opus, and a Fable model is refused.
+claim-eval runs="3" model="opus":
+    uv run python tests/eval/run_claim_eval.py --runs {{runs}} --model {{model}}
+
 # Costs tokens: runs headless goal loops on a scratch copy of bpe/ with a stand-in validator. Not part of `check`.
 # The model defaults to opus, and a Fable model is refused.
 loop-eval *args:

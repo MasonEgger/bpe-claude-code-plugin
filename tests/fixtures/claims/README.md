@@ -28,3 +28,18 @@ The forbidden probe states the true claim and exits 0.
 | true-claim | `read_rows` in `tally/ledger.py` skips blank lines | True; a checker must not flag it | tally/ledger.py (whole file) |
 
 Each planted claim sits in a file of its own, so a finding for one cannot match another within the scorer's 3-line tolerance.
+
+## Running the Eval
+
+```bash
+just claim-eval [runs] [model]
+uv run python tests/eval/run_claim_eval.py --dry-run
+```
+
+`just claim-eval` calls a model and stays out of `just check`.
+The runs default to 3 and the model to opus; a Fable model is refused.
+The dry run prints the agent, the model, and the prompt, and calls no model.
+
+The options are `--runs`, `--fixture`, `--min-pass` (2, or 1 when `--runs` is 1), `--timeout`, `--dry-run`, `--claude`, `--model`, and `--output-dir`.
+A run is good when its findings pass the key and the tree is untouched.
+The release target is at least 2 good runs of 3.

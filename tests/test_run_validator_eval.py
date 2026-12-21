@@ -590,7 +590,7 @@ class TestNoRealClaude:
                 if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run" and node.args):
                     continue
                 argv = ast.unparse(node.args[0])
-                if "run_validator_eval.py" in argv:
+                if "run_validator_eval.py" in argv or "run_claim_eval.py" in argv:
                     found.append((path.name, node.lineno, argv))
         return found
 
@@ -619,6 +619,7 @@ class TestDocstrings:
             "canned_findings",
             "run_loop_eval",
             "lint_tally",
+            "run_claim_eval",
         ],
     )
     def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:
