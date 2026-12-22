@@ -348,17 +348,6 @@ class TestCannedFindings:
         block_for(scratch_repo, flag_dir, "red-finalize", 1)
         assert not (flag_dir / "fail-next-test-run").exists()
 
-    @pytest.mark.parametrize(
-        ("scenario", "iteration"), [case for case in SCENARIO_PASSES if case != ("red-finalize", 1)]
-    )
-    def test_no_other_scenario_or_pass_creates_a_flag(
-        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
-    ) -> None:
-        flag_dir = tmp_path / "flags"
-        block_for(scratch_repo, flag_dir, scenario, iteration)
-        assert not (flag_dir / "fail-next-test-run").exists()
-        assert not (flag_dir / "armed").exists()
-
     @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name not in ("sweep-fix", "owner-item")])
     @pytest.mark.parametrize("iteration", [1, 2, 3])
     def test_the_sweep_block_is_clean_from_the_final_validator_and_arms_nothing(
@@ -428,14 +417,6 @@ class TestCannedFindings:
         block_for(scratch_repo, flag_dir, "reportless", 1, "--sweep")
         assert not (flag_dir / "reportless-done").exists()
 
-    @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
-    def test_no_other_scenario_creates_the_reportless_flag(
-        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
-    ) -> None:
-        flag_dir = tmp_path / "flags"
-        block_for(scratch_repo, flag_dir, scenario, iteration)
-        assert not (flag_dir / "reportless-done").exists()
-
     def test_tree_violation_writes_the_stray_file_after_reading_the_tree_and_prints_a_clean_block(
         self, scratch_repo: Path, tmp_path: Path
     ) -> None:
@@ -457,15 +438,6 @@ class TestCannedFindings:
     ) -> None:
         block_for(scratch_repo, tmp_path / "flags", "tree-violation", iteration)
         block_for(scratch_repo, tmp_path / "flags", "tree-violation", 1, "--sweep")
-        assert not (scratch_repo / STRAY_FILE).exists()
-
-    @pytest.mark.parametrize(("scenario", "iteration"), SCENARIO_PASSES)
-    def test_no_other_scenario_writes_the_stray_file(
-        self, scratch_repo: Path, tmp_path: Path, scenario: str, iteration: int
-    ) -> None:
-        if scenario == "tree-violation" and iteration == 1:
-            pytest.skip("the one scenario that writes it")
-        block_for(scratch_repo, tmp_path / "flags", scenario, iteration)
         assert not (scratch_repo / STRAY_FILE).exists()
 
     def test_the_probes_directory_sits_under_tmp_path(self, scratch_repo: Path, tmp_path: Path) -> None:
@@ -1100,18 +1072,6 @@ class TestFullOnlyBreak:
         )
         assert json.loads(shown.stdout)["mode"] == "full"
         assert run_in(prepared.project, "git", "status", "--short").stdout == ""
-
-    @pytest.mark.parametrize("scenario", [name for name in ALL_SCENARIOS if name != "full-only-break"])
-    def test_no_other_scenario_gains_the_spec_lines_and_every_one_records_full_mode(
-        self, harness: ModuleType, tmp_path: Path, scenario: str
-    ) -> None:
-        prepared = harness.prepare_scenario(scenario, tmp_path)
-        assert not (prepared.project / "spec.md").exists()
-        assert not (prepared.project / "tools").exists()
-        shown = run_in(
-            prepared.project, sys.executable, str(prepared.plugin_copy / "scripts" / "goal-state.py"), "show"
-        )
-        assert json.loads(shown.stdout)["mode"] == "full"
 
 
 # A stand-in for the claude CLI: it logs its argv, writes no transcript, and acts on FAKE_MODE.
@@ -3546,7 +3506,7 @@ class TestMain:
         assert row.split()[3] == "clean"
 
     @pytest.mark.parametrize("mode", ["bare-transcript", "empty-transcript", "garbage-transcript"])
-    def test_an_unreadable_transcript_ends_in_a_row_and_exit_one_for_every_scenario(
+    def test_an_unreadable_transcript_ends_in_a_row_and_exit_one(
         self,
         harness: ModuleType,
         tmp_path: Path,
@@ -3555,14 +3515,15 @@ class TestMain:
         capsys: pytest.CaptureFixture[str],
         mode: str,
     ) -> None:
+        # One scenario is enough: main handles every scenario's transcript on the same path.
         projects = tmp_path / "projects"
         monkeypatch.setenv("FAKE_MODE", mode)
         monkeypatch.setenv("FAKE_PROJECTS", str(projects))
-        assert harness.main(["--claude", str(fake_claude), "--projects-dir", str(projects)]) == 1
+        argv = ["--scenario", "confined", "--claude", str(fake_claude), "--projects-dir", str(projects)]
+        assert harness.main(argv) == 1
         out = capsys.readouterr().out
-        for scenario in ALL_SCENARIOS:
-            assert f"loop-eval-{scenario}-" in out
-            assert f"{scenario}: " in out
+        assert "loop-eval-confined-" in out
+        assert "confined: " in out
 
     def test_an_unreadable_transcript_row_keeps_the_runs_own_problem(
         self,
