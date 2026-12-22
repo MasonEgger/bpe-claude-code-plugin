@@ -293,3 +293,21 @@ def test_plan_confirm_pass_carries_mode_and_draft() -> None:
 
     for field in ("Mode: plan", "Draft:", "Iteration: 2", "Rewritten steps:", "Previous findings:"):
         assert field in confirm, field
+
+
+def test_the_lessons_command_is_gone_from_the_plugin_and_the_readme() -> None:
+    assert not (REPO_ROOT / "bpe" / "skills" / "lessons").exists()
+
+    holders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in [*(REPO_ROOT / "bpe").rglob("*.md"), REPO_ROOT / "README.md"]
+        if "/bpe:lessons" in path.read_text(encoding="utf-8")
+    ]
+
+    assert holders == []
+
+
+def test_no_skill_or_reference_names_lessons_md_as_a_file() -> None:
+    for relative in ("bpe/skills/handoff/SKILL.md", "bpe/references/session-management.md"):
+        text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+        assert text.count("lessons.md") == 0, relative

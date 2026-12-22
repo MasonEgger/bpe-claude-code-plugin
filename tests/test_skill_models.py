@@ -19,7 +19,6 @@ SONNET_SKILLS = [
     "goal",
     "handoff",
     "init",
-    "lessons",
     "new-issue",
     "session-summary",
     "wtf-wid",

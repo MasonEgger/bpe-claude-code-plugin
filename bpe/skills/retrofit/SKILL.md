@@ -1,6 +1,6 @@
 ---
 name: retrofit
-description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way, or marking a spec legacy when the user chooses that over a rebuild, and on one yes removing the old session summaries and archived plan and todo copies. Reads repo state and runs a shortened Q&A focused on gaps, recording each answer as a decision the spec cites."
+description: "Retrofit a BPE-compatible spec.md onto an existing project that lacks one, or resync an existing spec.md to the code, migrating a pre-0.7 spec to the canonical section order along the way, or marking a spec legacy when the user chooses that over a rebuild, and on one yes removing the old session summaries, archived plan and todo copies, and tracked lesson files. Reads repo state and runs a shortened Q&A focused on gaps, recording each answer as a decision the spec cites."
 disable-model-invocation: true
 argument-hint: "[--replace | --resync]"
 ---
@@ -11,7 +11,7 @@ Add a BPE-compatible spec.md to an existing project that never went through `/bp
 Most of what a spec needs already lives in the repo; read it there instead of asking.
 The shortened Q&A covers only the gaps the repo cannot answer: intent, direction, and scope.
 The resulting spec.md matches the format `/bpe:brainstorm` produces, so `/bpe:plan` consumes either without knowing which skill wrote it.
-With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, refreshes any vendored rules, and offers to remove the old session summaries and archived plan and todo copies (see Resync Mode and Old Records).
+With `--resync`, retrofit instead reconciles an existing spec.md to what the code does now, migrates a pre-0.7 spec to the canonical section order, refreshes any vendored rules, and offers to remove the old session summaries, archived plan and todo copies, and tracked lesson files (see Resync Mode and Old Records).
 When the existing spec fails the checker, resync can instead add the legacy line, restoring the canonical section order when `spec-section-order` is among the failures, only on the user's choice.
 Retrofit never writes the legacy line into a spec it creates.
 It records the user's answers as decisions and tags the spec with their ids (see "Recording Decisions" below).
@@ -174,17 +174,19 @@ Content is preserved or moved with the user's confirmation, never silently dropp
 ## Old Records (resync only)
 
 Run this after the spec diff is settled, whether the user confirmed or declined it.
-It reports the old records a repo still carries and removes two groups of them on one yes.
+It reports the old records a repo still carries and removes three groups of them on one yes.
 
 1. Count what is there:
    - Tracked session summaries: `git ls-files ':(glob).ai-sessions/session-*.md'`.
    - Archived plan and todo copies: `git ls-files ':(glob).ai-sessions/*/plan.md' ':(glob).ai-sessions/*/todo.md' ':(exclude).ai-sessions/research/*' ':(exclude).ai-sessions/handoffs/*' ':(exclude).ai-sessions/retro/*'`, which leaves the three directories that are not plan archives alone.
+   - Tracked lesson files: `git ls-files ':(glob).ai-sessions/lessons.md' ':(glob).ai-sessions/lessons-pruned.md'`.
    - The byte total of each group.
-   - Whether `.ai-sessions/lessons.md` and `.ai-sessions/implementation-notes.md` exist.
-2. With nothing in the first two groups, print nothing about records and skip the question.
-3. Otherwise print one report: each group's file count and size, then one line each for `lessons.md` and a leftover `implementation-notes.md`, saying they are left alone.
-   Ask one question: remove the two groups?
-   On a yes, run `git rm` on the two groups and nothing else.
+   - Whether `.ai-sessions/implementation-notes.md` exists.
+   - Whether `.ai-sessions/lessons.md` or `.ai-sessions/lessons-pruned.md` exists on disk without being in the third group (an untracked lesson file).
+2. With nothing in the three groups, skip the question and print nothing about records, unless an untracked lesson file exists: then print one line that names it and says it is left alone because git does not track it.
+3. Otherwise print one report: each group's file count and size, then one line for a leftover `implementation-notes.md` and one for an untracked lesson file, saying each is left alone.
+   Ask one question: remove the three groups?
+   On a yes, run `git rm` on the three groups and nothing else.
    On a no, remove nothing.
-4. Never touched: `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, `decisions.md`, `handoffs/`, `retro/`, and the root `plan.md` and `todo.md`.
+4. Never touched: an untracked `lessons.md` or `lessons-pruned.md`, every `accomplishment.md` and `spec-package.md`, `research/`, `decisions.md`, `handoffs/`, `retro/`, and the root `plan.md` and `todo.md`.
    Resync commits nothing, so the removal is staged and the user commits it.

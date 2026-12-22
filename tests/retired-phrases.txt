@@ -69,3 +69,6 @@ first sweep `mode=fix` dispatch starts on a clean tree, because every batch is a
 falls back to this field when it can't autodetect
 manifest autodetect, then this field
 Store the plan in @plan.md
+/bpe:lessons
+Lessons Learned (lessons.md)
+Lessons.md Template

@@ -43,6 +43,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - No shipped skill or agent writes a record on a schedule: a file is written only when it has a named reader and something to say, and a plan's working file is deleted once its content has moved into the spec. [D-0027] [D-0031]
 - The quick command never decides a run: the final sweep, a step-mode run, and the goal condition use the full command. [D-0035] [D-0038] [D-0043]
 - The test command for a dispatch is picked by a script from the changed files, never by an agent's judgment, and a missing field, an unreadable spec, or an unrecorded mode gives the full command. [D-0036] [D-0043]
+- No shipped skill or agent collects lessons in a file: a lesson is kept only as a proposed edit to the file that acts on it, or in a goal run as an owner item. [D-0070]
 - The claim checker never edits the repo: it has no `Write` or `Edit` tool, it runs code only under the validators' probe rules, and the skill that dispatches it compares the tree id before and after each dispatch. [D-0058]
 - No `plan.md` is written to the repo root holding a claim about existing code that was neither verified against the code with evidence nor marked for the executor to check first. [D-0058]
 - Python: per the python:python skill
@@ -65,11 +66,12 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 
 **Quick command:** uv run pytest
 
-**Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/**, justfile, pyproject.toml
+**Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/eval/**, justfile, pyproject.toml
 
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057]
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057] [D-0069]
 The test command for a goal run here is `just check`, recorded above with the quick command and the paths that need the full one. [D-0040]
+A batch that changes only a test file or a fixture outside `tests/eval/` runs the quick command, and a break that shows on one Python version alone is caught by the final sweep's opening run. [D-0068]
 A `/bpe:goal` from 0.7.11 or earlier reads the manifest first and picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so there the `Test:` line of goal.md is corrected by hand.
 
 ## External tool candidates
@@ -103,7 +105,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - checked-plans-0.7.13: a cold `bpe:claim-checker` agent that checks a draft plan's claims about existing code before `plan.md` is written and the Goals entries a merge-mode brainstorm touches before its Q&A, the claim check protocol as the one home for the comparison of a Goals entry against the code, the `Check first:` sub-step for a claim nobody could verify, and the seeded claim eval; implements #87; converged, 9 of 9
 
 **Upcoming:**
-- none
+- retire lessons: remove the `/bpe:lessons` command and the frozen `lessons.md` it serves, have `/bpe:retrofit --resync` remove tracked `lessons.md` and `lessons-pruned.md` with the other old records, and keep the rule that a lesson is kept as a proposed edit; implements #89; ships as 0.7.14 [D-0061] [D-0072]
 
 The backlog is the `**Deferred:**` list below and issue #74.
 
@@ -121,7 +123,7 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - A hook that warns when a skill runs below its recommended tier.
 - A ranking method for `bpe:cheap-research` tool discovery.
 - Running `/bpe:apply-review` as a forked subagent so its tier is enforced on every turn.
-- Retrofit variants: `/bpe:retrofit --plan` for a specced but unplanned project, and `/bpe:retrofit --lessons` to extract lessons from git history.
+- A retrofit variant, `/bpe:retrofit --plan`, for a specced but unplanned project. [D-0067]
 - Archive slugs proposed from commit history.
 - An optional mockup or single-file prototype step in `/bpe:brainstorm`, before the spec hardens, for UI-shaped or design-heavy projects and skipped for library and infrastructure work: the 0.6.0 spec rejected an "HTML mockup/prototype phase in brainstorm" as belonging upstream of BPE, and finding 10 of the 2026-07-25 audit reopened it as a gap against the Claude Fable field guide (no prototype-before-implementation path). Revisit with the audit; both texts are in `.ai-sessions/0.6.0-redesign/spec-package.md` (Non-goals) and `.ai-sessions/research/fable-era-audit.md`.
 - Telling the planner to lead a plan with the decisions most likely to change (the data model, interfaces, anything user-facing): the 0.6.0 spec rejected "reordering plan.md to lead with tweakable decisions" because `/bpe:review`'s decision units already surface them at review time without imposing structure on plan.md, and finding 9 of the 2026-07-25 audit reopened it as an instruction for the plan skill's step-ordering guidance. Revisit with the audit; same two files.
@@ -134,10 +136,9 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - A per-project `bpe.toml`: nothing needs a setting today, and an opt-in file cannot be the signal for a repo where no skill ran; revisit when a second per-project setting appears.
 - Hook coverage for a `plan.md` or `todo.md` written before the repo has a spec: revisit if it happens.
 - A git pre-commit or CI check that runs `check-artifacts.py` on committed artifacts: revisit if a broken artifact is committed from a session without the plugin.
-- Hooks that check the notes file, a retro, `lessons.md`, handoffs, or `commit-msg.md`: a broken one leaves an untidy record and not wrong work, so none earns a gate; revisit if one causes a wrong implementation. [D-0013] [D-0017]
+- Hooks that check the notes file, a retro, handoffs, or `commit-msg.md`: a broken one leaves an untidy record and not wrong work, so none earns a gate; revisit if one causes a wrong implementation. [D-0013] [D-0017]
 - Rendering the `/bpe:review` page from a contract instead of model-written HTML (#17): the owner scoped the launch to bugs and follow-ups on 2026-12-09; revisit after 0.7.7 ships.
 - A `check-artifacts.py` rule for the format of `.ai-sessions/notes.md`: its readers are agents that read prose; revisit if a misread entry leads to wrong work. [D-0032]
-- Mining the frozen `lessons.md` into proposed rule edits, as a one-time note: revisit once the new lesson path has been used. [D-0032]
 - A command that runs the resync cleanup across every repo at once: resync runs per repo and shows its report first; revisit if the per-repo runs are a burden. [D-0032]
 - Carrying class rules in the notes file so a later implement dispatch sees them (#68): the notes file holds only deviations and owner items for now. [D-0032]
 - Moving `decisions.md` beside `spec.md`, or renaming `.ai-sessions/`: every existing repo and `paths:` line names the current places. [D-0032]
@@ -153,6 +154,7 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - The claim checker on a new spec from new-spec `/bpe:brainstorm` or `/bpe:retrofit`: a new spec is built from the Q&A and the repo read in the same session; revisit if a new spec starts out wrong about the code. [D-0059]
 - A plan header line or a `check-artifacts.py` rule that proves the claims pass ran: a line the drafter writes proves nothing, and no script sees the dispatch; revisit if a plan reaches the repo root unchecked. [D-0059]
 - A seeded eval for the claim checker's `mode=spec`: the first fixture measures `mode=plan`, where the measured errors were; revisit if a drift check misses a mismatch.
+- A command that lists a repo's pending lesson edits (the lesson owner items in the notes file): the notes file and the `Needs you` list already show them; revisit if they are missed. [D-0071]
 
 ## Goals
 
@@ -166,7 +168,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | none | `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Spec Authoring | Released | retire lessons | `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
 | Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/plan/SKILL.md` |
 | Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
@@ -179,10 +181,10 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
-| Lessons | Released | none | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
+| Session Records | Released | retire lessons | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
+| Lessons | Released | retire lessons | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
 | Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
-| Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
+| Setup and Model Tiers | Released | retire lessons | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
 | Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
 | Rule Audit | Development only | none | `.ai-sessions/research/rule-audit-0.7.10.md` | none |
 
@@ -191,6 +193,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Skills, agents, and hooks reach bundled files through `${CLAUDE_PLUGIN_ROOT}/...`; `goal.md` alone carries the absolute plugin root, because the `/goal` orchestrator cannot resolve the variable.
 - Scripts run as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py`, answer with stdout and an exit code, and print problems to stderr.
 - A skill that changes something the user owns (an artifact, `.gitignore`, a GitHub issue, a handoff, `lessons.md`) shows what it will do and acts only on an explicit yes; nothing is moved, deleted, or dropped silently.
+  The one exception is a skill's own working-file line in `.gitignore` (`commit-msg.md`, `.ai-sessions/retro/`, `.ai-sessions/decisions-pending.md`, and the vendoring settings file): `commit-message`, `session-summary`, `brainstorm`, and `retrofit` add it when it is missing and say so, with no question. [D-0065]
 - An edit to an existing `spec.md` is written as `spec.md` in a scratch directory, checked with `check-artifacts.py`, shown as `diff -u`, and moved into place only after the user confirms.
 - Scratch files and JSON inputs go to a `mktemp` path outside the repo, so they never show as untracked files.
 - `commit-msg.md`, `goal.md`, `.ai-sessions/retro/`, `.ai-sessions/decisions-pending.md`, and `.claude/*.local.md` are gitignored working files and are never staged.
@@ -211,7 +214,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   With no `spec.md` it runs in new-spec mode.
   With a `spec.md` and no flag it refuses, names both flags, and stops.
   `--replace` runs new-spec mode and replaces the file only after the user confirms a diff, and its vendoring writes wait for that confirmation too; `--resync` reconciles the existing spec to the code in place.
-- Both skills, and `/bpe:plan`, can only be started by the user (`disable-model-invocation: true`), and their frontmatter model is `opus`.
+- Both skills, and `/bpe:plan`, can only be started by the user (`disable-model-invocation: true`), and all three carry no `model:` line and run on the session's model. [D-0063]
 - Both ask one question at a time.
   Before the main Q&A, the blindspot pass asks one starting-context question, then offers 3 to 5 unknown-unknowns framed as "you may want to consider".
   The answer is written verbatim, never paraphrased, under `## Starting context`.
@@ -246,8 +249,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   It marks every new or changed behavior with a `Planned (ITEM):` sentence and adds that item to `**Upcoming:**` in the same run.
   It adds no heading named for a phase, release, or issue, and it rewrites superseded text in place, never appending amendments.
 - On a spec without the table, merge mode puts new goals into `## Goals` in place with no markers and suggests `/bpe:retrofit --resync`.
-- Saving: new-spec mode with no existing spec writes `spec.md` at the repo root and then runs `check-artifacts.py` on it.
-  Merge mode, resync, and `/bpe:retrofit --replace` write the new spec as `spec.md` inside a scratch directory, check it there, show `diff -u`, and move it into place only after the user confirms.
+- Saving: every mode writes the spec as `spec.md` inside a scratch directory and runs `check-artifacts.py` on it there. [D-0064]
+  New-spec mode with no existing spec shows no diff and moves the file into place as soon as the check passes.
+  Merge mode, resync, and `/bpe:retrofit --replace` show `diff -u` and move it into place only after the user confirms.
   A hard failure is fixed before the diff is shown; warnings are listed beside it.
 - Retrofit reads the repo before asking: `ls`, README.md, CLAUDE.md, the manifests, top-level module docstrings, the docs directory, the changelog or tags, and the public API.
   Its shortened Q&A covers the project goal, what exists against what is planned, tooling, and out of scope, skipping any topic the repo already answers.
@@ -272,7 +276,6 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Resync refreshes each vendored file by showing a `diff -u` against the current source and replaces only the files the user confirms.
   A file whose source is gone is reported, not deleted.
 - `bpe:cheap-research` is dispatched only when the user asks for external tool suggestions, and only confirmed entries reach the spec.
-- `brainstorm` and `retrofit` carry no `model:` line and run on the session's model.
 - `**Upcoming:**` holds only items that are specified: every item there has at least one `Planned (ITEM):` sentence in Goals, and `/bpe:plan` can take any of them.
   Work the user names for later with no sentences yet goes in `**Deferred:**` with its reason or trigger, and a later merge-mode brainstorm moves it to `**Upcoming:**` when it writes the sentences.
 - The skills that read a spec route it by what the checker says and by the table ("Spec routes" in `session-management.md`).
@@ -283,6 +286,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The legacy repair also restores the canonical section order when `spec-section-order` is among the failures, since that rule stays hard under the line, and a rebuild into entries removes the legacy line in the same diff.
   The legacy line is added only on the user's choice, through the scratch, check, diff, and confirm path, and no other skill ever adds it.
 - `/bpe:brainstorm` and `/bpe:retrofit` never write the legacy line into a spec they create.
+- Known gap: the Vendoring procedure, the recording of decisions, and the tool discovery pass with its single confirm are defined in `bpe/skills/brainstorm/SKILL.md`, and `/bpe:retrofit` points at that skill file, where the Invariants ask for a reference under `bpe/references/`; no issue tracks it yet. [D-0062] [D-0066]
 
 - `/bpe:brainstorm`, and the Q&A of `/bpe:retrofit`, record each answer the user gives, when it is given, in `.ai-sessions/decisions-pending.md`, a gitignored working file, and move the entries into `.ai-sessions/decisions.md`, a committed file that is only ever appended to, in the same step that writes the confirmed spec. [D-0008] [D-0014]
   In new-spec mode there is no diff to confirm, so that step runs as soon as the scratch check passes.
@@ -303,6 +307,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The two groups are matched with `:(glob)` pathspecs that exclude `research/`, `handoffs/`, and `retro/`, so a `plan.md` in one of those directories is never removed.
   It leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, `handoffs/`, `retro/`, and `decisions.md` alone, it commits nothing (the removal is staged for the user), and with nothing to remove it prints nothing about records.
   The report comes after the spec diff is settled, so a declined spec diff does not skip it.
+  Planned (retire lessons): The report counts a third group, tracked `.ai-sessions/lessons.md` and `.ai-sessions/lessons-pruned.md`, with its size, and `lessons.md` leaves the list of files resync leaves alone. [D-0072]
+  Planned (retire lessons): Resync asks its one question when any of the three groups has a file, and on a yes removes all three with `git rm`, so the removal is staged and can be recovered from history. [D-0072]
+  Planned (retire lessons): An untracked `lessons.md` or `lessons-pruned.md` is reported and left alone. [D-0071]
 
 - `## Available tooling` takes two optional lines after `**Verification command:**` and before `**Notes:**`: `**Quick command:** <command>`, which holds one command, and `**Full command paths:** <glob>[, <glob>]`; a spec has both lines or neither. [D-0035]
   `**Verification command:**` stays the full command, and `session-management.md` owns the format of all three lines.
@@ -525,7 +532,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - At startup `/bpe:execute-plan` reads `plan.md`, `todo.md`, and `.ai-sessions/notes.md` when it exists, and no session summary. [D-0019] [D-0025]
   It reads the last five commit subjects for orientation only; nothing it must act on comes from the log.
 - When a step departs from the plan, `/bpe:execute-plan` appends a deviation entry to `.ai-sessions/notes.md` before it checks the item off.
-- When a step teaches something that would change how later work is done, `/bpe:execute-plan` proposes the edit to the file that acts on it and makes it only on a yes (see Lessons). [D-0028]
+- When a step teaches something that would change how later work is done, `/bpe:execute-plan` proposes the edit to the file that acts on it and makes it only on a yes (see Session Records). [D-0028] [D-0072]
 
 ### Goal Loop
 
@@ -1030,7 +1037,12 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   `/bpe:session-summary` runs only when asked, as a retro of the session, and writes `.ai-sessions/retro/session-{YYYYMMDD}-{HHMM}-{slug}.md`, with the timestamp from `date +%Y%m%d-%H%M` exactly and a 2 to 3 word kebab-case slug, or `mixed-work` when the session had no single focus. [D-0020] [D-0033]
   `.ai-sessions/retro/` is gitignored; the skill adds the line when it is missing and says so.
   The retro holds a header (Date, Duration, Conversation Turns, Estimated Cost, Model), then Key Actions, a Prompt Inventory table (prompt, action, outcome), Efficiency Insights, Process Improvements, and Observations.
-  It carries no owner items, deviations, or skill suggestions, writes no lesson file, and asks nothing about archiving; a lesson is proposed as an edit (see Lessons).
+  It carries no owner items, deviations, or skill suggestions, writes no lesson file, and asks nothing about archiving; a lesson is proposed as an edit, by the rule below.
+- A lesson is kept by changing the instruction that would have prevented the mistake: the agent names the file that acts on it (the project `CLAUDE.md`, a rules file, or a skill or reference of the project) and proposes the edit as a diff. [D-0072]
+  `/bpe:execute-plan` and `/bpe:session-summary` make such an edit only on a yes, and a goal run records it as an owner item instead. [D-0072]
+  `session-management.md` owns the rule under "### Keeping a Lesson".
+  Planned (retire lessons): `session-management.md` drops "## Lessons Learned (lessons.md)" and its template, and keeps the rule under a heading that names no file; its directory listing and intro sentence stop naming `lessons.md`, and every skill and reference that points at the rule names the new heading. [D-0072]
+  Planned (retire lessons): `/bpe:handoff` no longer points at `lessons.md`. [D-0072]
 - `.ai-sessions/notes.md` is the notes file of the plan in progress: committed, written only when there is an entry, and deleted when the plan is archived. [D-0025] [D-0027] [D-0033]
   It holds two sections, each present only when it has an entry.
   The file has no title line.
@@ -1051,9 +1063,11 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `promote` refuses to run when `~/.claude/rules` is not inside a git repo, and it applies nothing until the user confirms, adjusts, or skips each proposed promotion.
 
 - Nothing appends to `.ai-sessions/lessons.md`: the file is frozen, and no skill creates one in a repo that has none. [D-0028]
-  A lesson is kept by changing the instruction that would have prevented the mistake: the agent names the file that acts on it (the project `CLAUDE.md`, a rules file, or a skill or reference of the project) and proposes the edit as a diff.
-  `/bpe:execute-plan` and `/bpe:session-summary` make such an edit only on a yes, and a goal run records it as an owner item instead.
   `/bpe:lessons` still reads, searches, prunes, and promotes from a frozen file, and with no file it says that lessons are no longer collected in one.
+  How a lesson is kept is in Session Records.
+- Planned (retire lessons): The `/bpe:lessons` command is removed: `bpe/skills/lessons/` is deleted, the command no longer resolves, and no stub replaces it. [D-0071] [D-0072]
+  Planned (retire lessons): This repo's `.ai-sessions/lessons.md` is deleted in the same change, and this entry and its Feature Status row are removed when the item ships. [D-0072]
+  Planned (retire lessons): `bpe/README.md`, `README.md`, and `CLAUDE.md` drop the command's rows and the sentences about the frozen file, and `tests/retired-phrases.txt` gains the wording this retires.
 
 ### Issues
 
@@ -1087,6 +1101,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
 
 - `/bpe:init` reads the spec's line before the manifest, never changes an existing line, and does not offer the two quick lines. [D-0039]
+- Planned (retire lessons): `lessons` leaves the list of skills pinned to `sonnet` and the list that sets `disable-model-invocation: true`, in `bpe/references/model-tiers.md` and `tests/test_skill_models.py` too, which leaves nine skills pinned to `sonnet`. [D-0072]
 - `claim-checker` joins `validator` as an agent that ships `opus`, and `tests/test_skill_models.py` holds it with the others. [D-0053]
 
 ### Validator Eval
@@ -1154,6 +1169,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Updating the installed plugin automatically: the warning names the command and the owner runs it. [D-0013]
 - A script that reads plan prose and decides whether a claim is true: the claims pass is an agent's read with evidence, and a script checks only the shape of its report. [D-0059]
 - Re-running the claims pass at execute time: claims are checked at plan time, and the only check at execute time is a `Check first:` sub-step the plan wrote. [D-0059]
+- A stub `/bpe:lessons` that prints a retirement message: the command stops resolving. [D-0071]
+- A shipped skill or hook removing `lessons.md` from a repo by any path other than `/bpe:retrofit --resync` on the user's yes. [D-0071]
+- Resync deleting an untracked `lessons.md` or `lessons-pruned.md`: git could not bring it back. [D-0071]
 
 ## Component boundaries
 
