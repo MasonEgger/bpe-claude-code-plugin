@@ -10,4 +10,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Release
 
-- [ ] Step 1: Delete This Repo's Lessons File and Bump to 0.7.14
+- [x] Step 1: Delete This Repo's Lessons File and Bump to 0.7.14
