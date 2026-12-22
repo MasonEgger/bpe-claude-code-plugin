@@ -11,7 +11,7 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | Command | Purpose |
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question. Records each answer as a decision the spec cites (see "Decisions") |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (refresh vendored rules, and on one yes remove the repo's old session summaries and archived plan and todo copies, leaving `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (refresh vendored rules, and on one yes remove the repo's old session summaries, archived plan and todo copies, and tracked `lessons.md` and `lessons-pruned.md`, leaving an untracked lesson file, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
 | `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to retire it into the spec and stop (no archive directory is written), `--archive --regen` to retire it and then regenerate, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Checks the draft's claims about existing code before `plan.md` is written, with a `Check first:` sub-step for a claim nobody could verify. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
@@ -22,7 +22,6 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
 | `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
-| `/bpe:lessons` | View, search, prune, and promote the lessons in the frozen `lessons.md` |
 | `/bpe:wtf-wid` | WTF was I doing? Tight, fits-on-screen recap of the current session for fast re-entry |
 | `/bpe:goal` | Wrap the BPE loop in a `/goal`-driven autonomous run. Pre-flights safety, writes the `/goal` argument to `goal.md`. Run with `/goal @goal.md` |
 
@@ -129,7 +128,7 @@ Records live in `.ai-sessions/` at the project root:
   `/bpe:plan --archive` folds it into the spec and deletes it
 - **retro/** - Retros from `/bpe:session-summary`, written only when you ask, and gitignored.
   No commit, no goal loop, and no other skill writes one
-- **lessons.md** - Earlier cross-session learnings, frozen: `/bpe:lessons` reads, prunes, and promotes them, and nothing appends.
+- **Lessons** - BPE keeps no lesson file.
   A lesson is kept by editing the file that acts on it (the project CLAUDE.md, a rules file, a skill or reference), on your yes.
   A goal run records it as an owner item instead
 - **decisions.md** - The record of each answer you gave in a brainstorm or retrofit (see "Decisions")
@@ -269,7 +268,7 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 ## Model Tiers
 
 A model comes from a skill's or agent's frontmatter, or from the session for the five skills with no `model:` line (apply-review, brainstorm, plan, retrofit, review).
-The other ten skills pin `sonnet`, and four agents pin `opus` or `sonnet`.
+The other nine skills pin `sonnet`, and four agents pin `opus` or `sonnet`.
 `final-validator` runs on the goal session's model.
 Choose the session model with `/model` before invoking one of the five.
 The dated advice on which model to pick lives in [references/model-tiers.md](references/model-tiers.md).

@@ -6,7 +6,6 @@ This file is the single source of truth for the format and workflow of the recor
 
 Keep the few records a repo needs in its `.ai-sessions/` directory: the notes file for a plan's deviations and owner items, the decisions file, research, and short-lived handoffs.
 A retro is written only when the user asks for one.
-`lessons.md` is frozen: it is read and pruned, and nothing appends to it.
 
 ## Directory Structure
 
@@ -14,7 +13,6 @@ All of these live in `.ai-sessions/` at the project root:
 
 - `.ai-sessions/notes.md`: the committed notes file for the plan in flight (see "Notes File (notes.md)" below)
 - `.ai-sessions/retro/session-{YYYYMMDD}-{HHMM}-{slug}.md`: gitignored retros, written only on request (see "Retro Files" below)
-- `.ai-sessions/lessons.md`: the frozen file of earlier lessons (see "Lessons Learned (lessons.md)" below)
 - `.ai-sessions/decisions.md`: the committed, append-only record of every answer the owner gave in a brainstorm or retrofit (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/decisions-pending.md`: gitignored working file that holds a session's answers until the spec is confirmed (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/research/`: research notes
@@ -104,48 +102,6 @@ Include the **Goal Context** section only when the session was driven by `/goal`
 
 Omit any individual field that's genuinely unknowable. Omit the whole section if no goal ran.
 
-## Lessons Learned (lessons.md)
-
-### Hybrid Format
-
-The frozen `lessons.md` file keeps the hybrid structure combining chronological and categorical organization:
-
-- **Recent section**: The 10 most recent lessons, newest first. Provides quick access to fresh insights.
-- **Category sections**: Lessons organized by topic (Python, Testing, Git, Tooling, Architecture, Workflow, Debugging, etc.). Provides lookup by domain.
-
-Each lesson entry includes a date in parentheses: `- Lesson text (YYYY-MM-DD)`
-
-### Lessons.md Template
-
-This skeleton describes the shape of an existing `lessons.md`. Category sections are created on demand; the template intentionally does not prescribe a fixed set. Categories are flat top-level (`##`) headings; do not nest them under a `## Categories` parent.
-
-```markdown
-# Lessons Learned
-
-## Recent
-<!-- 10 most recent lessons, newest first -->
-- {Most recent lesson} ({YYYY-MM-DD})
-
-<!--
-Category sections live below. Create each one only when at least one
-lesson belongs to it. Use the most specific applicable category.
-Common starting points: Python, Testing, Git, Tooling, Architecture,
-Workflow, Debugging. Other valid examples: Infrastructure,
-Documentation, Performance, Security, DevOps, Plugin Development.
-Omit categories with zero entries.
--->
-
-## {Category}
-- {Lesson} ({YYYY-MM-DD})
-```
-
-### Keeping a Lesson
-
-Nothing appends to `lessons.md`.
-A lesson is kept by proposing an edit to the file that acts on it: the project CLAUDE.md, a rules file, or a skill or reference of the project.
-The edit is made only on a yes.
-A goal run has no user to ask, so it records the lesson as an owner item with `owner_reason: decision` whose message names the file and the edit (see "Notes File (notes.md)").
-
 ## Integration with BPE Workflow
 
 ### `/bpe:execute-plan` Startup
@@ -157,6 +113,13 @@ It takes its skills from the project's stack and the `Skills` of the step's `**T
 ### Relationship to `/bpe:handoff`
 
 For mid-session, forward-looking baton passes (handing the conversation to a fresh agent without finishing the current work), use `/bpe:handoff` instead of writing a retro. Handoffs live in `.ai-sessions/handoffs/` so the next agent can find them without being told a path, but they are **not** durable artifacts. They are intended to be deleted once consumed.
+
+### Keeping a Lesson
+
+BPE keeps no lesson file.
+A lesson is kept by proposing an edit to the file that acts on it: the project CLAUDE.md, a rules file, or a skill or reference of the project.
+The edit is made only on a yes.
+A goal run has no user to ask, so it records the lesson as an owner item with `owner_reason: decision` whose message names the file and the edit (see "Notes File (notes.md)").
 
 ## Handoff files
 

@@ -369,8 +369,13 @@ def test_the_reference_has_no_accomplishment_template() -> None:
     assert "Archive Layout" not in SESSION_MANAGEMENT_TEXT
 
 
-def test_the_reference_freezes_lessons_and_reads_no_summary_at_startup() -> None:
+def test_the_reference_keeps_a_lesson_as_an_edit_and_reads_no_summary_at_startup() -> None:
     assert "\n### Keeping a Lesson\n" in SESSION_MANAGEMENT_TEXT
+    assert "## Lessons Learned" not in SESSION_MANAGEMENT_TEXT
+    assert "Lessons.md Template" not in SESSION_MANAGEMENT_TEXT
+    assert SESSION_MANAGEMENT_TEXT.index("## Integration with BPE Workflow") < SESSION_MANAGEMENT_TEXT.index(
+        "### Keeping a Lesson"
+    )
     assert "Capturing Lessons" not in SESSION_MANAGEMENT_TEXT
     assert "Find the Most Recent Summary" not in SESSION_MANAGEMENT_TEXT
     startup = SESSION_MANAGEMENT_TEXT.split("### `/bpe:execute-plan` Startup", 1)[1].split("\n### ", 1)[0]
@@ -781,10 +786,6 @@ def test_execute_plan_reads_the_notes_file_and_no_summary() -> None:
     assert "most recent session summary" not in text
 
 
-def test_lessons_skill_does_not_point_at_session_summary() -> None:
-    assert "/bpe:session-summary" not in skill_text("lessons")
-
-
 def test_plan_skill_has_no_accomplishment_render_and_archive_names_the_notes_file() -> None:
     text = skill_text("plan")
 
@@ -866,19 +867,48 @@ def test_old_records_cleanup_commits_nothing_and_leaves_the_kept_files_alone() -
     section = old_records_section()
 
     assert "commits nothing" in section
-    assert "lessons.md" in section
     assert "accomplishment.md" in section
     assert "git rm" in section
 
 
-def test_old_records_pathspecs_match_only_top_level_summaries_and_archive_copies(tmp_path: Path) -> None:
-    import re
+def test_old_records_removes_three_groups_and_leaves_an_untracked_lesson_file_alone() -> None:
+    section = old_records_section()
+    never_touched = section.split("4. Never touched:", 1)[1]
+    removal_step = section.split("3. Otherwise", 1)[1].split("4. Never touched:", 1)[0]
+
+    assert "three groups" in section
+    assert "run `git rm` on the three groups" in removal_step
+    assert "git does not track it" in section
+    assert "an untracked `lessons.md` or `lessons-pruned.md`" in never_touched
+    assert "`lessons.md`, every" not in never_touched
+
+
+def init_scratch_repo(root: Path, file_names: list[str], *, track: bool) -> None:
+    import subprocess
+
+    for file_name in file_names:
+        path = root / file_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    if track:
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+
+
+def list_tracked_files(root: Path, command: str) -> set[str]:
     import shlex
     import subprocess
 
+    completed = subprocess.run(shlex.split(command), cwd=root, check=True, capture_output=True, text=True)
+    return set(completed.stdout.split())
+
+
+def test_old_records_pathspecs_match_only_top_level_records_and_archive_copies(tmp_path: Path) -> None:
+    import re
+
     commands = re.findall(r"`(git ls-files [^`]+)`", old_records_section())
-    assert len(commands) == 2
-    files = [
+    assert len(commands) == 3
+    file_names = [
         ".ai-sessions/session-1.md",
         ".ai-sessions/session-y/z.md",
         ".ai-sessions/slug/plan.md",
@@ -892,20 +922,25 @@ def test_old_records_pathspecs_match_only_top_level_summaries_and_archive_copies
         ".ai-sessions/retro/plan.md",
         ".ai-sessions/retro/todo.md",
         ".ai-sessions/research/note.md",
+        ".ai-sessions/lessons.md",
+        ".ai-sessions/lessons-pruned.md",
+        ".ai-sessions/slug/lessons.md",
+        ".ai-sessions/research/lessons.md",
     ]
-    for name in files:
-        path = tmp_path / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x", encoding="utf-8")
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    init_scratch_repo(tmp_path, file_names, track=True)
 
-    def listed(command: str) -> set[str]:
-        out = subprocess.run(shlex.split(command), cwd=tmp_path, check=True, capture_output=True, text=True)
-        return set(out.stdout.split())
+    assert list_tracked_files(tmp_path, commands[0]) == {".ai-sessions/session-1.md"}
+    assert list_tracked_files(tmp_path, commands[1]) == {".ai-sessions/slug/plan.md", ".ai-sessions/slug/todo.md"}
+    assert list_tracked_files(tmp_path, commands[2]) == {".ai-sessions/lessons.md", ".ai-sessions/lessons-pruned.md"}
 
-    assert listed(commands[0]) == {".ai-sessions/session-1.md"}
-    assert listed(commands[1]) == {".ai-sessions/slug/plan.md", ".ai-sessions/slug/todo.md"}
+
+def test_old_records_lists_no_lesson_file_that_git_does_not_track(tmp_path: Path) -> None:
+    import re
+
+    commands = re.findall(r"`(git ls-files [^`]+)`", old_records_section())
+    init_scratch_repo(tmp_path, [".ai-sessions/lessons.md"], track=False)
+
+    assert list_tracked_files(tmp_path, commands[2]) == set()
 
 
 def test_the_implement_procedure_logs_deviations_before_the_recorded_test_run() -> None:

@@ -12,7 +12,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | Command | Purpose |
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`), or to merge a change into an existing one as feature entries and Planned sentences |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code and, on one yes, removes the old session summaries and archived plan and todo copies |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code and, on one yes, removes the old session summaries, archived plan and todo copies, and tracked lesson files |
 | `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps |
 | `/bpe:execute-plan` | Implement the next unchecked step as written: RED-GREEN-REFACTOR for Feature steps, Scope/Tooling/Do/Verify/Document for Task steps; checks the diff against the spec's fences before marking it done |
 | `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
@@ -25,7 +25,6 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
 | `/bpe:session-summary` | Write a retro of the session to the gitignored `.ai-sessions/retro/`, only when you ask for one |
 | `/bpe:wtf-wid` | "WTF was I doing?" A fits-on-screen recap of the current session for fast re-entry |
-| `/bpe:lessons` | View, search, prune, and promote the lessons in the frozen `lessons.md` |
 
 The loop: Brainstorm a spec through dialogue, Plan it into right-sized steps, Execute one step at a time, then Review the work and record its deviations and owner items in the notes file.
 Everything else in the table serves that spine.

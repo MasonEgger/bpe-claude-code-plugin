@@ -118,10 +118,9 @@ It folds the `Planned` sentences into Goals and places each notes entry through 
 It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
 `.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
 `/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.
-`.ai-sessions/lessons.md` is frozen: `/bpe:lessons` reads, prunes, and promotes, and nothing appends.
 A lesson is kept by an edit to the file that acts on it, on the user's yes, or in a goal run as an owner item with `owner_reason: decision`.
 `/bpe:execute-plan` reads plan.md, todo.md, the notes file, and the last five commit subjects at startup, and no summary.
-`/bpe:retrofit --resync` offers to remove a repo's old session summaries and archived plan and todo copies on one yes, and leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone.
+`/bpe:retrofit --resync` offers to remove a repo's old session summaries, archived plan and todo copies, and tracked `lessons.md` and `lessons-pruned.md` on one yes, and leaves an untracked lesson file, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone.
 
 ### The Goal Loop
 

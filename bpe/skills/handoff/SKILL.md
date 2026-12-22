@@ -88,7 +88,6 @@ or the full pre-built `/goal …` condition if you already know it. Omit this se
 - Reference issues and PRs by URL or `gh` invocation.
 - Reference commits and diffs by SHA, branch range, or `git log`/`git diff` invocation.
 - Reference `.ai-sessions/notes.md` when a deviation or owner item bears on the next step, by filename plus the entry heading.
-- Reference `.ai-sessions/lessons.md` when a relevant earlier lesson applies: by filename plus the category heading or quoted lesson, not by restating the lesson body. The file is frozen, so the handoff points at it and never asks the next agent to add to it.
 
 ### Anti-Duplication Rule
 

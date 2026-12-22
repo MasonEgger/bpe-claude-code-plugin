@@ -8,7 +8,7 @@ Nothing in the plugin reads a per-user model setting.
 ## Shipped Tiers
 
 - Session model: `apply-review`, `brainstorm`, `plan`, `retrofit`, `review`.
-- `sonnet`: `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `session-summary`, `wtf-wid`.
+- `sonnet`: `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `new-issue`, `session-summary`, `wtf-wid`.
 - Agents: `validator` and `claim-checker` ship `opus`; `step-executor` and `cheap-research` ship `sonnet`.
 - `final-validator` carries no `model:` line: it runs on the model of the session that dispatches it, which in a goal run is the orchestrator's.
 
