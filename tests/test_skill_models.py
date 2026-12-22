@@ -71,6 +71,7 @@ def test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias() 
     assert models == {
         "final-validator": [],
         "validator": ["opus"],
+        "claim-checker": ["opus"],
         "step-executor": ["sonnet"],
         "cheap-research": ["sonnet"],
     }

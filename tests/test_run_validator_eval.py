@@ -140,6 +140,13 @@ def log_entries(tmp_path: Path) -> list[dict[str, object]]:
 
 
 class TestPromptAndCommand:
+    def test_build_command_takes_another_agent_and_changes_only_the_agent(self, ev: ModuleType) -> None:
+        default_argv, _ = ev.build_command("claude", "PROMPT", model="opus")
+        argv, _ = ev.build_command("claude", "PROMPT", model="opus", agent="bpe:claim-checker")
+        assert argv[argv.index("--agent") + 1] == "bpe:claim-checker"
+        assert argv[: argv.index("--agent")] == default_argv[: default_argv.index("--agent")]
+        assert len(argv) == len(default_argv)
+
     def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
         assert ev.discover_fixtures() == ["first-review", "fix-now", "fix-regression", "linter-use", "nit-behavior"]
 
@@ -583,7 +590,7 @@ class TestNoRealClaude:
                 if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run" and node.args):
                     continue
                 argv = ast.unparse(node.args[0])
-                if "run_validator_eval.py" in argv:
+                if "run_validator_eval.py" in argv or "run_claim_eval.py" in argv:
                     found.append((path.name, node.lineno, argv))
         return found
 
@@ -612,6 +619,7 @@ class TestDocstrings:
             "canned_findings",
             "run_loop_eval",
             "lint_tally",
+            "run_claim_eval",
         ],
     )
     def test_each_function_has_args_returns_and_raises_sections_where_they_apply(self, module: str) -> None:

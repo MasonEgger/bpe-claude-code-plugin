@@ -47,6 +47,7 @@ The parent session orchestrates and dispatches one subagent per batch (a batch o
 | `bpe:step-executor` | sonnet | Executes one batch of plan steps per dispatch (a batch of one is a step) in `implement`, `fix`, or `finalize` mode |
 | `bpe:validator` | opus | QA gate between implement and finalize; checks the uncommitted diff against declared tools and the spec's fences, may run the code in a scratch copy, returns structured findings. Never edits the repo |
 | `bpe:final-validator` | the goal session's model | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass |
+| `bpe:claim-checker` | opus | Read-only check of a draft plan's claims and of the spec entries a change touches, for `/bpe:plan` and merge-mode `/bpe:brainstorm` |
 | `bpe:cheap-research` | sonnet | External lookups for `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` |
 
 The validator is dispatched by the orchestrator, not invoked directly.
@@ -115,7 +116,7 @@ Remove the old one and re-add:
 - `.claude-plugin/marketplace.json`: plugin registry for Claude Code
 - `bpe/.claude-plugin/plugin.json`: BPE plugin manifest
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
-- `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `cheap-research` for the spec and plan skills)
+- `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `claim-checker` for the plan and brainstorm checks; `cheap-research` for the spec and plan skills)
 - `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `validate-report.py` for executor reports (checked against the test run `goal-state.py run-tests` recorded), `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
 - `bpe/hooks/`: the `context-check`, `artifact-check`, and `install-check` hooks, each with a sibling `.md`
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)

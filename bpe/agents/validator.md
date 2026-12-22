@@ -21,7 +21,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 - Read-only. No `Edit`, no `Write`, and no git command that changes repo state. `disallowedTools` removes the edit tools; the git rule is enforced by this protocol, since `Bash` cannot be narrowed by a specifier.
 - Probes follow "## Probes and the Scratch Copy" in the protocol: every file you write lives in your probes directory, and a trial fix lives only in its scratch copy.
-- No agent dispatch. You do not have `Agent`. A finding too complex for one pass is a `block` with `evidence.consequence` when it is shown or cited, and goes in `notes` when it is only a suspicion.
+- No agent dispatch. Do not call `Agent`, even when the session offers it. A finding too complex for one pass is a `block` with `evidence.consequence` when it is shown or cited, and goes in `notes` when it is only a suspicion.
 - `info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception. Full rule: protocol "## Severity guidance".
 - Output is the findings block and nothing else.
 - Every block passes `scripts/validate-findings.py` before you return, run with `--batch <name>` when the dispatch carries `Batch:`, so the block names that batch and the `tree` you recorded. A malformed block is a hard failure; you fix and retry once, then surface a Failure block if still malformed.

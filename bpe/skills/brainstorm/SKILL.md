@@ -1,6 +1,6 @@
 ---
 name: brainstorm
-description: Iterative Q&A to develop a thorough project specification (spec.md), or to merge a change into an existing one as feature entries and Planned sentences, recording each answer as a decision the spec cites
+description: Iterative Q&A to develop a thorough project specification (spec.md), or to merge a change into an existing one as feature entries and Planned sentences, recording each answer as a decision the spec cites; in merge mode the entries a change touches are checked against the code first
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ Let's do this iteratively and dig into every relevant detail. Remember, only one
 ## Recording Decisions
 
 Every answer the user gives is recorded as a decision, in the format `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` defines under "Decisions File (decisions.md)".
-After each answer (the idea given as the argument, the blindspot answer, each Q&A answer, and each part of the single confirm), append one entry to `.ai-sessions/decisions-pending.md` before asking the next question.
+After each answer (the idea given as the argument, the corrected entry list and each drift-check answer, the blindspot answer, each Q&A answer, and each part of the single confirm), append one entry to `.ai-sessions/decisions-pending.md` before asking the next question.
 Number the entry from the highest id in `.ai-sessions/decisions.md` and the pending file, so ids count up by one and are never reused.
 A "you decide" answer is recorded with the choice you made.
 Add `.ai-sessions/decisions-pending.md` to `.gitignore` when the line is missing, and say so.
@@ -24,9 +24,30 @@ At startup, when a pending file exists, show its entries and ask whether to resu
 Check for `spec.md` at the repo root before anything else.
 
 - Absent: new-spec mode. Run every section below in order and write a fresh spec.md at the end.
-- Present: merge mode. spec.md is permanent and edited in place, so this run edits it rather than replacing it. Read the whole spec first. Skip the blindspot pass unless the user says their context changed. Scope the Q&A to the change only: what it adds or alters, not the whole project again. When the spec's `## Goals` has a `### Feature Status` table, the change lands in the feature entries (see "Goals Section (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`): edit the entry of each feature the change touches, add an entry for a new feature, and mark every new or changed behavior with a `Planned (ITEM):` sentence tied to a named `**Upcoming:**` item that this same run adds to `## Roadmap / phase log`. The Planned sentences of that item are the scope `/bpe:plan` plans from. Add a row to the Feature Status table for a new feature. The diff shown before saving adds no heading named for a phase, release, or issue. Run the constraints, adjacency, and tool discovery passes against the change only; existing Invariants, Non-goals, and Deferred entries are inputs, not questions (a Deferred item this phase takes on moves into Goals as `Planned (ITEM):` sentences and into `**Upcoming:**` together; a Goal this phase retires moves to Deferred or Non-goals, by the user's call). Then follow "Saving" in merge mode: write the merged spec to a scratch file, show `diff -u spec.md <scratch>`, and move it over spec.md only after the user confirms. Superseded requirements are rewritten in place, never appended as amendments, so the spec always reads as current intent on one pass. A spec whose Goals has no Feature Status table is a legacy spec, a pre-0.7 spec, or a failing one (see "Spec routes" in the reference). When it carries the legacy line, or is a pre-0.7 spec (the checker exits 0 with `spec-pre-0.7`), new goals go into `## Goals` in place, with no markers, as before, and suggest `/bpe:retrofit --resync`. Otherwise run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md`, print its lines, name `/bpe:retrofit --resync` as the fix, and stop. This skill never writes the legacy line into a spec it creates.
+- Present: merge mode. spec.md is permanent and edited in place, so this run edits it rather than replacing it. Read the whole spec first. When Goals has a Feature Status table, run the Drift Check below before the Q&A. Skip the blindspot pass unless the user says their context changed. Scope the Q&A to the change only: what it adds or alters, not the whole project again. When the spec's `## Goals` has a `### Feature Status` table, the change lands in the feature entries (see "Goals Section (spec.md)" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md`): edit the entry of each feature the change touches, add an entry for a new feature, and mark every new or changed behavior with a `Planned (ITEM):` sentence tied to a named `**Upcoming:**` item that this same run adds to `## Roadmap / phase log`. The Planned sentences of that item are the scope `/bpe:plan` plans from. Add a row to the Feature Status table for a new feature. The diff shown before saving adds no heading named for a phase, release, or issue. Run the constraints, adjacency, and tool discovery passes against the change only; existing Invariants, Non-goals, and Deferred entries are inputs, not questions (a Deferred item this phase takes on moves into Goals as `Planned (ITEM):` sentences and into `**Upcoming:**` together; a Goal this phase retires moves to Deferred or Non-goals, by the user's call). Then follow "Saving" in merge mode: write the merged spec to a scratch file, show `diff -u spec.md <scratch>`, and move it over spec.md only after the user confirms. Superseded requirements are rewritten in place, never appended as amendments, so the spec always reads as current intent on one pass. A spec whose Goals has no Feature Status table is a legacy spec, a pre-0.7 spec, or a failing one (see "Spec routes" in the reference). When it carries the legacy line, or is a pre-0.7 spec (the checker exits 0 with `spec-pre-0.7`), new goals go into `## Goals` in place, with no markers, as before, and suggest `/bpe:retrofit --resync`. Otherwise run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md`, print its lines, name `/bpe:retrofit --resync` as the fix, and stop. This skill never writes the legacy line into a spec it creates.
 
 To start a spec over instead of merging, delete or move spec.md first; there is no overwrite flag.
+
+## Drift Check (Merge Mode)
+
+Runs in merge mode on a spec whose Goals has a Feature Status table, before the Q&A.
+It has no flag and is never skipped on such a spec.
+It does not run on a spec with no Feature Status table, or in new-spec mode.
+`${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md` holds every rule it shares with other skills, including how an entry is compared against the code ("## Comparing a Goals Entry Against the Code").
+
+1. Scope.
+   From the idea, name the Goals entries the change touches, show the user that list, and let them correct it.
+   Add each `## Invariants` bullet and each `### Rules Every Feature Follows` bullet the change leans on.
+2. Dispatch `bpe:claim-checker` with the Agent tool.
+   The prompt holds `Mode: spec`, `Spec: <absolute path of spec.md>`, `Entries:`, `Bullets:` (or `none`), and `Iteration: 1`, and nothing else.
+   Run `goal-state.py tree` before and after the dispatch, accept the block, and handle a failed block or a missing block as "## What the Dispatching Skill Does" in the reference says.
+3. Each `block` (rule `claim.entry-drift`): put it to the user before the Q&A, one at a time, with its evidence (the file and line, or the command and what it printed), and ask which side is right.
+   - Spec wrong: note the correction, and write the entry as current behavior with no `Planned` prefix when the scratch spec is built.
+   - Code wrong: the entry gets a `Known gap:` sentence that names the issue the user gives, or says that no issue tracks it yet; or, when the user folds the fix into this change, a `Planned (ITEM):` sentence under this run's item.
+4. Each `info` (rule `claim.unverified`): list it for the user.
+   It changes nothing in the spec unless the user says so.
+5. The Q&A then builds on the corrected entries, and no mismatch sends the user to `/bpe:retrofit --resync`; the rest of the spec is resync's job.
+   An entry the Q&A pulls in later is checked by one more dispatch, with the same fields, before the diff is shown.
 
 ## Step 0: Blindspot pass
 

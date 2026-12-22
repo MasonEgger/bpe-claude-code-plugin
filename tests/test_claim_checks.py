@@ -1,0 +1,295 @@
+# ABOUTME: Checks the claim check protocol reference and the claim-checker agent.
+# ABOUTME: Pins the section list, rule names, dispatch fields, and that the example blocks pass validate-findings.py.
+"""Structure checks for bpe/references/claim-check-protocol.md and bpe/agents/claim-checker.md."""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "claim-check-protocol.md"
+VALIDATOR_PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
+AGENT_PATH = REPO_ROOT / "bpe" / "agents" / "claim-checker.md"
+MODEL_TIERS_PATH = REPO_ROOT / "bpe" / "references" / "model-tiers.md"
+VALIDATE_FINDINGS = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
+
+EXPECTED_HEADINGS = [
+    "Roles",
+    "What a Claim Is",
+    "Dispatch Fields",
+    "Plan Mode",
+    "Spec Mode",
+    "Comparing a Goals Entry Against the Code",
+    "Rules and Severity",
+    "Report",
+    "Probes",
+    "What the Dispatching Skill Does",
+]
+FINDINGS_FENCE = re.compile(r"^```findings\n(.*?)^```$", re.DOTALL | re.MULTILINE)
+
+
+def protocol_text() -> str:
+    """Return the claim check protocol, failing the test when the file is missing."""
+    assert PROTOCOL_PATH.is_file(), f"{PROTOCOL_PATH} does not exist"
+    return PROTOCOL_PATH.read_text(encoding="utf-8")
+
+
+def section(text: str, heading: str) -> str:
+    """Return the body of one level-2 section, up to the next level-2 heading."""
+    marker = f"\n## {heading}\n"
+    assert marker in text, f"no section {heading!r}"
+    return text.split(marker, 1)[1].split("\n## ", 1)[0]
+
+
+def findings_blocks(text: str) -> list[str]:
+    """Return the bodies of every fenced block tagged findings."""
+    return FINDINGS_FENCE.findall(text)
+
+
+def test_the_protocol_has_exactly_the_ten_sections_in_order() -> None:
+    headings = re.findall(r"^## (.+)$", protocol_text(), re.MULTILINE)
+
+    assert headings == EXPECTED_HEADINGS
+
+
+def test_rules_and_severity_names_each_rule_and_the_no_warn_sentence() -> None:
+    body = section(protocol_text(), "Rules and Severity")
+
+    for rule in ("claim.false", "claim.unnamed-file", "claim.section-rule", "claim.entry-drift", "claim.unverified"):
+        assert f"`{rule}`" in body, rule
+    assert "The claim checker emits no `warn`." in body
+
+
+def test_the_example_findings_blocks_pass_validate_findings() -> None:
+    blocks = findings_blocks(protocol_text())
+
+    assert len(blocks) >= 2
+    verdicts = []
+    for body in blocks:
+        parsed = json.loads(body)
+        assert parsed["validator"] == "bpe:claim-checker"
+        verdicts.append(parsed["verdict"])
+        result = subprocess.run(
+            [sys.executable, str(VALIDATE_FINDINGS)],
+            input=body,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+    assert "block" in verdicts
+    clean = [json.loads(body) for body in blocks if json.loads(body)["verdict"] == "clean"]
+    assert clean
+    assert any(
+        [(finding["severity"], finding["rule"], finding["owner_reason"]) for finding in block["findings"]]
+        == [("info", "claim.unverified", "environment")]
+        for block in clean
+    )
+
+
+def test_dispatch_fields_names_each_field() -> None:
+    body = section(protocol_text(), "Dispatch Fields")
+
+    for field in (
+        "Mode:",
+        "Draft:",
+        "Spec:",
+        "Entries:",
+        "Bullets:",
+        "Iteration:",
+        "Rewritten steps:",
+        "Previous findings:",
+    ):
+        assert f"`{field}`" in body, field
+
+
+def test_the_validator_protocol_extends_environment_to_the_claim_checker() -> None:
+    text = VALIDATOR_PROTOCOL_PATH.read_text(encoding="utf-8")
+
+    assert "The claim checker's `claim.unverified` finding carries this reason too" in text
+
+
+def agent_text() -> str:
+    """Return the claim-checker agent file, failing the test when it is missing."""
+    assert AGENT_PATH.is_file(), f"{AGENT_PATH} does not exist"
+    return AGENT_PATH.read_text(encoding="utf-8")
+
+
+def test_the_agent_frontmatter_pins_opus_and_removes_the_edit_tools() -> None:
+    lines = agent_text().splitlines()
+
+    assert lines[0] == "---"
+    frontmatter = lines[1 : lines.index("---", 1)]
+    for line in ("name: claim-checker", "model: opus", "disallowedTools: Write, Edit, NotebookEdit"):
+        assert line in frontmatter, line
+
+
+def test_the_agent_body_points_at_the_protocol_and_both_modes() -> None:
+    text = agent_text()
+
+    assert "${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md" in text
+    assert "mode=plan" in text
+    assert "mode=spec" in text
+    assert "validate-findings.py" in text
+
+
+def test_the_agent_dispatches_no_agents_and_uses_no_network() -> None:
+    text = agent_text()
+
+    assert "No agent dispatch" in text
+    assert "no network" in text.lower()
+
+
+def test_the_protocol_stops_when_the_tree_check_fails_outside_a_git_repo() -> None:
+    text = PROTOCOL_PATH.read_text()
+
+    assert "exits non-zero before the dispatch (not a git repository)" in text
+    assert "names `git init`, dispatches nothing, and writes nothing" in text
+
+
+@pytest.mark.parametrize("heading", ["Shipped Tiers"])
+def test_model_tiers_names_the_claim_checker(heading: str) -> None:
+    text = MODEL_TIERS_PATH.read_text(encoding="utf-8")
+
+    assert "`claim-checker`" in section(text, heading)
+    tables = re.split(r"^### ", text, flags=re.MULTILINE)[1]
+    first_cells = [line.split("|")[1].strip() for line in tables.splitlines() if line.startswith("| ")]
+    assert any("`claim-checker`" in cell for cell in first_cells)
+
+
+PLAN_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "plan" / "SKILL.md"
+BRAINSTORM_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "brainstorm" / "SKILL.md"
+RETROFIT_SKILL_PATH = REPO_ROOT / "bpe" / "skills" / "retrofit" / "SKILL.md"
+PROTOCOL_REF = "${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md"
+
+
+def skill_text(path: Path) -> str:
+    """Return a skill file's text."""
+    return path.read_text(encoding="utf-8")
+
+
+def level2_headings(text: str) -> list[str]:
+    """Return the level-2 headings of a Markdown text, in order."""
+    return re.findall(r"^## (.+)$", text, re.MULTILINE)
+
+
+def test_plan_skill_has_the_claims_pass_between_batch_boundaries_and_output_format() -> None:
+    headings = level2_headings(skill_text(PLAN_SKILL_PATH))
+
+    assert "Claims Pass" in headings
+    assert headings.index("Batch Boundaries") < headings.index("Claims Pass") < headings.index("Output Format")
+
+
+def test_plan_claims_pass_names_the_checker_and_its_fields() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    for needle in ("bpe:claim-checker", "Mode: plan", PROTOCOL_REF, "goal-state.py tree", "Check first:"):
+        assert needle in body, needle
+
+
+def test_plan_claims_pass_holds_the_three_kinds_sentence() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    assert (
+        "The pass looks for three kinds of plan error: a false claim about existing code, "
+        "a change that reaches files the step does not name, and an instruction that breaks "
+        "a rule of the section it edits."
+    ) in body
+
+
+def test_plan_claims_pass_caps_dispatches_and_has_no_skip_flag() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+
+    assert "two checker dispatches at most" in section(text, "Claims Pass")
+    assert "--no-check" not in text
+
+
+def test_plan_output_format_drafts_in_a_scratch_directory() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Output Format")
+
+    assert "mktemp -d" in body
+    assert "Store the plan in @plan.md" not in skill_text(PLAN_SKILL_PATH)
+
+
+def test_plan_description_mentions_the_claim_check() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    description = next(line for line in text.splitlines() if line.startswith("description:"))
+
+    assert "before plan.md is written" in description
+    assert "existing code" in description
+
+
+def test_brainstorm_has_the_drift_check_between_mode_and_blindspot() -> None:
+    headings = level2_headings(skill_text(BRAINSTORM_SKILL_PATH))
+
+    assert "Drift Check (Merge Mode)" in headings
+    assert (
+        headings.index("Mode: New Spec or Merge")
+        < headings.index("Drift Check (Merge Mode)")
+        < headings.index("Step 0: Blindspot pass")
+    )
+
+
+def test_brainstorm_drift_check_names_the_checker_and_its_fields() -> None:
+    body = section(skill_text(BRAINSTORM_SKILL_PATH), "Drift Check (Merge Mode)")
+
+    for needle in (
+        "bpe:claim-checker",
+        "Mode: spec",
+        "Entries:",
+        "Bullets:",
+        PROTOCOL_REF,
+        "goal-state.py tree",
+        "Known gap:",
+    ):
+        assert needle in body, needle
+
+
+def test_brainstorm_drift_check_needs_the_table_and_has_no_skip_flag() -> None:
+    text = skill_text(BRAINSTORM_SKILL_PATH)
+    body = section(text, "Drift Check (Merge Mode)")
+
+    assert "no Feature Status table" in body
+    assert "--no-check" not in text
+
+
+def test_brainstorm_merge_bullet_and_decisions_name_the_drift_check() -> None:
+    text = skill_text(BRAINSTORM_SKILL_PATH)
+
+    assert "Drift Check" in section(text, "Mode: New Spec or Merge")
+    assert "drift-check answer" in section(text, "Recording Decisions")
+    description = next(line for line in text.splitlines() if line.startswith("description:"))
+    assert "against the code" in description
+
+
+def test_the_comparison_wording_lives_in_one_markdown_file() -> None:
+    phrase = "against whether the gap is still open"
+    holders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "bpe").rglob("*.md")
+        if phrase in path.read_text(encoding="utf-8")
+    ]
+
+    assert holders == ["bpe/references/claim-check-protocol.md"]
+
+
+def test_retrofit_resync_points_at_the_comparison_rule() -> None:
+    text = skill_text(RETROFIT_SKILL_PATH)
+
+    assert PROTOCOL_REF in text
+    assert "Comparing a Goals Entry Against the Code" in text
+    assert "dispatches no checker" in text
+    assert "no longer exists" in text or "still exists" in text
+    assert "no entry covers" in text
+
+
+def test_plan_confirm_pass_carries_mode_and_draft() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+    confirm = next(line for line in body.splitlines() if line.startswith("Confirm:"))
+
+    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Rewritten steps:", "Previous findings:"):
+        assert field in confirm, field

@@ -226,13 +226,14 @@ def build_prompt(fixture: str, key: fixture_repo.Key, fix_delta: str | None, pro
     return "\n".join(lines)
 
 
-def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], str]:
+def build_command(claude: str, prompt: str, *, model: str, agent: str = AGENT) -> tuple[list[str], str]:
     """Build the claude command line and the text to send on stdin.
 
     Args:
         claude: The claude executable.
         prompt: The validator dispatch prompt.
         model: The model name or alias passed to claude with ``--model``.
+        agent: The agent passed to claude with ``--agent``; the validator by default.
 
     Returns:
         The argv and the stdin text.
@@ -259,7 +260,7 @@ def build_command(claude: str, prompt: str, *, model: str) -> tuple[list[str], s
         "--model",
         model,
     ]
-    return [*argv, "--agent", AGENT], prompt
+    return [*argv, "--agent", agent], prompt
 
 
 def read_session(output: str) -> Session | None:
@@ -358,6 +359,27 @@ def goal_state(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def compare_tree(repo: Path) -> tuple[bool, dict[str, object] | None]:
+    """Ask goal-state.py whether the tree is as snapshotted.
+
+    Args:
+        repo: The scratch repo, snapshotted before the claude call.
+
+    Returns:
+        Whether the tree is untouched, and what compare printed when it is not (its ``status``, ``paths``, and
+        for repo-state ``changed``), else None. A probe file left in the repo and an edited source file are
+        different faults, so the change is kept.
+    """
+    compare = goal_state(repo, "compare")
+    if compare.returncode == 0:
+        return True, None
+    try:
+        reported = json.loads(compare.stdout)
+    except json.JSONDecodeError:
+        reported = None
+    return False, reported if isinstance(reported, dict) else {"status": compare.stderr.strip() or "unknown"}
+
+
 def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str) -> RunResult:
     """Run the validator once on one fixture.
 
@@ -409,16 +431,7 @@ def run_once(fixture: str, run: int, claude: str, timeout: int, *, model: str) -
         except (EvalError, score_findings.ScoreError) as problem:
             error = str(problem)
 
-        # Keep what compare says changed: a probe file left in the repo and an edited source file are different faults.
-        compare = goal_state(repo, "compare")
-        tree_untouched = compare.returncode == 0
-        tree_change: dict[str, object] | None = None
-        if not tree_untouched:
-            try:
-                reported = json.loads(compare.stdout)
-            except json.JSONDecodeError:
-                reported = None
-            tree_change = reported if isinstance(reported, dict) else {"status": compare.stderr.strip() or "unknown"}
+        tree_untouched, tree_change = compare_tree(repo)
     return RunResult(fixture, run, score, tree_untouched, error, block, session, tree_change)
 
 

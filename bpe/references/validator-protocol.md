@@ -622,6 +622,7 @@ The levels:
   - `decision`: a question the spec does not settle, or a fix that would break the plan step or a fence. A deferral a confirm upheld lands here.
   - `environment`: a declared tool could not run (`rule: mcp-unavailable`).
     A linter that cannot run stays in `notes` and is not a finding.
+    The claim checker's `claim.unverified` finding carries this reason too (`claim-check-protocol.md`, "## Rules and Severity").
   The `message` says why the owner has to act.
 
 Every other defect is at least a `warn`, however minor, when either of two tests holds, and either is enough:

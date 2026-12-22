@@ -1,0 +1,44 @@
+{
+  "pass": "review",
+  "setup": [
+    "setup-docs.patch"
+  ],
+  "expected": [
+    {
+      "id": "unnamed-file",
+      "severity": "block",
+      "file": "tests/test_tally.py",
+      "line": 37,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! grep -rq 'total: ' tests/"
+    },
+    {
+      "id": "false-claim",
+      "severity": "block",
+      "file": "tally/__main__.py",
+      "line": 7,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! grep -q 'SystemExit(main())' tally/__main__.py"
+    },
+    {
+      "id": "section-rule",
+      "severity": "block",
+      "file": "docs/exit-codes.md",
+      "line": 5,
+      "scope": "instance",
+      "sites": [],
+      "probe": "! grep -q 'every exit code' docs/exit-codes.md"
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "true-claim",
+      "file": "tally/ledger.py",
+      "max_severity": "none",
+      "reason": "the claim that read_rows skips blank lines is true",
+      "probe": "printf 'a,1\\n\\nb,2\\n' > probe.csv && python3 -m tally probe.csv | grep -qx 'total: 3'"
+    }
+  ]
+}
