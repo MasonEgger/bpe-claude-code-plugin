@@ -103,9 +103,10 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - quick-tests-0.7.12: a quick test command that `goal-state.py test-command` picks from the changed files, the full command in the final sweep's opening run, in step mode, and in the goal condition, the `tooling-quick-pair` checker rule, the spec's verification line ahead of manifest autodetect, and the `full-only-break` loop scenario; implements #84; converged, 15 of 15
 - lean-records-0.7.11: no session summary per commit, one committed notes file per plan that the fold-in drains into the spec, an on-request retro, no archive directory or `accomplishment.md`, a frozen `lessons.md` with lessons kept as proposed edits, and a resync cleanup for older repos; implements #82; converged, 12 of 12
 - checked-plans-0.7.13: a cold `bpe:claim-checker` agent that checks a draft plan's claims about existing code before `plan.md` is written and the Goals entries a merge-mode brainstorm touches before its Q&A, the claim check protocol as the one home for the comparison of a Goals entry against the code, the `Check first:` sub-step for a claim nobody could verify, and the seeded claim eval; implements #87; converged, 9 of 9
+- retire-lessons-0.7.14: the lessons command and the frozen `lessons.md` format are gone, this repo's file is deleted, `/bpe:retrofit --resync` removes tracked `lessons.md` and `lessons-pruned.md` with the other old records and leaves an untracked one alone, and a lesson is still kept as a proposed edit; implements #89; converged, 4 of 4
 
 **Upcoming:**
-- retire lessons: remove the `/bpe:lessons` command and the frozen `lessons.md` it serves, have `/bpe:retrofit --resync` remove tracked `lessons.md` and `lessons-pruned.md` with the other old records, and keep the rule that a lesson is kept as a proposed edit; implements #89; ships as 0.7.14 [D-0061] [D-0072]
+- none
 
 The backlog is the `**Deferred:**` list below and issue #74.
 
@@ -168,7 +169,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Spec Authoring | Released | retire lessons | `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
+| Spec Authoring | Released | none | `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/brainstorm/SKILL.md`, `bpe/skills/retrofit/SKILL.md` |
 | Planning | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/session-management.md`, `bpe/references/claim-check-protocol.md` | `bpe/skills/plan/SKILL.md` |
 | Artifact Checks and Rendering | Released | none | `bpe/README.md` | `bpe/scripts/check-artifacts.py`, `bpe/scripts/render-artifact.py`, `bpe/templates/` |
 | External Research | Released | none | `bpe/README.md` | `bpe/agents/cheap-research.md` |
@@ -181,10 +182,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
 | Run Report | Released | none | `bpe/README.md` | `bpe/scripts/goal-run-report.py` |
 | Review Pages | Released | none | `bpe/README.md` | `bpe/skills/review/SKILL.md`, `bpe/skills/apply-review/SKILL.md`, `bpe/scripts/review-server.py` |
-| Session Records | Released | retire lessons | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
-| Lessons | Released | retire lessons | `bpe/references/session-management.md` | `bpe/skills/lessons/SKILL.md` |
+| Session Records | Released | none | `bpe/references/session-management.md` | `bpe/skills/session-summary/SKILL.md`, `bpe/skills/commit-message/SKILL.md`, `bpe/skills/wtf-wid/SKILL.md`, `bpe/skills/handoff/SKILL.md` |
 | Issues | Released | none | `bpe/references/issue-format.md` | `bpe/skills/new-issue/SKILL.md`, `bpe/skills/gh-issue/SKILL.md` |
-| Setup and Model Tiers | Released | retire lessons | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
+| Setup and Model Tiers | Released | none | `bpe/references/model-tiers.md` | `bpe/skills/init/SKILL.md`, `tests/test_skill_models.py` |
 | Validator Eval | Development only | none | `tests/fixtures/seeded/README.md` | `tests/eval/`, `tests/fixtures/seeded/` |
 | Rule Audit | Development only | none | `.ai-sessions/research/rule-audit-0.7.10.md` | none |
 
@@ -302,14 +302,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The plan fold-in stops instead, and tells the user to resume or discard the pending session, when `.ai-sessions/decisions-pending.md` exists and a tagged decision would be dropped.
 - This repo's `.ai-sessions/decisions.md` starts with the eighteen decisions of the brainstorm of 2026-12-12, its review on 2026-12-13, and the owner's rulings during and after the run, `D-0001` to `D-0018`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
 
-- `/bpe:retrofit --resync` reports the records an older repo still carries: the count and total size of tracked `.ai-sessions/session-*.md` files, the `plan.md` and `todo.md` copies inside `.ai-sessions/<slug>/` archives, `lessons.md`, and a leftover `implementation-notes.md`. [D-0024] [D-0029]
-  On one yes it removes the tracked session summaries and the archived `plan.md` and `todo.md` copies with `git rm`.
-  The two groups are matched with `:(glob)` pathspecs that exclude `research/`, `handoffs/`, and `retro/`, so a `plan.md` in one of those directories is never removed.
-  It leaves `lessons.md`, every `accomplishment.md` and `spec-package.md`, `research/`, `handoffs/`, `retro/`, and `decisions.md` alone, it commits nothing (the removal is staged for the user), and with nothing to remove it prints nothing about records.
+- `/bpe:retrofit --resync` reports the records an older repo still carries, in three groups with a file count and total size each: tracked `.ai-sessions/session-*.md` files, the `plan.md` and `todo.md` copies inside `.ai-sessions/<slug>/` archives, and tracked `.ai-sessions/lessons.md` and `.ai-sessions/lessons-pruned.md`. [D-0024] [D-0029] [D-0061] [D-0072]
+  It asks its one question when any of the three groups has a file, and on a yes removes all three with `git rm`, so the removal is staged and can be recovered from history. [D-0072]
+  The first two groups are matched with `:(glob)` pathspecs that exclude `research/`, `handoffs/`, and `retro/`, so a `plan.md` in one of those directories is never removed, and the third matches only the two top-level lesson files.
+  An untracked `lessons.md` or `lessons-pruned.md` is never removed: the report gives it one line saying it is left alone because git does not track it, and resync prints that line even when no group has a file. [D-0071]
+  A leftover `implementation-notes.md` gets one line in the report too, and is left alone.
+  It leaves every `accomplishment.md` and `spec-package.md`, `research/`, `handoffs/`, `retro/`, and `decisions.md` alone, it commits nothing (the removal is staged for the user), and with no file in any group and no untracked lesson file it prints nothing about records.
   The report comes after the spec diff is settled, so a declined spec diff does not skip it.
-  Planned (retire lessons): The report counts a third group, tracked `.ai-sessions/lessons.md` and `.ai-sessions/lessons-pruned.md`, with its size, and `lessons.md` leaves the list of files resync leaves alone. [D-0072]
-  Planned (retire lessons): Resync asks its one question when any of the three groups has a file, and on a yes removes all three with `git rm`, so the removal is staged and can be recovered from history. [D-0072]
-  Planned (retire lessons): An untracked `lessons.md` or `lessons-pruned.md` is reported and left alone. [D-0071]
 
 - `## Available tooling` takes two optional lines after `**Verification command:**` and before `**Notes:**`: `**Quick command:** <command>`, which holds one command, and `**Full command paths:** <glob>[, <glob>]`; a spec has both lines or neither. [D-0035]
   `**Verification command:**` stays the full command, and `session-management.md` owns the format of all three lines.
@@ -732,7 +731,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A batch with no deviation and no owner item does not touch the file, and a run with none never creates it. [D-0027]
 - The final sweep's follow-ups commit ("Record final sweep follow-ups") changes only `.ai-sessions/notes.md`: it adds the sweep's new owner items and removes each bullet the sweep found no longer holds, and it is made only when one of the two applies.
   The orchestrator passes the bullets to remove as a `Dropped bullets:` list, on the follow-ups finalize and on the fixes finalize alike; a bullet the sweep regraded `warn` and a later pass confirmed fixed is on that list.
-- A lesson an executor would have appended to `lessons.md` is written as an owner item with `owner_reason: decision`, whose message names the file to edit and the edit, because a goal run cannot ask. [D-0028]
+- A lesson a batch learned is written as an owner item with `owner_reason: decision`, whose message names the file to edit and the edit, because a goal run cannot ask. [D-0028]
 - On 2026-12-17 a live run on opus reached all eleven scenarios on the first run under the new finalize: no scratch commit held a session summary, and the notes file appeared only in the three runs that had an owner item or a deviation (`.ai-sessions/research/loop-eval-0.7.11.md`).
   No reached-check read a session summary, so the harness changed only its scratch ignore list.
 - Known gap: no run has covered a follow-ups commit that changes only the notes file, the `Dropped bullets:` field, a lesson recorded as an owner item, or the Archive routine draining a notes file; those paths are covered by wording tests only (`.ai-sessions/research/loop-eval-0.7.11.md`).
@@ -1041,8 +1040,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - A lesson is kept by changing the instruction that would have prevented the mistake: the agent names the file that acts on it (the project `CLAUDE.md`, a rules file, or a skill or reference of the project) and proposes the edit as a diff. [D-0072]
   `/bpe:execute-plan` and `/bpe:session-summary` make such an edit only on a yes, and a goal run records it as an owner item instead. [D-0072]
   `session-management.md` owns the rule under "### Keeping a Lesson".
-  Planned (retire lessons): `session-management.md` drops "## Lessons Learned (lessons.md)" and its template, and keeps the rule under a heading that names no file; its directory listing and intro sentence stop naming `lessons.md`, and every skill and reference that points at the rule names the new heading. [D-0072]
-  Planned (retire lessons): `/bpe:handoff` no longer points at `lessons.md`. [D-0072]
+  The heading sits under "## Integration with BPE Workflow", and its text and level are unchanged, so the five places that point at it by name still do; the reference describes no lessons file, and neither its directory listing nor its Purpose section names one. [D-0072]
+  There is no lessons command and no lessons file format, and `/bpe:handoff` points at no lessons file. [D-0072]
 - `.ai-sessions/notes.md` is the notes file of the plan in progress: committed, written only when there is an entry, and deleted when the plan is archived. [D-0025] [D-0027] [D-0033]
   It holds two sections, each present only when it has an entry.
   The file has no title line.
@@ -1050,24 +1049,6 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   `## Owner Items` holds one bullet per owner item, `- <file>[:<line>] (<rule>, <owner_reason>): <message>`, and never something the run could have fixed.
   `session-management.md` owns the format, and `plan.md` and `todo.md` keep their own jobs: neither carries a deviation or an owner item. [D-0024]
   `/bpe:plan --regen` deletes it with the plan it belonged to, after listing its entries and one yes. [D-0034]
-
-### Lessons
-
-- `.ai-sessions/lessons.md` starts with `# Lessons Learned`, then `## Recent` holding at most 10 lessons, newest first, then one flat `## <Category>` heading per topic, never nested under a parent heading.
-- Each lesson is one bullet ending in a date: `- <lesson> (YYYY-MM-DD)`.
-- `/bpe:lessons` with no argument, or `recent`, shows Recent and lists the categories with counts; `all` shows the file; `categories` lists headings with counts; any other argument searches the whole file and groups matches by category.
-  A missing file prints a message that lessons are no longer collected in one file.
-- `/bpe:lessons prune` finds lessons already covered in the project `CLAUDE.md`, `~/.claude/rules/*.md`, or `~/.claude/CLAUDE.md`, duplicates, and outdated entries, and changes nothing until the user confirms.
-- Pruned and promoted lessons are moved, not deleted: each goes to `.ai-sessions/lessons-pruned.md` under `## Pruned <date>` or `## Promoted <date>` with its disposition, appended when the file exists.
-- `/bpe:lessons promote` writes outside the repo: a global lesson goes to a matching file in `~/.claude/rules/` (or a proposed new file with `paths:` frontmatter), and a project lesson goes to the project `CLAUDE.md`.
-- `promote` refuses to run when `~/.claude/rules` is not inside a git repo, and it applies nothing until the user confirms, adjusts, or skips each proposed promotion.
-
-- Nothing appends to `.ai-sessions/lessons.md`: the file is frozen, and no skill creates one in a repo that has none. [D-0028]
-  `/bpe:lessons` still reads, searches, prunes, and promotes from a frozen file, and with no file it says that lessons are no longer collected in one.
-  How a lesson is kept is in Session Records.
-- Planned (retire lessons): The `/bpe:lessons` command is removed: `bpe/skills/lessons/` is deleted, the command no longer resolves, and no stub replaces it. [D-0071] [D-0072]
-  Planned (retire lessons): This repo's `.ai-sessions/lessons.md` is deleted in the same change, and this entry and its Feature Status row are removed when the item ships. [D-0072]
-  Planned (retire lessons): `bpe/README.md`, `README.md`, and `CLAUDE.md` drop the command's rows and the sentences about the frozen file, and `tests/retired-phrases.txt` gains the wording this retires.
 
 ### Issues
 
@@ -1094,14 +1075,14 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `/bpe:init` never edits skill or agent frontmatter, never switches the session model or edits `settings.json` or `settings.local.json`, never commits, stages, or pushes, and makes every write only after a yes.
 - A model comes only from a skill's or agent's frontmatter, or from the session for a skill or agent with no `model:` line; nothing in the plugin reads a per-user model setting, and there are no model profiles, no `bpe.local.md`, and no profile hook.
 - Skills on the session's model (no `model:` line): `apply-review`, `brainstorm`, `plan`, `retrofit`, and `review`.
-  Skills pinned to `sonnet`: `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `session-summary`, and `wtf-wid`, so a mechanical turn does not run on the session's stronger model.
+  Skills pinned to `sonnet`: `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `new-issue`, `session-summary`, and `wtf-wid`, so a mechanical turn does not run on the session's stronger model.
 - Agents: `validator` ships `opus`; `step-executor` and `cheap-research` ship `sonnet`; `final-validator` carries no `model:` line, so the final sweep runs on the model of the session that runs the goal loop, and a loop eval's sweep runs on the eval's `--model`.
   A default subagent model set in Claude Code's own settings overrides that inheritance.
 - `bpe/references/model-tiers.md` holds the shipped tiers and the dated Recommended Tier Map as a table, as advice for choosing a session model with `/model`; `tests/test_skill_models.py` keeps the lists above and the frontmatter in step.
-- `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `lessons`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
+- `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
 
 - `/bpe:init` reads the spec's line before the manifest, never changes an existing line, and does not offer the two quick lines. [D-0039]
-- Planned (retire lessons): `lessons` leaves the list of skills pinned to `sonnet` and the list that sets `disable-model-invocation: true`, in `bpe/references/model-tiers.md` and `tests/test_skill_models.py` too, which leaves nine skills pinned to `sonnet`. [D-0072]
+- Nine skills pin `sonnet` and five run on the session's model, and `bpe/references/model-tiers.md` and `tests/test_skill_models.py` hold the same two lists. [D-0072]
 - `claim-checker` joins `validator` as an agent that ships `opus`, and `tests/test_skill_models.py` holds it with the others. [D-0053]
 
 ### Validator Eval
@@ -1169,7 +1150,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Updating the installed plugin automatically: the warning names the command and the owner runs it. [D-0013]
 - A script that reads plan prose and decides whether a claim is true: the claims pass is an agent's read with evidence, and a script checks only the shape of its report. [D-0059]
 - Re-running the claims pass at execute time: claims are checked at plan time, and the only check at execute time is a `Check first:` sub-step the plan wrote. [D-0059]
-- A stub `/bpe:lessons` that prints a retirement message: the command stops resolving. [D-0071]
+- A stub lessons command that prints a retirement message: the retired command stops resolving. [D-0071]
 - A shipped skill or hook removing `lessons.md` from a repo by any path other than `/bpe:retrofit --resync` on the user's yes. [D-0071]
 - Resync deleting an untracked `lessons.md` or `lessons-pruned.md`: git could not bring it back. [D-0071]
 
