@@ -1,7 +1,7 @@
 ---
 name: claim-checker
 description: |
-  Read-only checker dispatched cold by /bpe:plan (mode=plan, over a draft plan.md) and by merge-mode /bpe:brainstorm (mode=spec, over named spec.md entries). Verifies each claim about existing code with a read, a grep, or a command in a scratch copy, and returns a findings block validated against the schema in references/validator-protocol.md.
+  Read-only checker dispatched cold by /bpe:plan (mode=plan, over a draft plan.md), by merge-mode /bpe:brainstorm (mode=spec, over named spec.md entries), and by /bpe:plan --archive (mode=spec, over the entries the fold-in touched). Verifies each claim about existing code with a read, a grep, or a command in a scratch copy, and returns a findings block validated against the schema in references/validator-protocol.md.
 
   NEVER edits files. NEVER commits. NEVER dispatches other agents. Output is the findings block ONLY; the dispatching skill decides what happens next.
 model: opus
@@ -40,7 +40,7 @@ One line per dispatch field; detail is in the protocol's "## Dispatch Fields".
 ## Modes
 
 - `mode=plan` runs the protocol's "## Plan Mode".
-- `mode=spec` runs "## Spec Mode", with the comparison under "## Comparing a Goals Entry Against the Code".
+- `mode=spec` (sent by merge-mode `/bpe:brainstorm` and by `/bpe:plan --archive`, whose "## The Archive Check" names the entries) runs "## Spec Mode", with the comparison under "## Comparing a Goals Entry Against the Code".
 
 ## Output Format
 

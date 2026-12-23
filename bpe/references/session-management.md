@@ -214,7 +214,10 @@ Archive directories that earlier releases wrote keep their `accomplishment.md` a
 1. Ask for a slug (2-3 word kebab-case, proposed from plan.md's stated goals and the checked todo items), and let the user confirm or edit it.
 2. For a converged plan, append `- <slug>: <one-line summary>` to `**Shipped:**` in the spec's Roadmap.
 3. Run the fold-in, which edits `## Goals` and `**Upcoming:**` (see "Goals Section (spec.md)") and reads the notes file.
-4. Delete plan.md, todo.md, and `.ai-sessions/notes.md` only after the user confirms the spec diff.
+   Each sentence the item's behavior replaces is rewritten, and never left beside the new one.
+4. Run the archive check: dispatch `bpe:claim-checker` over the entries the fold-in touched, and put each mismatch to the user (see "The Archive Check" in `claim-check-protocol.md`).
+   It runs for a plan that did not converge too, and has no flag.
+5. Delete plan.md, todo.md, and `.ai-sessions/notes.md` only after the user confirms the spec diff.
    A decline leaves all three.
 
 **The fold-in's read of the notes file.**

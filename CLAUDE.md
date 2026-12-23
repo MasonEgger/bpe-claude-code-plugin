@@ -45,7 +45,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Layout Under `bpe/`
 
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
-- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan and brainstorm checks), and `cheap-research`.
+- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan, brainstorm, and archive checks), and `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
   `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
@@ -116,7 +116,7 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
-It folds the `Planned` sentences into Goals and places each notes entry through one diff (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` on confirmation.
+It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the diff), and places each notes entry through one diff (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` on confirmation.
 It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
 `.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
 `/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.
