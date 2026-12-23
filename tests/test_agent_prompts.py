@@ -466,18 +466,16 @@ def test_the_needs_you_list_and_the_sweep_carry_the_last_fix_rounds_deferrals() 
     assert "the state's `deferred`" in needs_you_section()
     assert "the state's `deferred`" in sweep
     assert "even when the round changed no file" in sweep
-    assert "When that round was the pass-3 round, its still-deferred entries are recorded with them." in sweep
+    assert "When that round was the sweep's last fix round, its still-deferred entries are recorded with them." in sweep
 
 
 @pytest.mark.parametrize("agent_file", AGENT_FILES, ids=lambda path: path.name)
 def test_one_exception_to_the_block_grade_in_every_severity_statement(agent_file: Path) -> None:
     severity = PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
 
-    assert (
-        "The rule is symmetrical for a defect the run can fix: a finding whose evidence shows wrong, reachable "
-        "behavior is never graded below `block`."
-    ) in severity
-    assert "The one exception is `pre-existing-large`" in severity
+    assert "The rule is symmetrical for a defect the run can fix:" in severity
+    assert "with two exceptions" in severity
+    assert "`pre-existing-large` is `info` whatever its reach" in severity
     assert "`decision` is no exception" in severity
     assert "`decision` is no exception" in recheck_section() or "never regraded" in recheck_section()
     if agent_file.name in ("validator.md", "final-validator.md"):
@@ -1053,7 +1051,7 @@ def test_the_opening_sweep_block_is_full_test_failure_saved_as_sweep_0_and_uses_
 
     assert "`rule: full-test-failure`" in opening
     assert "`findings-sweep-0.json`" in opening
-    assert "uses none of the sweep's three passes" in opening
+    assert "uses none of the sweep's four passes" in opening
     assert "executor-`Failure:` row" in opening
 
 
@@ -1086,3 +1084,104 @@ def test_the_fix_report_template_and_table_hold_a_dropped_line() -> None:
 
     assert "\nDropped:" in template
     assert "| `Dropped:` |" in table
+
+
+def severity_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_severity_guidance_grades_a_harmless_shown_bug_as_a_warn() -> None:
+    severity = severity_section()
+
+    assert "loses, changes, or exposes no data" in severity
+    assert "blocks no action" in severity
+    assert "corrects itself" in severity
+    assert "`harmless`" in severity
+
+
+def test_the_findings_schema_table_has_a_harmless_row() -> None:
+    schema = PROTOCOL_TEXT.split("\n## Findings schema (canonical)\n", 1)[1].split("\n### Example\n", 1)[0]
+
+    assert any(line.startswith("| `harmless` |") for line in schema.splitlines())
+    assert "`harmless`" in PROTOCOL_TEXT.split("\n8. Validate the block.", 1)[1].split("\n9. ", 1)[0]
+
+
+@pytest.mark.parametrize("agent_file", [*VALIDATOR_FILES, REPO_ROOT / "bpe" / "references" / "validator-protocol.md"])
+def test_no_file_says_shown_wrong_behavior_is_never_graded_below_block(agent_file: Path) -> None:
+    assert "never graded below" not in agent_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("agent_file", VALIDATOR_FILES, ids=lambda path: path.name)
+def test_validator_agents_name_both_block_exceptions(agent_file: Path) -> None:
+    text = agent_file.read_text(encoding="utf-8")
+
+    assert "`harmless`" in text
+    assert "`pre-existing-large`" in text
+    assert 'protocol "## Severity guidance"' in text
+
+
+def rounds_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Rounds\n", 1)[1].split("\n## ", 1)[0]
+
+
+def stops_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Stops\n", 1)[1].split("\n## ", 1)[0]
+
+
+def per_turn_step_6() -> str:
+    return PROTOCOL_TEXT.split("\n6. Verdict handling", 1)[1].split("\n7. ", 1)[0]
+
+
+def test_rounds_has_four_passes_and_a_simplify_section() -> None:
+    rounds = rounds_section()
+
+    assert "\n### Pass 4, the Last Confirm\n" in rounds
+    assert "\n### Pass 3, Confirm\n" in rounds
+    assert "\n### Pass 3, the Last Confirm\n" not in rounds
+    assert "\n### Simplify Rounds\n" in rounds
+    assert (
+        rounds.index("\n### Pass 2, Confirm\n")
+        < rounds.index("\n### Simplify Rounds\n")
+        < rounds.index("\n### Pass 3, Confirm\n")
+    )
+
+
+def test_per_turn_step_6_runs_the_simplify_check() -> None:
+    step = per_turn_step_6()
+
+    assert "goal-state.py near-delta" in step
+    assert "`Simplify:`" in step
+    assert "validate-report.py" in step
+    assert "--simplify" in step
+    assert "goal-state.py append dropped" in step
+    assert "goal-state.py append simplify_lines" in step
+
+
+def test_stops_table_stops_on_a_block_at_pass_4_only() -> None:
+    rows = [line for line in stops_section().splitlines() if line.startswith("|")]
+
+    assert any(row.startswith("| A `block` at pass 4") for row in rows)
+    assert not any(row.startswith("| A `block` at pass 3") for row in rows)
+    assert any("near-delta" in row for row in rows)
+
+
+def test_the_protocol_no_longer_calls_three_passes_the_whole_loop() -> None:
+    assert "Three passes are the whole loop" not in PROTOCOL_TEXT
+    assert "no pass 4" not in PROTOCOL_TEXT
+    assert "the batch has three passes at most" not in PROTOCOL_TEXT
+    assert "`block` at pass 3 => Failure" not in PROTOCOL_TEXT
+
+
+def test_the_confirm_fields_and_state_keys_name_dropped_and_simplify_lines() -> None:
+    assert "`Dropped:` (the state's `dropped`" in PROTOCOL_TEXT
+    assert "`dropped`" in PROTOCOL_TEXT.split("1b. STATE:", 1)[1].split("\n2. ", 1)[0]
+    assert "`simplify_lines`" in PROTOCOL_TEXT.split("1b. STATE:", 1)[1].split("\n2. ", 1)[0]
+    assert "`rule: simplify-dropped`" in PROTOCOL_TEXT
+
+
+def test_a_simplify_round_with_no_delta_skips_near_delta() -> None:
+    step = per_turn_step_6()
+
+    assert "only when the report's `Delta:` is a pair" in step
+    assert "with `Delta: none` append no `simplify_lines` entry" in step
+    assert "each entry of its `Dropped:` line (none when it reads `none`)" in step

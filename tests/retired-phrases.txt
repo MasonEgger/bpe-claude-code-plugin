@@ -72,3 +72,6 @@ Store the plan in @plan.md
 /bpe:lessons
 Lessons Learned (lessons.md)
 Lessons.md Template
+is never graded below `block`
+Three passes are the whole loop
+the batch has three passes at most

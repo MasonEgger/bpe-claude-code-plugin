@@ -10,8 +10,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Loop Contract
 
-- [ ] Step 1: Grade a Harmless Shown Bug as a Warn
-- [ ] Step 2: Add the Simplify Round and Pass 4 to the Playbook
+- [x] Step 1: Grade a Harmless Shown Bug as a Warn
+- [x] Step 2: Add the Simplify Round and Pass 4 to the Playbook
 - [ ] Step 3: Say What a Simplify Round Lets the Executor and the Validator Do
 - [ ] Step 4: Bring the Docs and the Goal Skill in Line
 

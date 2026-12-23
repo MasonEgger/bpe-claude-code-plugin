@@ -36,7 +36,7 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 
 ## Severity
 
-`info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception. Full rule: protocol "## Severity guidance".
+`info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. Shown, reachable wrong behavior is a `block`, with two exceptions: a harmless bug is a `warn` (it carries `harmless`), and `pre-existing-large` is `info`; `decision` is no exception. Full rule: protocol "## Severity guidance".
 
 ## Output
 
