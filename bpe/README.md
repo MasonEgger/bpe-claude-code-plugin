@@ -157,10 +157,10 @@ flowchart TD
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
     G -->|yes| H["Agent(bpe:validator), cold<br/>never edits, may run code in scratch,<br/>consults declared skills/MCPs/linters<br/>+ the spec's fences; tree checked around it"]
-    H -->|"block before pass 3, or warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
-    I -->|"not confined: confirm pass, at most two"| H
-    I -->|"confined fix, or a warn at pass 3"| J
-    H -->|"block at pass 3"| X["Failure: echo evidence and RESUME, STOP"]
+    H -->|"block before pass 4, or warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
+    I -->|"not confined: confirm pass, at most three"| H
+    I -->|"confined fix, or a warn at pass 3 or 4"| J
+    H -->|"block at pass 4"| X["Failure: echo evidence and RESUME, STOP"]
     G -->|no| J["SendMessage(mode=finalize)<br/>notes file when it changed, one commit per batch, push"]
     H -->|"clean or info-only"| J
     J --> M{"Context at a<br/>threshold?"}
@@ -198,14 +198,16 @@ Hard guarantees:
 - The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use against a 1,000,000-token window after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
 - `/goal clear` is the escape hatch, and it also ends a stop: after a `Failure:` or CHECKPOINT stop, the stop-hook may re-prompt, and the orchestrator repeats its block and does nothing else until you clear the goal or tell the session to continue. Subagent reports remain in the transcript for review.
 
-The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
+The fix loop is one review, up to two confirms, and a fourth pass only after a simplify round at pass 3.
 `iter` is the pass number on a batch, starting at 1.
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
 A fix after a warn-only verdict that touches only the files the findings name (a class finding's `sites` included) or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
 A fix that changed nothing, that defers a finding, or that reports a reproduced bug is never confined.
 Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, the class sites, and any finding the executor deferred, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
-A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
-A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
+A fourth pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
+A fix round at pass 2 or 3 becomes a simplify round when a `block` (or a `warn` marked harmless) sits within three lines of the last fix, or, at pass 3, when any `block` is open; the executor then prefers deleting or merging code over another patch, and the next pass follows.
+A `warn` at pass 3 with no simplify round gets one fix round and finalizes.
+A shown bug that loses, changes, or exposes no data, blocks no action, and corrects itself is a `warn`, not a `block`.
 In step mode every fix before the last round gets a confirm, since there is no final sweep.
 The playbook's `## Stops` table lists every path that ends a batch or a run, with the retry it allows and what the owner does next.
 

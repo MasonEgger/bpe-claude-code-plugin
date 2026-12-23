@@ -1185,3 +1185,69 @@ def test_a_simplify_round_with_no_delta_skips_near_delta() -> None:
     assert "only when the report's `Delta:` is a pair" in step
     assert "with `Delta: none` append no `simplify_lines` entry" in step
     assert "each entry of its `Dropped:` line (none when it reads `none`)" in step
+
+
+def fix_procedure() -> str:
+    return EXECUTOR_PROTOCOL_TEXT.split("\n### Fix Procedure\n", 1)[1].split("\n### Self-Check\n", 1)[0]
+
+
+def re_check_section() -> str:
+    return PROTOCOL_TEXT.split("\n### Re-Check\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_fix_procedure_states_what_a_simplify_line_allows() -> None:
+    fix = fix_procedure()
+
+    assert "`Simplify:`" in fix
+    assert "fewer states and branches" in fix
+    assert "files the batch touched" in fix
+    assert "spec.md or the plan step names is never dropped" in fix
+    assert "never name the same rule" in fix
+
+
+def test_the_iter_row_runs_one_to_four() -> None:
+    table = EXECUTOR_PROTOCOL_TEXT.split("### Fix-Report", 1)[1].split("### Finalize-Report", 1)[0]
+    iter_row = next(line for line in table.splitlines() if line.startswith("| `Iter:` |"))
+
+    assert "(1 to 4)" in iter_row
+
+
+def test_re_check_rules_on_a_dropped_case_and_a_finding_in_the_last_fix_lines() -> None:
+    re_check = re_check_section()
+
+    assert "`Dropped:`" in re_check
+    assert "`simplify.dropped-case`" in re_check
+    assert "git diff -U3 <base> <head>" in re_check
+
+
+def test_the_validator_agents_list_dropped_among_the_confirm_fields() -> None:
+    validator = (REPO_ROOT / "bpe" / "agents" / "validator.md").read_text(encoding="utf-8")
+    final = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text(encoding="utf-8")
+
+    assert "`Dropped:`" in validator.split("## Inputs the orchestrator gives you", 1)[1].split("\n## ", 1)[0]
+    assert "`Dropped:`" in final.split("Re-check after sweep fixes", 1)[1].split("\n\n", 1)[0]
+
+
+def test_finalize_procedure_names_simplify_dropped_and_the_lines_line() -> None:
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+
+    assert "`simplify-dropped`" in finalize
+    assert "`lines:`" in finalize
+
+
+def test_the_executor_agent_points_at_the_simplify_rule() -> None:
+    agent = (REPO_ROOT / "bpe" / "agents" / "step-executor.md").read_text(encoding="utf-8")
+    fix_mode = agent.split("## Mode: fix", 1)[1].split("\n## ", 1)[0]
+
+    assert "`Simplify:`" in fix_mode
+
+
+def test_the_docs_name_pass_4_as_the_last_pass() -> None:
+    readme = (REPO_ROOT / "bpe" / "README.md").read_text(encoding="utf-8")
+    mermaid = readme.split("```mermaid", 1)[1].split("```", 1)[0]
+    goal_skill = (REPO_ROOT / "bpe" / "skills" / "goal" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "block at pass 4" in mermaid
+    for name in ("bpe/README.md", "README.md", "CLAUDE.md"):
+        assert "A third pass is the last" not in (REPO_ROOT / name).read_text(encoding="utf-8")
+    assert any(line.lstrip(" -").startswith("A `block` at pass 4") for line in goal_skill.splitlines())

@@ -51,8 +51,8 @@ The parent session orchestrates and dispatches one subagent per batch (a batch o
 
 The validator is dispatched by the orchestrator, not invoked directly.
 It never edits, never commits, and its findings route back to a `fix` dispatch before the step is allowed to commit.
-The loop is one review, a confirm when a fix was not confined, and one more confirm at most.
-Only a `block` at the third pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
+The loop is one review, up to two confirms, and a fourth pass only after a simplify round at pass 3.
+Only a `block` at the fourth pass stops the review loop; the other ways a run stops are in the playbook's `## Stops` table.
 The final sweep lands its fixes in one extra commit, or, when it ends clean with new owner items (`info` findings), records them in the notes file in a follow-ups commit.
 The goal condition names the project's full test command.
 A spec can add a quick command and the paths that need the full one.

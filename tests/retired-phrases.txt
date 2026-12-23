@@ -75,3 +75,7 @@ Lessons.md Template
 is never graded below `block`
 Three passes are the whole loop
 the batch has three passes at most
+A third pass is the last
+finalizes with no pass 4
+one more confirm at most
+review, confirm, confirm, stop

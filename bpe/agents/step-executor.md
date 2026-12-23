@@ -35,7 +35,7 @@ Field meanings and the full contracts live in the protocol.
 - Run the picked test command only as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py run-tests -- "<command>"`, never bare and never piped; the protocol's Hard invariants say why.
   The bundled flow (no `Mode:` line) does not.
 - The picked command comes from `goal-state.py test-command --full "<the dispatch's Test: line>"`, run right before the recorded run and never replaced by a command you chose; the protocol's Hard invariants give the rule.
-- Pipe every report through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` before you send it, and repair until it exits 0, or return a `Failure:` block.
+- Pipe every report through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` before you send it, and repair until it exits 0, or return a `Failure:` block. Add `--simplify` when the dispatch carries a `Simplify:` line, and on a Report return whose quoted `Dropped:` is not `none`.
   The bundled flow does not.
 - Run every test and verification command in the foreground to its exit, with the long Bash timeout the protocol names; when one is moved to the background, end your turn and let the harness wake you. No polling loop, timer, `tail -f`, or monitor, as the protocol's "### Self-Check" says.
 
@@ -65,6 +65,7 @@ Full contract: `step-executor-protocol.md`.
 
 Contract: dirty tree in and out (a final sweep fix may start clean), no commit, `Fix-Report` at return.
 Applies the validator's findings, runs the tests and the self-check, and reports the fix delta.
+A `Simplify:` line in the dispatch changes what a fix may do; the rule is in "### Fix Procedure".
 Procedure: protocol "### Fix Procedure".
 Full contract: `step-executor-protocol.md`.
 

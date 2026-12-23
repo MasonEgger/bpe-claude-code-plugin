@@ -1030,8 +1030,11 @@ A `Deferred:` entry of the form `<file>: <reason>` names a defect the executor f
 Read the file and the reason against the plan step and the fences, the same way.
 When the reason holds, report it as `info` with `owner_reason: decision` and `rule: executor-deferred`, with the conflict in `message`.
 When it does not, report it as `warn` (or `block` with evidence) under that rule, and say in `message` why the deferral is wrong.
+When `Dropped:` is present, rule on each entry: read spec.md and the plan step.
+When either names the case, or the code does not fail safely and tell the user, report a `block` under `rule` `simplify.dropped-case` with evidence; a drop that holds draws no finding.
 Then read the fix delta (`git diff <base> <head>`, from `Fix delta:`) in full and review what the fix added or changed with the same care as new work, because a fix can break a rule somewhere else.
 Raise findings only on the delta, on what is still open, or on a reproduced, reachable bug you meet; do not hunt the rest of the diff again.
+When a finding sits in the last fix's lines (inside `git diff -U3 <base> <head>` of `Fix delta:`), name the cause and say in `suggested_fix` what could be deleted or merged so that it cannot happen; suggest a patch only when nothing can be removed.
 A `finalize-test-failure` finding in `Previous findings:` came from the orchestrator after a red finalize test run.
 To confirm it resolved, rerun the failing test under the probe rules, then read the fix delta and review the diff as usual.
 

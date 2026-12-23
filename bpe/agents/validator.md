@@ -36,6 +36,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
   - `Probes dir:` the earlier pass's probes directory, to rerun its probes.
   - `Class sites:` the sites the executor fixed, or `none`.
   - `Deferred:` the findings the executor left open, each with its reason, or `<file>: <reason>` for a defect it found itself (rule on it under `executor-deferred`, per "### Re-Check"). Absent when it deferred none.
+  - `Dropped:` the cases a simplify round dropped, each as `<file>: <case>`; rule on each per protocol "### Re-Check". Absent when none.
 - `MCPs:` zero or more MCP tool name patterns (e.g. `mcp__temporal-docs__search_temporal_knowledge_sources`). Empty means auto-discover (protocol "## Auto-discovery fallback").
 - `Skills:` zero or more skill identifiers (e.g. `temporal:temporal-developer`, `python:python`). Empty means auto-discover.
 - `Linters:` zero or more shell commands to run against the working tree, or `none`. When the field is absent, the section's Tools block in plan.md supplies them (protocol "### Procedure", step 4).
@@ -47,7 +48,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md` once at the top of
 
 Run the protocol's "### Procedure" (under "Validator Agent Detail") in order.
 In short: obtain the diff, the spec fences, and `.ai-sessions/notes.md` (an entry under its `## Deviations` is accepted context, not a finding), load the consultation tools, run the declared linters, review the diff against the fences and the loaded guidance, assemble and validate the findings block, and return it.
-On iteration 2 or later, it is a confirm pass scoped by the confirm fields above.
+On iteration 2 or later, it is a confirm pass scoped by the confirm fields above; for a finding in the last fix's lines, "### Re-Check" says to suggest what to delete or merge before a patch.
 
 ## Output format
 
