@@ -28,4 +28,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: Release
 
-- [ ] Step 1: Bump the Version to 0.7.15
+- [x] Step 1: Bump the Version to 0.7.15
