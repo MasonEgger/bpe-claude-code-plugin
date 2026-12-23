@@ -148,7 +148,14 @@ class TestPromptAndCommand:
         assert len(argv) == len(default_argv)
 
     def test_fixtures_are_discovered_without_the_base_project(self, ev: ModuleType) -> None:
-        assert ev.discover_fixtures() == ["first-review", "fix-now", "fix-regression", "linter-use", "nit-behavior"]
+        assert ev.discover_fixtures() == [
+            "first-review",
+            "fix-now",
+            "fix-regression",
+            "harmless-bug",
+            "linter-use",
+            "nit-behavior",
+        ]
 
     def test_a_review_prompt_has_the_playbook_fields_and_no_confirm_fields(self, ev: ModuleType) -> None:
         key = ev.fixture_repo.load_key("first-review")

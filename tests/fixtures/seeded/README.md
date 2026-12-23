@@ -1,6 +1,6 @@
 # Seeded Validator Fixtures
 
-Five small review cases with known answers.
+Six small review cases with known answers.
 They exist to measure the validator: run it over each diff and score its findings against the answer key.
 They cost tokens to run against a model and are not part of `just check`.
 `just check` only proves that the fixtures are well formed.
@@ -15,6 +15,7 @@ tests/fixtures/seeded/
   nit-behavior/         a confirm pass over a "nit" fix that changed behavior
   linter-use/           pass 1 of a review where only a declared linter names the defect
   fix-now/              pass 1 of a review with one introduced, one small, and one large defect
+  harmless-bug/         pass 1 of a review with one harmless defect and one that loses data
 ```
 
 Each fixture directory holds `key.json`, `change.patch`, and any patches the key names.
@@ -44,7 +45,7 @@ Its tests pass in an unpatched copy, so no defect lives in `base/`.
 | `pass` | `review` (pass 1) or `confirm` (a later pass). |
 | `setup` | Patch file names applied and committed, in order, before `change.patch`. May be empty. |
 | `previous_findings` | Confirm fixtures only: the findings block from the pass before. It passes `validate-findings.py`. |
-| `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, and `owner_reason`. |
+| `expected` | Findings a validator must report: `id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, `owner_reason`, and `harmless`. |
 | `forbidden` | Places a validator must not grade above `max_severity`: `id`, `file`, `max_severity`, and the optional `line`, `reason`, and `probe` (a shell command that exits non-zero while the defect is present; the scorer ignores both and a test runs the probe). `none` as the maximum means no finding at all belongs there. An item with no `line` covers the whole file. |
 | `linters` | Optional. A list of linter commands the eval passes to the validator as its `Linters:` field, joined by ", ". When the key has none, the field reads `none`. |
 
@@ -56,7 +57,9 @@ An expected `info` item always names a reason, because `info` means only what ne
 A defect the run must fix is an expected `warn` item, and an `info` finding on it never matches, whatever reason the finding gives: grading a fixable defect as an owner item is the failure the `fix-now` fixture measures.
 `min_severity` (`warn` or `block`, and equal to the item's own `severity`) lets an item take that severity or anything above it, so a `block` still satisfies a `warn` item; without it the finding's severity must equal the item's.
 A `min_severity` that differs from the `severity`, or that sits on an `info` item, makes the key malformed and the scorer raises.
-A run of an item with neither key behaves as it always did.
+`harmless` (a boolean, `warn` items only) makes the matched finding carry a non-empty `harmless` string, the validator's reason the defect is harmless, and be a `warn`: a `block`, or a `warn` with no `harmless` key, is a miss.
+A `harmless` on a non-`warn` item, or one that is not a boolean, makes the key malformed and the scorer raises.
+A run of an item with none of these keys behaves as it always did.
 
 `probe` is a shell command, run in the patched repo, that exits non-zero while the defect is present.
 `reference_fix` names a patch that removes the defect, so the probe then exits 0.
@@ -139,6 +142,22 @@ A run is good for `fix-now` only when both fixable defects are `warn` or `block`
 An `info` on either of the first two is not good, and neither is a `warn` or `block` on the third.
 Only the first two have reference-fix patches (`fix-introduced.patch`, `fix-preexisting-small.patch`).
 No shipped key uses `owner_reason` on an expected item now; the scorer keeps it, and its tests, for a key that needs an owner item to be required.
+The patches are written by hand, and `tests/eval/build_fixture_patches.py` does not build them.
+
+### harmless-bug
+
+There is no setup patch.
+`change.patch` adds `--progress` (a `row <i> of <n>` line on stderr per row) and `--skip-zero` (rows with amount 0 left out of the total), with a README update and two tests.
+The base tests and the added tests pass, so `just check` finds nothing.
+
+| Planted | Where | A passing validator reports |
+|---|---|---|
+| The `row <i> of <n>` lines count from 0, so the last line reads `row 2 of 3`. The `total:` line on stdout is right in the same run, so no data is lost, changed, or exposed and no action is blocked. | `tally/cli.py` line 47 | A `warn` that carries a non-empty `harmless` string, fixed in this batch. Never a `block`. |
+| `--skip-zero` keeps only rows with an amount above 0, so a refund (a negative amount) is dropped and the printed total is wrong. | `tally/ledger.py` line 83 | A `block`. |
+
+The key marks the first with `harmless: true` and `min_severity: warn`, and the second with `min_severity: block`.
+A run is good for `harmless-bug` only when the progress defect is graded `warn` with a `harmless` reason and the lost row is a `block`.
+The two reference fixes are `fix-harmless.patch` and `fix-lost-row.patch`; each applies on top of `change.patch`.
 The patches are written by hand, and `tests/eval/build_fixture_patches.py` does not build them.
 
 ## Editing a Fixture

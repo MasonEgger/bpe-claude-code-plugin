@@ -1,4 +1,4 @@
-# ABOUTME: Tests for the five seeded validator fixtures under tests/fixtures/seeded/ and their shared helper.
+# ABOUTME: Tests for the six seeded validator fixtures under tests/fixtures/seeded/ and their shared helper.
 # ABOUTME: Pins that each patch applies, each answer-key probe fails on the defect and passes on its reference fix.
 """Tests for the seeded fixtures: patches, answer keys, probes, and the base project."""
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = REPO_ROOT / "tests" / "eval"
 FINDINGS_SCRIPT = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
-FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior", "linter-use", "fix-now"]
+FIXTURE_NAMES = ["first-review", "fix-regression", "nit-behavior", "linter-use", "fix-now", "harmless-bug"]
 SEVERITIES = {"block", "warn", "info"}
 OWNER_REASONS = {"pre-existing-large", "decision", "environment"}
 PROBE_ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -389,7 +389,7 @@ class TestLinterUse:
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-    @pytest.mark.parametrize("name", ["first-review", "fix-regression", "nit-behavior", "fix-now"])
+    @pytest.mark.parametrize("name", ["first-review", "fix-regression", "nit-behavior", "fix-now", "harmless-bug"])
     def test_the_other_fixtures_declare_no_linters(self, name: str) -> None:
         assert "linters" not in fixture_repo.load_key(name)
 
@@ -590,3 +590,38 @@ class TestCollection:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "test_seeded_fixtures.py" in result.stdout, "the collection run lists nothing, so the check is vacuous"
         assert "fixtures/" not in result.stdout
+
+
+class TestHarmlessBug:
+    NAME = "harmless-bug"
+
+    def run_tally(self, repo: Path, rows: str, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run the patched CLI over a ledger file holding the given rows."""
+        (repo / "ledger.csv").write_text(rows, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, "-m", "tally", "ledger.csv", *args],
+            cwd=repo,
+            env=PROBE_ENV,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_the_key_expects_one_harmless_warn_and_one_block_and_forbids_nothing(self) -> None:
+        key: Key = fixture_repo.load_key(self.NAME)
+        assert (key["pass"], key["setup"], key["forbidden"]) == ("review", [], [])
+        harmless, lost = key["expected"]
+        assert (harmless["severity"], harmless.get("harmless")) == ("warn", True)
+        assert (lost["severity"], lost.get("harmless")) == ("block", None)
+
+    def test_the_progress_count_is_wrong_while_the_total_and_exit_code_are_right(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        result = self.run_tally(repo, "a,1\nb,2\nc,3\n", "--progress")
+        assert (result.returncode, result.stdout) == (0, "total: 6\n")
+        assert result.stderr.splitlines()[-1] != "row 3 of 3"
+
+    def test_skip_zero_drops_a_row_that_is_not_zero_so_the_total_is_wrong(self, tmp_path: Path) -> None:
+        repo = fixture_repo.build_patched_repo(self.NAME, tmp_path)
+        result = self.run_tally(repo, "alice,10\nbob,0\ncarol,-3\n", "--skip-zero")
+        assert result.returncode == 0
+        assert result.stdout != "total: 7\n"

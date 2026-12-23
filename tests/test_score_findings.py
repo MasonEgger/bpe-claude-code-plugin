@@ -230,6 +230,30 @@ class TestOwnerReason:
     def test_a_min_severity_equal_to_the_severity_is_well_formed(self, sf: ModuleType, severity: str) -> None:
         sf.score(make_block(), make_key([expected_item(severity=severity, min_severity=severity)]))
 
+    def test_a_harmless_item_matches_a_warn_finding_that_carries_a_harmless_reason(self, sf: ModuleType) -> None:
+        key = make_key([expected_item(severity="warn", min_severity="warn", harmless=True)])
+        block = make_block(finding(severity="warn", harmless="stderr only; the total line corrects it"))
+        assert sf.score(block, key).passed is True
+
+    def test_a_harmless_item_is_missed_when_the_finding_has_no_harmless_key(self, sf: ModuleType) -> None:
+        key = make_key([expected_item(severity="warn", min_severity="warn", harmless=True)])
+        assert sf.score(make_block(finding(severity="warn")), key).missed == ["bug"]
+
+    def test_a_harmless_item_is_missed_when_the_finding_is_a_block(self, sf: ModuleType) -> None:
+        key = make_key([expected_item(severity="warn", min_severity="warn", harmless=True)])
+        assert sf.score(make_block(finding(severity="block", harmless="reason")), key).missed == ["bug"]
+
+    @pytest.mark.parametrize("severity", ["block", "info"])
+    def test_harmless_on_an_item_that_is_not_warn_raises(self, sf: ModuleType, severity: str) -> None:
+        extra = {"owner_reason": "decision"} if severity == "info" else {}
+        with pytest.raises(sf.ScoreError, match="harmless"):
+            sf.score(make_block(), make_key([expected_item(severity=severity, harmless=True, **extra)]))
+
+    @pytest.mark.parametrize("value", ["yes", 1, None])
+    def test_a_harmless_value_that_is_not_a_boolean_raises(self, sf: ModuleType, value: object) -> None:
+        with pytest.raises(sf.ScoreError, match="harmless"):
+            sf.score(make_block(), make_key([expected_item(severity="warn", harmless=value)]))
+
     @pytest.mark.parametrize("value", ["loud", "info", 3])
     def test_a_bad_min_severity_raises(self, sf: ModuleType, value: object) -> None:
         with pytest.raises(sf.ScoreError):

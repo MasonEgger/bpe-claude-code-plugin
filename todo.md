@@ -17,7 +17,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Evals
 
-- [ ] Step 1: Add the harmless-bug Seeded Fixture
+- [x] Step 1: Add the harmless-bug Seeded Fixture
 - [ ] Step 2: Teach the Loop Harness the Simplify Paths
 
 ## Section 4: Spec Writes and Review

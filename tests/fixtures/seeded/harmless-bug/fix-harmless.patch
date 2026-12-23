@@ -1,0 +1,13 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index 87b7357..f01c468 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -44,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
+         return EXIT_BAD_INPUT
+ 
+     if args.progress:
+-        for row_index, _ in enumerate(rows):
++        for row_index, _ in enumerate(rows, start=1):
+             print(f"row {row_index} of {len(rows)}", file=sys.stderr)
+ 
+     print(f"total: {total(rows, skip_zero=args.skip_zero)}")

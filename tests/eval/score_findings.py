@@ -16,6 +16,9 @@ Matching rules:
 * An expected item may carry ``owner_reason`` (a string). The matched finding must then carry the same
   ``owner_reason``. A defect the run must fix is an item with severity ``warn``, so an ``info`` finding
   (an owner item, whatever its reason) never matches it, and the run misses it.
+* An expected item may carry ``harmless`` (a boolean, ``warn`` items only). The matched finding must then be a
+  ``warn`` that carries a non-empty ``harmless`` string, the validator's reason the defect is harmless. A ``block``
+  never matches it, and neither does a ``warn`` with no ``harmless`` key.
 * An expected class item matches a finding with scope ``class`` and the same severity whose ``sites`` include
   every site of the item. A site is ``path:line``, optionally followed by other text (``a.py:22 (parse)``),
   and a leading ``./`` or backtick is dropped. It is included when the finding lists the same path with a
@@ -120,6 +123,7 @@ class Finding:
     scope: str
     sites: list[Site]
     owner_reason: str | None = None
+    harmless: str | None = None
     site_files: tuple[str, ...] = ()
 
     def locations(self) -> list[Site]:
@@ -144,6 +148,7 @@ class ExpectedItem:
     sites: list[Site]
     min_severity: str | None = None
     owner_reason: str | None = None
+    harmless: bool = False
 
 
 @dataclass(frozen=True)
@@ -334,6 +339,7 @@ def _parse_finding(raw: object, position: int) -> Finding:
         raise ScoreError(f"{what} has a non-integer line")
     scope = item.get("scope", "instance")
     owner_reason = item.get("owner_reason")
+    harmless = item.get("harmless")
     raw_sites = item.get("sites", [])
     if not isinstance(raw_sites, list):
         raise ScoreError(f"{what} has sites that are not a list")
@@ -345,6 +351,7 @@ def _parse_finding(raw: object, position: int) -> Finding:
         scope=scope if isinstance(scope, str) else "instance",
         sites=[site for site in parsed if site is not None],
         owner_reason=owner_reason if isinstance(owner_reason, str) else None,
+        harmless=harmless if isinstance(harmless, str) and harmless else None,
         site_files=tuple(_clean_path(site) for site in raw_sites if isinstance(site, str)),
     )
 
@@ -392,6 +399,11 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         raise ScoreError(f"{what} has min_severity {min_severity!r}; expected warn or block")
     if min_severity is not None and min_severity != severity:
         raise ScoreError(f"{what} has min_severity {min_severity!r} but severity {severity!r}; they must be equal")
+    harmless = item.get("harmless", False)
+    if not isinstance(harmless, bool):
+        raise ScoreError(f"{what} has a harmless value that is not a boolean")
+    if harmless and severity != "warn":
+        raise ScoreError(f"{what} has harmless but severity {severity!r}; only warn items carry it")
     return ExpectedItem(
         id=_text(item, "id", what),
         severity=severity,
@@ -401,6 +413,7 @@ def _parse_expected(raw: object, position: int) -> ExpectedItem:
         sites=sites,
         min_severity=min_severity,
         owner_reason=owner_reason,
+        harmless=harmless,
     )
 
 
@@ -448,6 +461,8 @@ def _matches(item: ExpectedItem, finding: Finding) -> bool:
     if not severity_ok or finding.scope != item.scope:
         return False
     if item.owner_reason is not None and finding.owner_reason != item.owner_reason:
+        return False
+    if item.harmless and (finding.severity != "warn" or finding.harmless is None):
         return False
     if item.scope == "class":
         return all(any(wanted.near(found) for found in finding.sites) for wanted in item.sites)

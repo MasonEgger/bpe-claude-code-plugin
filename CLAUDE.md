@@ -18,7 +18,7 @@ just check                      # the gate: ruff check, ruff format --check, myp
 just fmt                        # ruff format, then ruff check --fix
 just test                       # pytest only
 just test-all                   # the same matrix without lint
-just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the five seeded fixtures, 3 runs each on opus by default; not part of check
+just validator-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:validator on the six seeded fixtures, 3 runs each on opus by default; not part of check
 just claim-eval [runs] [model]  # costs tokens: runs the repo copy of bpe:claim-checker on the plan-claims fixture, 3 runs each on opus by default; not part of check
 just loop-eval [--scenario NAME] [--dry-run]  # costs tokens: headless goal loops on a scratch copy of bpe/ with a stand-in validator, twelve scenarios; not part of check
 uv run pytest tests/test_review_server.py::TestBindServer::test_port_in_use_counts_down_to_the_next_port
@@ -55,10 +55,11 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Tests and the Validator Eval
 
 Everything here lives outside `bpe/` and does not ship.
-`tests/fixtures/seeded/` holds five planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
+`tests/fixtures/seeded/` holds six planted-defect fixtures over a clean `base/` (each holds `change.patch`, any setup patches its `key.json` lists, the reference-fix patches, and `key.json`) and `tests/eval/` holds the harness that scores `bpe:validator` against them (`fixture_repo.py`, `score_findings.py`, `run_validator_eval.py`).
 The fourth fixture, `linter-use`, plants a defect only a declared linter names: its `key.json` lists a `linters` command, and `lint_tally.py` is the one-rule linter that command runs.
 The fifth, `fix-now`, plants one defect the change introduces, one small pre-existing defect in a file the change touches, and one large pre-existing defect in a file it does not: the first two must come back at `warn` or above, and the large one, in `tally/report.py`, is a forbidden entry capped at `info` (any owner reason, or not reported).
-The scorer reads `owner_reason` and `min_severity` on expected entries, and a forbidden entry with no `line` covers a whole file.
+The sixth, `harmless-bug`, plants one defect that corrupts nothing (an off-by-one in a stderr progress line that the stdout total corrects) and one that drops a refund from the total: the first must come back as a `warn` that carries a non-empty `harmless` string, the second as a `block`.
+The scorer reads `owner_reason`, `min_severity`, and `harmless` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `tests/fixtures/plans/setup-0.7.4/` holds the real `plan.md` and `todo.md` of the 0.7.4 release, which the checker and the todo renderer are tested against; a root `plan.md` joins those tests only while a plan is in flight.
 `tests/fixtures/claims/plan-claims/` holds a seeded draft plan, and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
