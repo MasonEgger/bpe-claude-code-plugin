@@ -970,6 +970,83 @@ class TestNearDelta:
         found = [{**finding(name, "block"), "line": 12}]
         assert f"block r {name}:12" in self.near_delta(gs, repo, capsys, trees, found)
 
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("color.ui", "always"), ("diff.noprefix", "true"), ("diff.external", "/bin/true")],
+    )
+    def test_the_users_git_diff_config_changes_nothing(
+        self,
+        gs: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+        key: str,
+        value: str,
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 31)]
+        (repo / "b").mkdir()
+        (repo / "b" / "mod.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "under b")
+        body[11] = "changed\n"
+        trees = commit_change(repo, {"b/mod.txt": "".join(body)})
+        found = [{**finding("b/mod.txt", "block"), "line": 12}]
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", key)
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", value)
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "block r b/mod.txt:12"]
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("diff.interHunkContext", "50"),
+            ("diff.context", "0"),
+            ("diff.relative", "true"),
+            ("diff.algorithm", "patience"),
+        ],
+    )
+    def test_hunk_shaping_config_and_env_change_nothing(
+        self,
+        gs: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+        key: str,
+        value: str,
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 61)]
+        (repo / "b").mkdir()
+        (repo / "b" / "mod.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "under b")
+        body[9] = "changed\n"
+        body[49] = "changed\n"
+        trees = commit_change(repo, {"b/mod.txt": "".join(body)})
+        found = [
+            {**finding("b/mod.txt", "block"), "line": 30},
+            {**finding("b/mod.txt", "block"), "line": 12},
+        ]
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", key)
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", value)
+        monkeypatch.setenv("GIT_DIFF_OPTS", "-u0")
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +2 -2", "block r b/mod.txt:12"]
+
+    def test_a_latin_1_file_in_the_delta_does_not_crash(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        lines = [f"line {number}\n".encode() for number in range(1, 31)]
+        (repo / "latin.txt").write_bytes(b"".join(lines))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "latin")
+        lines[2] = b"caf\xe9\n"
+        base = git(repo, "rev-parse", "HEAD^{tree}")
+        (repo / "latin.txt").write_bytes(b"".join(lines))
+        git(repo, "add", "-A")
+        trees = (base, git(repo, "write-tree"))
+        found = [{**finding("latin.txt", "block"), "line": 3}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "block r latin.txt:3"]
+
     def test_a_base_that_is_not_a_tree_id_exits_one_with_nothing_on_stdout(
         self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
     ) -> None:

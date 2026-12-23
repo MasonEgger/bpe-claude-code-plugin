@@ -238,10 +238,10 @@ Without a yes the file stays, so no entry is lost.
 The one statement of how a skill writes an existing spec.md.
 A skill that edits an existing spec.md writes the new version as `spec.md` in a scratch directory (a `mktemp -d` directory outside the repo) and runs `check-artifacts.py` on it with `--decisions`.
 Any hard failure is fixed first.
-On exit 0 it runs `git status --porcelain -- spec.md`:
+On exit 0 it runs `git status --porcelain --ignored -- spec.md`:
 
-- When that prints nothing, git holds the version being replaced, so the skill moves the scratch spec into place with no question.
-- When it prints anything (uncommitted changes, or an untracked spec), the skill shows `diff -u spec.md <scratch>/spec.md` and asks one yes/no.
+- When that command exits 0 and prints nothing, git holds the version being replaced, so the skill moves the scratch spec into place with no question.
+- When it prints anything (uncommitted changes, an untracked spec, or an ignored one) or fails (outside a repo, for example), git does not hold the old spec, so the skill shows `diff -u spec.md <scratch>/spec.md`, says why it asks, and asks one yes/no.
   A no leaves everything as it was.
 
 In the same step as the move, the skill appends the pending decisions and any entry with a `Withdraws:` line to `.ai-sessions/decisions.md` and removes the pending file.

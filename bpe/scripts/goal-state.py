@@ -204,6 +204,15 @@ GLOB_ALLOWED = re.compile(r"[A-Za-z0-9._*?/@+-]+")
 GLOB_PATTERNS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 
 
+DIFF_ENV_VARS = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
+# Options that pin every `git diff` setting a user's configuration could change in the paths or counts we read.
+DIFF_PIN = ("--no-renames", "--ignore-submodules=none", "--submodule=short")
+
+
+# Config pins as `-c` keys: an older git ignores a key it does not know, where it rejects the matching option.
+GIT_PIN = ("-c", "diff.relative=false", "-c", "diff.indentHeuristic=true")
+
+
 class GoalStateError(Exception):
     """A failure the script reports on stderr with exit code 1."""
 
@@ -222,9 +231,18 @@ def git(repo: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
     Raises:
         GoalStateError: When git exits nonzero or is not installed; the message carries the stderr text.
     """
-    full_env = {**os.environ, **env} if env else None
+    # GIT_DIFF_OPTS and GIT_EXTERNAL_DIFF change what `git diff` prints, so no caller sees them.
+    full_env = {k: v for k, v in {**os.environ, **(env or {})}.items() if k not in DIFF_ENV_VARS}
     try:
-        result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False, env=full_env)
+        result = subprocess.run(
+            ["git", *GIT_PIN, *args],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            env=full_env,
+        )
     except FileNotFoundError as error:
         raise GoalStateError("git is not installed") from error
     if result.returncode != 0:
@@ -445,7 +463,7 @@ def classify_change(repo: Path, old_tree: str, new_tree: str) -> tuple[str, list
     """
     added: list[str] = []
     other: list[str] = []
-    raw = git(repo, "diff", "--name-status", "--no-renames", old_tree, new_tree)
+    raw = git(repo, "diff", "--name-status", *DIFF_PIN, old_tree, new_tree)
     for line in raw.splitlines():
         code, _, path = line.partition("\t")
         (added if code == "A" else other).append(decode_git_path(path))
@@ -650,7 +668,7 @@ def changed_lines(repo: Path, base: str, head: str) -> dict[str, int]:
         Path to added plus deleted line count; -1 for a binary file (delta counts it as bound + 1).
     """
     counts: dict[str, int] = {}
-    for line in git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
+    for line in git(repo, "diff", "--numstat", *DIFF_PIN, base, head).splitlines():
         added, deleted, path = line.split("\t", 2)
         counts[decode_git_path(path)] = -1 if added == "-" else int(added) + int(deleted)
     return counts
@@ -726,7 +744,21 @@ def hunk_ranges(repo: Path, base: str, head: str) -> dict[str, list[range]]:
     ranges: dict[str, list[range]] = {}
     current: list[range] | None = None
     old_left = new_left = 0
-    for line in git(repo, "diff", "-U3", "--no-renames", base, head).splitlines():
+    for line in git(
+        repo,
+        "diff",
+        "-U3",
+        "--inter-hunk-context=0",
+        "--diff-algorithm=default",
+        *DIFF_PIN,
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        base,
+        head,
+    ).splitlines():
         if old_left > 0 or new_left > 0:
             # Inside a hunk every line is content, so a line that reads "+++ x" is an added line, not a header.
             if line.startswith("+"):
@@ -764,7 +796,7 @@ def near_delta(repo: Path, base: str, head: str, block: Mapping[str, Json] | Non
     """
     require_tree_ids(base, head)
     added = removed = 0
-    for line in git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
+    for line in git(repo, "diff", "--numstat", *DIFF_PIN, base, head).splitlines():
         added_text, removed_text, _ = line.split("\t", 2)
         if added_text != "-":
             added += int(added_text)
@@ -954,7 +986,7 @@ def changed_paths(repo: Path, rev: str | None) -> list[str]:
         GoalStateError: When rev does not resolve to a commit.
     """
     if rev is None:
-        tracked = git(repo, "diff", "HEAD", "--name-only", "--no-renames", "-z")
+        tracked = git(repo, "diff", "HEAD", "--name-only", *DIFF_PIN, "-z")
         untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z")
         return split_paths(tracked) + split_paths(untracked)
     try:
@@ -966,7 +998,7 @@ def changed_paths(repo: Path, rev: str | None) -> list[str]:
     except GoalStateError:
         # A root commit has no first parent: compare it with the empty tree.
         parent = git(repo, "hash-object", "-t", "tree", os.devnull)
-    return split_paths(git(repo, "diff", "--name-only", "--no-renames", "-z", parent, commit))
+    return split_paths(git(repo, "diff", "--name-only", *DIFF_PIN, "-z", parent, commit))
 
 
 def pick_test_command(repo: Path, state: Mapping[str, Json], full: str, rev: str | None) -> str:

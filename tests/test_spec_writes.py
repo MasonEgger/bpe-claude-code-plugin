@@ -49,8 +49,11 @@ def test_the_reference_states_the_spec_write_rule_once() -> None:
     section = slice_from(SESSION_MANAGEMENT, "\n## Writing spec.md\n", re.compile(r"\n## "))
 
     assert text.count("\n## Writing spec.md\n") == 1
-    assert "git status --porcelain -- spec.md" in section
+    assert "git status --porcelain --ignored -- spec.md" in section
     assert "no question" in section
+    assert "exits 0 and prints nothing" in section
+    assert "an ignored one" in section
+    assert "fails" in section
     assert "/bpe:review spec" in section
     assert "/bpe:apply-review" in section
 
