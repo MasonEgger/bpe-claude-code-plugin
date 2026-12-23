@@ -20,7 +20,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format and post it only after confirmation |
 | `/bpe:init` | Fix what `/bpe:goal` pre-flight refuses on, each write behind consent |
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
-| `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
+| `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations; for `spec.md` it shows only the units the diff touches (against HEAD when the spec has uncommitted changes, else the merge base) and `--all` shows every unit |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
 | `/bpe:session-summary` | Write a retro of the session to the gitignored `.ai-sessions/retro/`, only when you ask for one |

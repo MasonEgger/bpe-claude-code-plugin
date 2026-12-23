@@ -217,8 +217,9 @@ Archive directories that earlier releases wrote keep their `accomplishment.md` a
    Each sentence the item's behavior replaces is rewritten, and never left beside the new one.
 4. Run the archive check: dispatch `bpe:claim-checker` over the entries the fold-in touched, and put each mismatch to the user (see "The Archive Check" in `claim-check-protocol.md`).
    It runs for a plan that did not converge too, and has no flag.
-5. Delete plan.md, todo.md, and `.ai-sessions/notes.md` only after the user confirms the spec diff.
-   A decline leaves all three.
+5. Write the spec as "## Writing spec.md" says, then delete plan.md, todo.md, and `.ai-sessions/notes.md`.
+   Before any question, the routine refuses when one of those three has uncommitted changes, which `git status --porcelain -- plan.md todo.md .ai-sessions/notes.md` shows, because a deletion would then lose work git does not hold.
+   When the spec write asked and got a no, all three stay.
 
 **The fold-in's read of the notes file.**
 Each deviation corrects its Goals entry.
@@ -232,6 +233,24 @@ The routine skips the fold-in there (see "Spec routes" under "Goals Section (spe
 The skill lists every notes entry for the user instead, and deletes `.ai-sessions/notes.md` only on an explicit yes after that list.
 Without a yes the file stays, so no entry is lost.
 
+## Writing spec.md
+
+The one statement of how a skill writes an existing spec.md.
+A skill that edits an existing spec.md writes the new version as `spec.md` in a scratch directory (a `mktemp -d` directory outside the repo) and runs `check-artifacts.py` on it with `--decisions`.
+Any hard failure is fixed first.
+On exit 0 it runs `git status --porcelain -- spec.md`:
+
+- When that prints nothing, git holds the version being replaced, so the skill moves the scratch spec into place with no question.
+- When it prints anything (uncommitted changes, or an untracked spec), the skill shows `diff -u spec.md <scratch>/spec.md` and asks one yes/no.
+  A no leaves everything as it was.
+
+In the same step as the move, the skill appends the pending decisions and any entry with a `Withdraws:` line to `.ai-sessions/decisions.md` and removes the pending file.
+It then prints what changed (the entries touched and the counts of added and changed lines) and recommends `/bpe:review spec`, and it never starts that command.
+
+Still waiting for a yes: resync's removal of old records, resync moving an addendum section, each vendored-file refresh, and adding the legacy line.
+`/bpe:apply-review` is unchanged: it keeps its one yes and edits the artifact in place.
+A new spec with no spec.md shows no diff and runs the step as soon as the scratch check passes.
+
 ## Decisions File (decisions.md)
 
 `.ai-sessions/decisions.md` records each answer the owner gave while `/bpe:brainstorm` or `/bpe:retrofit` ran, as asked and as answered.
@@ -243,7 +262,7 @@ A spec sentence that states a decision ends with the decision's id in square bra
 The skill appends each answer to it as the answer arrives, before the next question.
 It is gitignored; the skill adds the line to `.gitignore` when it is missing and says so.
 Its entries move into `decisions.md` in the same step that writes the confirmed spec, and the pending file is then removed.
-A declined diff leaves the pending file where it is, so the next run can resume from it.
+A no on a spec with uncommitted changes leaves the pending file where it is, so the next run can resume from it.
 The checker never reads the pending file.
 A pending entry carries the id it will keep.
 
@@ -280,7 +299,7 @@ A superseding entry is a decision of its own and needs one.
 A spec sentence that states a decision ends with its id in square brackets, written in the spec as `[D-0001]`, and one sentence may carry several.
 A decision that leaves the spec unchanged is cited on the sentence it confirmed.
 A tag inside a code fence or an inline code span does not count.
-When a rewrite drops a tagged decision, the diff shown to the user names the id, and on confirmation the skill appends an entry that withdraws it.
+When a rewrite drops a tagged decision, the change summary names the id (the diff, when the write asks), and the skill appends an entry that withdraws it in the same step that moves the spec.
 
 **Checker rules.**
 `check-artifacts.py` reads the file named by `--decisions`, and `.ai-sessions/decisions.md` beside the spec when the flag is absent.

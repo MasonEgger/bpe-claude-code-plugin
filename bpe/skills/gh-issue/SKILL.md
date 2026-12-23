@@ -1,7 +1,7 @@
 ---
 name: gh-issue
 description: Fetch a GitHub issue by number and route it to brainstorm or plan based on whether it follows the issue format
-allowed-tools: Bash(gh:*), Bash(python3:*), Bash(mktemp:*), Bash(diff:*), Bash(mv:*), Read, Write, Glob, Grep
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(python3:*), Bash(mktemp:*), Bash(diff:*), Bash(mv:*), Read, Write, Glob, Grep
 model: sonnet
 disable-model-invocation: true
 ---
@@ -41,6 +41,6 @@ An issue is for work the owner asked to track; `references/issue-format.md` says
      Keep any `[D-NNNN]` tag on a sentence you edit; this route records no decision.
      Write each changed behavior as a `Planned (ITEM):` sentence in the affected feature entry (add an entry and a table row for a new feature), and add the named item to `**Upcoming:**` in `## Roadmap / phase log` only together with at least one Planned sentence.
      Name the item for the change, never for the issue number alone.
-     Write the merged spec to a scratch file, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch>/spec.md --decisions .ai-sessions/decisions.md`, show `diff -u spec.md <scratch>/spec.md`, and move it over spec.md only after the user confirms.
+     Write the merged spec to a scratch file, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch>/spec.md --decisions .ai-sessions/decisions.md`, and move it into place as "Writing spec.md" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says.
      Then plan that item as `/bpe:plan` does, "What to Plan", generating plan.md and todo.md in the standard plan format, using TDD Feature steps or non-TDD Task steps as the work warrants.
      When `spec.md` does not exist, or it has no Feature Status table (a legacy spec or a pre-0.7 spec), skip the spec edit and plan from the issue details as before.

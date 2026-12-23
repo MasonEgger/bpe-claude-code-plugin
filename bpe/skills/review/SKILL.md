@@ -1,7 +1,7 @@
 ---
 name: review
 description: Render spec.md, plan.md, or todo.md as a fine-grained, decision-by-decision review page in your browser, then write the feedback as JSON for /bpe:apply-review to consume.
-argument-hint: spec | plan | todo (defaults to most recent)
+argument-hint: spec | plan | todo, with --all to show every spec unit (defaults to most recent)
 ---
 
 # Review Command
@@ -17,10 +17,27 @@ Resolve the target artifact:
 - If the user passed an argument, map it: `spec` → `spec.md`, `plan` → `plan.md`, `todo` → `todo.md`.
 - If no argument was passed, pick the most recently modified of `spec.md`, `plan.md`, `todo.md` in the project root.
 - If none exist, tell the user and stop.
+- Parse `--all` out of the arguments. It matters only for `spec.md`; plan.md and todo.md are always shown whole.
+
+For `spec.md` without `--all`, pick what the page compares against:
+
+- When `git status --porcelain -- spec.md` shows uncommitted changes to a tracked spec, compare with HEAD: `git diff HEAD -- spec.md`.
+- Otherwise compare with the merge base: `git diff $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base) -- spec.md`.
+- Show every unit, and say which of these applied, when `--all` is given, when the spec is untracked, when `base` exits 1, or when the diff is empty.
 
 ## Step 2: Generate the HTML Artifact
 
 Read the chosen markdown file and render it into the **fixed template below**. Your job is to fill the template with content, not to invent layout or typography; the design is owned by `review.css`, which the server inlines into the page. Emitting the semantic classes from the contract is what keeps every review page consistently readable. Do not restyle the chrome (`.review-toc`, `.review-section`, `.decision`, `.review-controls`) with your own CSS or Tailwind utilities; that reintroduces the per-run drift the template exists to prevent.
+
+### Which Units to Build
+
+For plan.md and todo.md, and for spec.md with `--all` or one of the cases above, build every unit.
+For spec.md otherwise, build units only for the parts the diff touches.
+A unit is shown when any line of it is added or changed, or a line was removed from it; a removed unit is shown with its old text marked as removed.
+A heading divider is kept when a unit under it is shown.
+The Overall block is always present.
+Above the first unit, print one line that says what the spec was compared against and how many units are hidden, and that `--all` shows them.
+`/bpe:apply-review` applies the feedback for the units shown.
 
 ### Decompose into the smallest decidable units
 

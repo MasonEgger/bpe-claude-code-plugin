@@ -1,6 +1,6 @@
-# ABOUTME: Tests that every skill write to spec.md goes through scratch, check, diff, and confirm.
+# ABOUTME: Tests that every skill write to spec.md goes through scratch, check, and the Writing spec.md rule.
 # ABOUTME: Reads the skill and reference Markdown, as tests/test_issue_format.py reads the issue template.
-"""Pin the scratch, check, diff, and confirm path for spec.md writes in retrofit, plan, and init."""
+"""Pin the scratch, check, and move path for spec.md writes in the skills that edit an existing spec."""
 
 import re
 from pathlib import Path
@@ -16,9 +16,10 @@ SESSION_MANAGEMENT = REPO_ROOT / "bpe" / "references" / "session-management.md"
 MARKERS = (
     "<scratch-dir>/spec.md",
     "check-artifacts.py <scratch-dir>/spec.md",
-    "diff -u spec.md <scratch-dir>/spec.md",
-    "only after the user confirms",
+    "Writing spec.md",
 )
+GH_ISSUE_PATH = REPO_ROOT / "bpe" / "skills" / "gh-issue" / "SKILL.md"
+SPEC_WRITERS = (BRAINSTORM, RETROFIT, GH_ISSUE_PATH, PLAN, INIT)
 
 
 def slice_from(path: Path, start: str, stop: re.Pattern[str]) -> str:
@@ -43,27 +44,68 @@ def retrofit_step_5() -> str:
     return slice_from(RETROFIT, "5. **Write spec.md at the repo root.**", re.compile(r"\n6\. |\n## "))
 
 
-def test_retrofit_replace_shows_a_diff_before_it_overwrites() -> None:
+def test_the_reference_states_the_spec_write_rule_once() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+    section = slice_from(SESSION_MANAGEMENT, "\n## Writing spec.md\n", re.compile(r"\n## "))
+
+    assert text.count("\n## Writing spec.md\n") == 1
+    assert "git status --porcelain -- spec.md" in section
+    assert "no question" in section
+    assert "/bpe:review spec" in section
+    assert "/bpe:apply-review" in section
+
+
+def test_every_skill_that_writes_an_existing_spec_names_the_rule() -> None:
+    for path in SPEC_WRITERS:
+        assert "Writing spec.md" in path.read_text(encoding="utf-8"), path.parent.name
+
+
+def test_no_skill_moves_a_spec_only_after_the_user_confirms() -> None:
+    removed = (
+        "move it over spec.md only after the user confirms",
+        "that step runs only after the user confirms the diff",
+        "run the step only after the user confirms",
+        "run only after the user confirms the diff",
+        "replaces the file only after the user confirms a diff",
+        "replaces it after a confirmed diff",
+        "written only after the step 5 diff of the spec is confirmed",
+        "only after the user confirms the spec diff",
+        "move only after the user confirms",
+        "On the user's confirmation, write the new spec over spec.md",
+    )
+    for path in (REPO_ROOT / "bpe" / "skills").glob("*/SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        for sentence in removed:
+            assert sentence not in text, (path.parent.name, sentence)
+    assert "only after the user confirms the spec diff" not in SESSION_MANAGEMENT.read_text(encoding="utf-8")
+
+
+def test_the_archive_refuses_on_uncommitted_plan_files() -> None:
+    command = "git status --porcelain -- plan.md todo.md .ai-sessions/notes.md"
+    routine = slice_from(PLAN, "### Archive routine", re.compile(r"\n### |\n## "))
+    reference = slice_from(SESSION_MANAGEMENT, "## Plan Archives", re.compile(r"\n## "))
+
+    for text in (routine, reference):
+        assert command in text
+        assert "uncommitted" in text
+
+
+def test_retrofit_still_asks_before_each_write_the_spec_rule_does_not_cover() -> None:
+    text = RETROFIT.read_text(encoding="utf-8")
+
+    assert "remove the three groups?" in text
+    assert "one confirmation per section" in text
+    assert "Replace only the files the user confirms." in text
+    assert "The legacy line is added only when the user chooses it" in text
+
+
+def test_retrofit_vendoring_and_archive_moves_follow_the_spec_write() -> None:
     step = retrofit_step_5()
-
-    assert "--replace" in step
-    for marker in MARKERS:
-        assert marker in step, marker
-
-
-def test_retrofit_replace_writes_nothing_else_before_the_confirm() -> None:
-    step = retrofit_step_5()
-
-    assert "Vendoring writes" in step
-    assert step.index("only after the user confirms the diff") > step.index("Vendoring writes")
-    assert "on a no, write none of them" in step
-    assert "with `--replace` that happens only after the diff is confirmed" in step
-
-
-def test_resync_archive_moves_wait_for_the_spec_diff_confirm() -> None:
     migration = slice_from(RETROFIT, "2. Classify what maps nowhere.", re.compile(r"\n3\. "))
 
-    assert "written only after the step 5 diff of the spec is confirmed" in migration
+    assert "Vendoring writes" in step
+    assert "when the spec write asked and got a no" in step
+    assert "when the spec write asked and got a no" in migration
 
 
 def test_plan_caches_tool_candidates_through_a_scratch_spec() -> None:
@@ -90,7 +132,7 @@ def test_init_records_the_verification_command_through_a_scratch_spec() -> None:
 
     for marker in MARKERS:
         assert marker in step, marker
-    assert "On a no, leave spec.md as it is" in step
+    assert "got a no, leave spec.md as it is" in step
 
 
 def test_init_may_run_the_tools_its_spec_write_needs() -> None:

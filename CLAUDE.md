@@ -81,7 +81,7 @@ The loop harness has not run against a model; its tests use a fake claude and `-
 
 A skill does not write a fixed-shape artifact freehand.
 It builds the input (a `plan.md`, or a JSON object on stdin), calls `render-artifact.py <kind>`, then runs `check-artifacts.py` on the result and repairs until it exits 0.
-Skills that edit `spec.md` write the new version to a scratch directory, check it there, show a diff, and move it into place only after the user confirms.
+Skills that edit `spec.md` write the new version to a scratch directory, check it there, and move it into place as "## Writing spec.md" in `session-management.md` says: with no question when git holds the spec being replaced (`git status --porcelain -- spec.md` prints nothing), and after one yes/no on a shown diff when it does not.
 The `artifact-check` hook also runs the checker on a root `spec.md`, `plan.md`, or `todo.md` after a write and at the end of a turn, so a freehand write cannot slip past; it acts only in a repo whose spec is in the 0.7 layout.
 `check-artifacts.py` reads the artifact type from the filename, so a scratch copy must still be named `spec.md`, `plan.md`, or `todo.md`.
 `render-artifact.py issue` reads its section order and required sections from `references/issue-format.md` at run time, so that file changes the renderer's behavior.
@@ -116,7 +116,7 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
-It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the diff), and places each notes entry through one diff (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` on confirmation.
+It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the write), and places each notes entry through one write (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` (it refuses first when any of the three has uncommitted changes).
 It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
 `.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
 `/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.

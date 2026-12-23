@@ -837,7 +837,7 @@ def test_archive_steps_point_each_stop_and_decline_at_the_early_exit() -> None:
     step_4, step_5 = archive_routine_steps()
 
     assert step_4.count('"Ending early"') == 2
-    assert step_5.startswith("After a confirmed diff")
+    assert step_5.startswith("After the spec write")
     assert "tell the user the notes file was kept" in step_5
 
 
@@ -1251,3 +1251,17 @@ def test_the_docs_name_pass_4_as_the_last_pass() -> None:
     for name in ("bpe/README.md", "README.md", "CLAUDE.md"):
         assert "A third pass is the last" not in (REPO_ROOT / name).read_text(encoding="utf-8")
     assert any(line.lstrip(" -").startswith("A `block` at pass 4") for line in goal_skill.splitlines())
+
+
+def test_review_shows_only_the_changed_spec_units_unless_all_is_given() -> None:
+    text = skill_text("review")
+    head = text.split("\n---\n", 2)[1]
+
+    assert "--all" in head
+    assert "--all" in text
+    assert "git diff HEAD -- spec.md" in text
+    assert "goal-state.py base" in text
+    assert "git status --porcelain -- spec.md" in text
+    assert "plan.md and todo.md are always shown whole" in text
+    assert "how many units are hidden" in text
+    assert "/bpe:apply-review" in text

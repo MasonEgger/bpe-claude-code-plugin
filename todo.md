@@ -23,8 +23,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 ## Section 4: Spec Writes and Review
 
 - [x] Step 1: Check the Folded Entries at Archive Time
-- [ ] Step 2: Write a Checked Spec Without a Diff Confirm
-- [ ] Step 3: Show Only the Changed Units in a Spec Review
+- [x] Step 2: Write a Checked Spec Without a Diff Confirm
+- [x] Step 3: Show Only the Changed Units in a Spec Review
 
 ## Section 5: Release
 
