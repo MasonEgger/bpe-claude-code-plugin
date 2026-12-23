@@ -180,7 +180,7 @@ def test_the_report_return_gives_its_fix_report_values() -> None:
     start = EXECUTOR_PROTOCOL_TEXT.index("- Report return (")
     bullet = EXECUTOR_PROTOCOL_TEXT[start : EXECUTOR_PROTOCOL_TEXT.index("\n- ", start + 1)]
 
-    assert "`Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in bullet
+    assert "`Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in bullet
     assert "Reports From a Return" in bullet
     section = _reports_from_a_return()
     for value in ("`0 received`", "`Evidence-reruns:` | `none`"):
@@ -200,6 +200,7 @@ FIX_REPORT_FIELDS = (
     "Applied",
     "Sites",
     "Deferred",
+    "Dropped",
     "Tests",
     "Self-check",
     "Known-defects",
@@ -230,9 +231,11 @@ def test_reports_from_a_return_give_every_implement_report_field_a_value() -> No
 def test_a_return_repeats_the_first_reports_values_the_orchestrator_stores() -> None:
     section = _reports_from_a_return()
 
-    assert "repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in section
+    assert "repeats the first report's `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in section
     assert "plus its own" in section
-    assert "also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
+    assert (
+        "also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in PROTOCOL_TEXT
+    )
 
 
 def test_the_delta_check_trigger_reads_deferred_on_the_first_report_and_any_return() -> None:
@@ -1074,3 +1077,12 @@ def test_stops_has_a_row_for_test_command_exit_1() -> None:
 
     assert "`goal-state.py test-command` exits 1" in stops
     assert "`test-command` exit 1" in per_turn_step("4", "5")
+
+
+def test_the_fix_report_template_and_table_hold_a_dropped_line() -> None:
+    agent_text = (REPO_ROOT / "bpe" / "agents" / "step-executor.md").read_text()
+    template = agent_text.split("Fix-Report:\n", 1)[1].split("```", 1)[0]
+    table = EXECUTOR_PROTOCOL_TEXT.split("### Fix-Report", 1)[1].split("### Finalize-Report", 1)[0]
+
+    assert "\nDropped:" in template
+    assert "| `Dropped:` |" in table

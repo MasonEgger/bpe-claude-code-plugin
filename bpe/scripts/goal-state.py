@@ -19,6 +19,7 @@ Usage:
     goal-state.py [--state PATH] run-tests -- "COMMAND"
     goal-state.py [--state PATH] check-block FILE
     goal-state.py [--state PATH] delta BASE HEAD --findings FILE [--bound N]
+    goal-state.py [--state PATH] near-delta BASE HEAD [--findings FILE]
     goal-state.py [--state PATH] test-command --full "COMMAND" [--rev SHA]
 
 tree
@@ -94,6 +95,16 @@ delta
     Otherwise prints
     {"confined": false, "reasons": [...]} with one reason per failing rule.
     A binary file counts as over the bound. Exit code 0 either way.
+near-delta
+    BASE and HEAD are tree ids. Prints "lines: +A -R", the added and removed line
+    counts of the delta (a binary file adds nothing to either). With --findings
+    FILE it then prints one line per reported finding: a block finding, or a warn
+    finding that carries a "harmless" key, whose file the delta touched and whose
+    line falls inside a hunk of the head side (the changed lines plus three lines
+    of context). A reported finding is "<severity> <rule> <file>:<line>", or
+    "unknown <severity> <rule> <file>" when it has no line. Every other finding
+    is left out. It needs no recorded snapshot. Exit code 0 for an answer, 1 for
+    an error (a base or head that is not a tree id, an unreadable findings file).
 test-command
     Print the test command for the current changes. It only reads: no state, file,
     or index changes. spec.md's "## Available tooling" section (outside a code
@@ -116,7 +127,9 @@ State keys. Batch-scoped (start-batch resets them): batch, iter, executor_id,
 validator_ids (no longer written; start-batch still clears it from an old state
 file), probes_dir, class_sites, tuple, fix_delta (the latest passing
 Fix-Report's Delta, read by a cold confirm), test_runs (the records run-tests made),
-reportless_validator (the iter on
+dropped (a list: the cases simplify rounds dropped, one entry per case) and
+simplify_lines (a list: one "lines:" line per simplify round, kept for a finalize sent from a
+fresh context), reportless_validator (the iter on
 which a validator already ended with no report), deferred (the latest passing
 Fix-Report's Deferred line, read by a confirm and by finalize). Run-scoped (start-batch keeps
 them): unconfirmed_deltas, mode (full, section, or step; test-command reads it),
@@ -167,6 +180,8 @@ BATCH_SCOPED = (
     "reportless_validator",
     "deferred",
     "test_runs",
+    "dropped",
+    "simplify_lines",
 )
 MISMATCH_STATUSES = frozenset({"stale", "untied"})
 RUN_SCOPED = ("unconfirmed_deltas", "mode")
@@ -180,6 +195,10 @@ SWEEP_BATCH = "sweep"
 # A fence opens and closes as check-artifacts.py reads one.
 FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FENCE_CLOSE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
+# One escape inside a path git C-quotes: three octal digits (one byte) or one character.
+PATH_ESCAPE = re.compile(r"\\([0-7]{3}|.)", re.DOTALL)
+PATH_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, "\\": 92, '"': 34}
+HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 GLOB_TOKEN = re.compile(r"\*\*/|\*\*|\*|\?|[^*?]+")
 GLOB_ALLOWED = re.compile(r"[A-Za-z0-9._*?/@+-]+")
 GLOB_PATTERNS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
@@ -390,6 +409,29 @@ def save_state(path: Path, state: Mapping[str, Json]) -> None:
     scratch.replace(path)
 
 
+def decode_git_path(text: str) -> str:
+    """Undo the C-quoting git applies to a path with a quote, backslash, control, or non-ASCII character.
+
+    Args:
+        text: A path as git printed it, quoted or not.
+
+    Returns:
+        The path itself; a text that does not start with a double quote is returned as it is.
+    """
+    if not text.startswith('"'):
+        return text
+    inner = text[1:-1] if text.endswith('"') and len(text) > 1 else text[1:]
+    raw = bytearray()
+    position = 0
+    for escape in PATH_ESCAPE.finditer(inner):
+        raw += inner[position : escape.start()].encode()
+        code = escape[1]
+        raw.append(int(code, 8) if len(code) == 3 and code.isdigit() else PATH_ESCAPES.get(code, ord(code[0])))
+        position = escape.end()
+    raw += inner[position:].encode()
+    return raw.decode(errors="replace")
+
+
 def classify_change(repo: Path, old_tree: str, new_tree: str) -> tuple[str, list[str]]:
     """Classify how the working tree moved between two tree ids.
 
@@ -406,7 +448,7 @@ def classify_change(repo: Path, old_tree: str, new_tree: str) -> tuple[str, list
     raw = git(repo, "diff", "--name-status", "--no-renames", old_tree, new_tree)
     for line in raw.splitlines():
         code, _, path = line.partition("\t")
-        (added if code == "A" else other).append(path)
+        (added if code == "A" else other).append(decode_git_path(path))
     if other:
         return "batch-files", sorted(other)
     return "untracked-only", sorted(added)
@@ -610,8 +652,23 @@ def changed_lines(repo: Path, base: str, head: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for line in git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
         added, deleted, path = line.split("\t", 2)
-        counts[path] = -1 if added == "-" else int(added) + int(deleted)
+        counts[decode_git_path(path)] = -1 if added == "-" else int(added) + int(deleted)
     return counts
+
+
+def require_tree_ids(base: str, head: str) -> None:
+    """Check that both arguments look like tree ids.
+
+    Args:
+        base: Base tree id.
+        head: Head tree id.
+
+    Raises:
+        GoalStateError: When base or head is not a tree id.
+    """
+    for label, value in (("BASE", base), ("HEAD", head)):
+        if not TREE_ID.fullmatch(value):
+            raise GoalStateError(f"{label} {value!r} is not a tree id (40 or 64 hex characters)")
 
 
 def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: int) -> dict[str, Json]:
@@ -630,9 +687,7 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     Raises:
         GoalStateError: When base or head is not a tree id.
     """
-    for label, value in (("BASE", base), ("HEAD", head)):
-        if not TREE_ID.fullmatch(value):
-            raise GoalStateError(f"{label} {value!r} is not a tree id (40 or 64 hex characters)")
+    require_tree_ids(base, head)
     findings = block.get("findings")
     entries = [item for item in findings if isinstance(item, dict)] if isinstance(findings, list) else []
     named = {str(item.get("file", "")).removeprefix("./") for item in entries}
@@ -655,6 +710,87 @@ def delta(repo: Path, base: str, head: str, block: Mapping[str, Json], bound: in
     if total > bound:
         reasons.append(f"{total} changed lines exceed the bound of {bound}")
     return {"confined": True} if not reasons else {"confined": False, "reasons": list(reasons)}
+
+
+def hunk_ranges(repo: Path, base: str, head: str) -> dict[str, list[range]]:
+    """Read the head-side line ranges of each hunk between two trees.
+
+    Args:
+        repo: Any directory inside the repository.
+        base: Base tree id.
+        head: Head tree id.
+
+    Returns:
+        Path to the line ranges of its hunks, each with three lines of context; a deleted file is left out.
+    """
+    ranges: dict[str, list[range]] = {}
+    current: list[range] | None = None
+    old_left = new_left = 0
+    for line in git(repo, "diff", "-U3", "--no-renames", base, head).splitlines():
+        if old_left > 0 or new_left > 0:
+            # Inside a hunk every line is content, so a line that reads "+++ x" is an added line, not a header.
+            if line.startswith("+"):
+                new_left -= 1
+            elif line.startswith("-"):
+                old_left -= 1
+            elif not line.startswith("\\"):
+                old_left -= 1
+                new_left -= 1
+        elif line.startswith("+++ "):
+            target = decode_git_path(line.removeprefix("+++ ").split("\t")[0])
+            current = ranges.setdefault(target.removeprefix("b/"), []) if target != "/dev/null" else None
+        elif current is not None and (header := HUNK_HEADER.match(line)):
+            start = int(header[2])
+            new_count = int(header[3] or 1)
+            current.append(range(start, start + new_count))
+            old_left, new_left = int(header[1] or 1), new_count
+    return ranges
+
+
+def near_delta(repo: Path, base: str, head: str, block: Mapping[str, Json] | None) -> list[str]:
+    """Report the size of a delta and the findings that sit next to what it changed.
+
+    Args:
+        repo: Any directory inside the repository.
+        base: Base tree id.
+        head: Head tree id.
+        block: The findings block, or None to report the line counts only.
+
+    Returns:
+        "lines: +A -R", then one line per reported finding.
+
+    Raises:
+        GoalStateError: When base or head is not a tree id.
+    """
+    require_tree_ids(base, head)
+    added = removed = 0
+    for line in git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
+        added_text, removed_text, _ = line.split("\t", 2)
+        if added_text != "-":
+            added += int(added_text)
+            removed += int(removed_text)
+    lines = [f"lines: +{added} -{removed}"]
+    findings = block.get("findings") if block is not None else None
+    if not isinstance(findings, list):
+        return lines
+
+    touched = hunk_ranges(repo, base, head)
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        severity = item.get("severity")
+        if severity != "block" and not (severity == "warn" and "harmless" in item):
+            continue
+        file = str(item.get("file", "")).removeprefix("./")
+        if file not in touched:
+            continue
+
+        line_number = item.get("line")
+        if line_number is None:
+            lines.append(f"unknown {severity} {item.get('rule')} {file}")
+        elif isinstance(line_number, int) and any(line_number in hunk for hunk in touched[file]):
+            lines.append(f"{severity} {item.get('rule')} {file}:{line_number}")
+    return lines
 
 
 def unquote(value: str) -> str:
@@ -891,6 +1027,15 @@ def build_parser() -> argparse.ArgumentParser:
     delta_parser.add_argument("head")
     delta_parser.add_argument("--findings", type=Path, required=True)
     delta_parser.add_argument("--bound", type=int, default=DEFAULT_BOUND)
+    near_parser = commands.add_parser("near-delta", help="print a delta's line counts and the findings next to it")
+    near_parser.add_argument("base")
+    near_parser.add_argument("head")
+    near_parser.add_argument(
+        "--findings",
+        type=Path,
+        default=None,
+        help="findings block; blocks and harmless warns inside a hunk of the delta are printed after the line counts",
+    )
     pick_parser = commands.add_parser("test-command", help="print the test command for the current changes")
     pick_parser.add_argument("--full", required=True, help="the full test command, the dispatch's Test: line")
     pick_parser.add_argument(
@@ -965,6 +1110,10 @@ def run(args: argparse.Namespace, repo: Path) -> int:
     if command == "delta":
         result = delta(repo, args.base, args.head, read_block(args.findings), args.bound)
         print(json.dumps(result))
+        return EXIT_OK
+    if command == "near-delta":
+        findings_block = read_block(args.findings) if args.findings else None
+        print("\n".join(near_delta(repo, args.base, args.head, findings_block)))
         return EXIT_OK
     recorded = load_state(path).get(TUPLE_KEY)
     if not isinstance(recorded, dict):

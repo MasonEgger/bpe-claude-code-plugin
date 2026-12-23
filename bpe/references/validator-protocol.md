@@ -116,7 +116,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    Exit 0: the report is accepted and the step goes on; the script has checked the fields, the `Self-check:` and `Known-defects:` lines, and the `Tests:` line against the run `goal-state.py run-tests` recorded.
    Exit 1: the report is not accepted yet.
    Send the same mode once to the same agent (SendMessage, cold fallback per above) with a `Report return:` line that quotes the script's stderr.
-   For a Fix-Report, the line also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`, and the returned report repeats them (`step-executor-protocol.md`, "### Reports From a Return"); this step stores and routes on the returned report.
+   For a Fix-Report, the line also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`, and the returned report repeats them (`step-executor-protocol.md`, "### Reports From a Return"); this step stores and routes on the returned report.
    The return is the next dispatch; `iter` and the agent id do not change.
    There is one send-back per dispatch.
    A report that answers a return and exits 1 again is a Failure: echo the script's stderr, echo RESUME, STOP.

@@ -1838,7 +1838,7 @@ IMPLEMENT_REPORT = (
 )
 FIX_REPORT_GOOD = (
     "Fix-Report:\nMode:       fix\nStep:       1\nIter:       1\nFindings:   1 received: 0 block, 1 warn, 0 info\n"
-    "Applied:    1\nSites:      none\nDeferred:   none\nTests:      just check \u2192 0 (12 passed)\n"
+    "Applied:    1\nSites:      none\nDeferred:   none\nDropped:    none\nTests:      just check \u2192 0 (12 passed)\n"
     "Self-check: just check \u2192 0\nKnown-defects: none\nEvidence-reruns: none\nReproduced: none\n"
     "Delta:      a1..b1\nTree:       dirty\nReady:      for re-validation\nBlockers:   none"
 )

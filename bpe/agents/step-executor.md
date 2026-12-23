@@ -113,6 +113,7 @@ Findings:   <count received: B block, W warn, I info>
 Applied:    <count fixed>
 Sites:      <class-finding sites fixed | none>
 Deferred:   <none | rule1: reason; rule2: reason>
+Dropped:    <none | <file>: <case>; <file>: <case>>
 Tests:      <the picked test command, as run by run-tests> → <exit-code> (<short result>)
 Self-check: <command> → <exit>; <command> → <exit>
 Known-defects: <none | <file>: <what>; <file>: <what>>

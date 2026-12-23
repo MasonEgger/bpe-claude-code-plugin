@@ -4,9 +4,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Scripts
 
-- [ ] Step 1: Add the near-delta Subcommand to goal-state.py
-- [ ] Step 2: Accept the harmless Key in validate-findings.py
-- [ ] Step 3: Add the Dropped Field, the simplify Flag, and Two State Keys
+- [x] Step 1: Add the near-delta Subcommand to goal-state.py
+- [x] Step 2: Accept the harmless Key in validate-findings.py
+- [x] Step 3: Add the Dropped Field, the simplify Flag, and Two State Keys
 
 ## Section 2: Loop Contract
 

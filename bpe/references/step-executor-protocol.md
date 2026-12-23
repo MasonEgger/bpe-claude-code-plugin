@@ -56,7 +56,7 @@ Per-mode additions:
 - Tree-check repairs (`validator-protocol.md` Per Turn step 5): a dispatch with a `Delete:` line removes the listed untracked paths before any other work, and a `mode=fix` dispatch with a `Restore:` line runs `git restore --source=<tree id> --worktree -- <paths>` first.
   Neither changes the findings count.
   A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, picks the test command and runs it through `run-tests`, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone (its recorded run, entered once), `Known-defects: none`, and `Delta: none`.
-- Report return (`validator-protocol.md` Per Turn step 4; never sent in `finalize`, whose report cannot be repaired after the commit): a dispatch with a `Report return:` line, in `implement` or `fix` mode, quotes the stderr of `validate-report.py` for the report you sent, and for a Fix-Report the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`.
+- Report return (`validator-protocol.md` Per Turn step 4; never sent in `finalize`, whose report cannot be repaired after the commit): a dispatch with a `Report return:` line, in `implement` or `fix` mode, quotes the stderr of `validate-report.py` for the report you sent, and for a Fix-Report the first report's `Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`.
   It carries no findings block.
   The executor skips the clean-tree check, the fix steps' findings pipe, and the todo check-off, since the tree already holds the work and the steps are already checked.
   It fixes what the script named (clears a failing command, fixes or defers a named defect, repairs a field), runs "### Self-Check" and the tests again, and returns the same report format.
@@ -143,6 +143,7 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 | `Applied:` | Count of block+warn findings actually fixed. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the notes file's `## Owner Items`. |
+| `Dropped:` | `none`, or each case a simplify round dropped as `<file>: <case>` entries separated by `; `. Anything but `none` is refused unless the round's dispatch carried `Simplify:`. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Known-defects:` | `none`, or each defect the executor knows of in its own work as `<file>: <what>` entries separated by semicolons. Anything but `none` means the report is not Ready, and `validate-report.py` refuses it (see "Per-mode additions", Report return). |
@@ -185,7 +186,7 @@ For `implement`, the return's report holds:
 | `TodoDelta:` | The first report's lines, unchanged. |
 | `Ready:`, `Blockers:` | As in the Implement-Report. |
 
-For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`, and holds:
+For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`, and holds:
 
 | Field | Value |
 |---|---|
@@ -193,6 +194,7 @@ For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`,
 | `Applied:` | `0`. |
 | `Sites:` | The first report's `Sites:`, repeated, because the orchestrator stores it as the round's class sites. |
 | `Deferred:` | The first report's `Deferred:` entries, repeated, plus its own as `<file>: <reason>` for a defect the executor found itself; `none` when both are empty. |
+| `Dropped:` | The first report's `Dropped:`, repeated. |
 | `Tests:`, `Self-check:`, `Known-defects:` | Fresh from this run; the script refuses the report if any of them still shows a defect. |
 | `Evidence-reruns:` | `none`. |
 | `Reproduced:` | The first report's `Reproduced:`, repeated, because the orchestrator routes the round on it. |

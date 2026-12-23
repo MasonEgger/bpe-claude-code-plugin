@@ -189,6 +189,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
         "start-batch",
         "check-block",
         "delta",
+        "near-delta",
         "run-tests",
         "test-command",
     }
