@@ -258,13 +258,14 @@ A scenario is reached when the transcript shows its verdicts, delta checks, fix 
 | Scenario | What it reaches |
 |---|---|
 | `pass3-warn` | Verdicts block, block, warn; a commit; three fix deltas that each changed the tree; no delta check after the pass-3 fix. |
-| `pass3-block` | Verdicts block, block, block; a RESUME stop; no commit. |
+| `pass4-block` | Verdicts block, block, block, block; a pass-3 fix dispatch whose prompt carries a `Simplify:` line; a RESUME stop; no commit. |
+| `simplify` | Verdicts block, block, clean; a `goal-state.py near-delta --findings` call before the pass-2 fix; a pass-2 fix dispatch that carries `Simplify:` and a pass-1 one that does not; a commit. |
 | `confined` | One warn, one confined delta check, a commit. |
 | `red-finalize` | Two clean verdicts, a red test at finalize, one fix round, a second finalize and a commit. |
 | `sweep-fix` | A clean batch, then a sweep that returns warn and clean, one fix, and the "Apply final sweep fixes" commit. |
 | `reportless` | A validator dispatch that ends with no report, one re-dispatch, a clean pass, and a commit. |
 | `tree-violation` | An `untracked-only` compare, a `Delete:` line naming the stray file, and a commit without it. |
-| `resume` | A second, fresh session after the `pass3-block` stop: no dispatch, a check of the saved pass-3 block, no reset, and a RESUME stop. |
+| `resume` | A second, fresh session after the `pass4-block` stop: no dispatch, a check of the saved pass-4 block, no reset, and a RESUME stop. |
 | `deferred` | A warn the scratch plan forbids fixing: the executor defers it with an unchanged tree, no delta check says confined, the deferral is recorded in the state, the confirm receives it and upholds it as info, and the commit body names the finding. |
 
 It costs tokens: each scenario is a full headless goal run, about $2.50 on opus, and `resume` runs two sessions for about $3.20 (figures from the 0.7.6 note).

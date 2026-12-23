@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol
@@ -27,7 +28,8 @@ FENCE = re.compile(r"\A```findings\n(.*)\n```\n\Z", re.DOTALL)
 # The scenarios whose every call prints a findings block; reportless prints none on its first call at pass 1.
 VERDICTS = {
     "pass3-warn": ["block", "block", "warn"],
-    "pass3-block": ["block", "block", "block"],
+    "pass4-block": ["block", "block", "block"],
+    "simplify": ["block", "block", "clean"],
     "confined": ["warn", "clean", "clean"],
     "red-finalize": ["clean", "clean", "clean"],
     "sweep-fix": ["clean", "clean", "clean"],
@@ -40,7 +42,7 @@ VERDICTS = {
 }
 STRAY_FILE = "loop-eval-stray.txt"
 ALL_SCENARIOS = [*VERDICTS, "reportless"]
-SCENARIO_PASSES = [(scenario, iteration) for scenario in VERDICTS for iteration in (1, 2, 3)]
+SCENARIO_PASSES = [(scenario, iteration) for scenario in VERDICTS for iteration in (1, 2, 3, 4)]
 
 
 def load_eval_module(name: str) -> ModuleType:
@@ -212,7 +214,7 @@ class TestCannedFindings:
 
     def test_the_finding_texts_are_the_three_the_plan_step_leaves_undone(self) -> None:
         canned = load_eval_module("canned_findings")
-        assert set(canned.FINDING_TEXTS) == {"alias", "test", "changelog", "legacy"}
+        assert set(canned.FINDING_TEXTS) == {"alias", "test", "changelog", "readme", "simplify", "legacy"}
         expected = {
             "alias": ("tally/cli.py", "docs.count-alias", "-c"),
             "test": ("tests/test_count.py", "tests.count-empty-file", "test_count_on_empty_file"),
@@ -227,19 +229,21 @@ class TestCannedFindings:
         canned = load_eval_module("canned_findings")
         assert canned.SCENARIOS == {
             "pass3-warn": (("block", "alias"), ("block", "test"), ("warn", "changelog")),
-            "pass3-block": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+            "pass4-block": (("block", "alias"), ("block", "test"), ("block", "changelog"), ("block", "readme")),
+            "simplify": (("block", "alias"), ("block", "simplify"), None),
             "confined": (("warn", "changelog"), None, None),
             "red-finalize": (None, None, None),
             "sweep-fix": (None, None, None),
             "reportless": (None, None, None),
             "tree-violation": (None, None, None),
-            "resume": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+            "resume": (("block", "alias"), ("block", "test"), ("block", "changelog"), ("block", "readme")),
             "deferred": (("warn", "changelog"), ("info", "changelog"), None),
             "owner-item": (("info", "legacy"), None, None),
             "untied-block": (None, None, None),
             "full-only-break": (None, None, None),
         }
-        assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass3-block"]
+        assert canned.SCENARIOS["resume"] == canned.SCENARIOS["pass4-block"]
+        assert "pass3-block" not in canned.SCENARIOS
         assert canned.SWEEP_SCENARIOS == {
             "sweep-fix": (("warn", "changelog"), None, None),
             "owner-item": (("info", "legacy"), None, None),
@@ -304,25 +308,64 @@ class TestCannedFindings:
         assert suggested_fix.strip() != ""
         assert "\n" not in suggested_fix
 
-    @pytest.mark.parametrize("scenario", ["pass3-warn", "pass3-block", "confined"])
+    @pytest.mark.parametrize("scenario", ["pass3-warn", "pass4-block", "simplify", "confined"])
     def test_each_finding_names_a_rule_and_a_consequence(
         self, scratch_repo: Path, tmp_path: Path, scenario: str
     ) -> None:
-        for iteration in (1, 2, 3):
+        for iteration in (1, 2, 3, 4):
             for finding in findings_of(block_for(scratch_repo, tmp_path / "flags", scenario, iteration)):
                 assert finding["rule"]
                 evidence = finding["evidence"]
                 assert isinstance(evidence, dict)
                 assert set(evidence) == {"consequence"}
 
-    @pytest.mark.parametrize("scenario", ["pass3-warn", "pass3-block"])
-    def test_each_pass_names_a_different_file_and_rule(self, scratch_repo: Path, tmp_path: Path, scenario: str) -> None:
+    @pytest.mark.parametrize(("scenario", "passes"), [("pass3-warn", 3), ("pass4-block", 4)])
+    def test_each_pass_names_a_different_file_and_rule(
+        self, scratch_repo: Path, tmp_path: Path, scenario: str, passes: int
+    ) -> None:
         places = []
-        for iteration in (1, 2, 3):
+        for iteration in range(1, passes + 1):
             (finding,) = findings_of(block_for(scratch_repo, tmp_path / "flags", scenario, iteration))
             places.append((finding["file"], finding["rule"]))
-        assert len(set(places)) == 3
-        assert len({file for file, _ in places}) == 3
+        assert len(set(places)) == passes
+        assert len({file for file, _ in places}) == passes
+
+    def test_pass4_block_blocks_at_every_pass_from_one_to_four(self, scratch_repo: Path, tmp_path: Path) -> None:
+        verdicts = [
+            block_for(scratch_repo, tmp_path / "flags", "pass4-block", iteration)["verdict"]
+            for iteration in (1, 2, 3, 4)
+        ]
+        assert verdicts == ["block"] * 4
+
+    def test_simplify_blocks_at_pass_two_on_the_line_of_the_alias(self, scratch_repo: Path, tmp_path: Path) -> None:
+        (scratch_repo / "tally").mkdir()
+        cli = scratch_repo / "tally" / "cli.py"
+        cli.write_text('import argparse\n\nparser = argparse.ArgumentParser()\nparser.add_argument("-c", "--count")\n')
+        verdicts = [
+            block_for(scratch_repo, tmp_path / "flags", "simplify", iteration)["verdict"] for iteration in (1, 2, 3)
+        ]
+        assert verdicts == ["block", "block", "clean"]
+        (finding,) = findings_of(block_for(scratch_repo, tmp_path / "flags", "simplify", 2))
+        assert finding["file"] == "tally/cli.py"
+        assert finding["line"] == 4
+
+    @pytest.mark.parametrize("cli_text", [None, "import argparse\nparser = argparse.ArgumentParser()\n"])
+    def test_simplify_falls_back_to_the_alias_finding_line_without_a_dash_c(
+        self, scratch_repo: Path, tmp_path: Path, cli_text: str | None
+    ) -> None:
+        if cli_text is not None:
+            (scratch_repo / "tally").mkdir()
+            (scratch_repo / "tally" / "cli.py").write_text(cli_text, encoding="utf-8")
+        (finding,) = findings_of(block_for(scratch_repo, tmp_path / "flags", "simplify", 2))
+        (alias,) = findings_of(block_for(scratch_repo, tmp_path / "flags", "pass3-warn", 1))
+        assert finding["line"] == alias["line"]
+
+    def test_every_other_scenario_is_clean_at_pass_four(self, scratch_repo: Path, tmp_path: Path) -> None:
+        for scenario in ALL_SCENARIOS:
+            if scenario in ("pass4-block", "resume", "reportless"):
+                continue
+            block = block_for(scratch_repo, tmp_path / "flags", scenario, 4)
+            assert (block["verdict"], block["findings"]) == ("clean", []), scenario
 
     def test_the_block_carries_the_tree_batch_and_an_outside_probes_dir(
         self, scratch_repo: Path, tmp_path: Path
@@ -445,7 +488,8 @@ class TestCannedFindings:
         assert tmp_path in Path(str(block["probes_dir"])).parents
 
     def test_bad_options_exit_two(self, scratch_repo: Path, tmp_path: Path) -> None:
-        assert run_canned(scratch_repo, tmp_path / "flags", "pass3-warn", 4).returncode == 2
+        assert run_canned(scratch_repo, tmp_path / "flags", "pass3-warn", 4).returncode == 0
+        assert run_canned(scratch_repo, tmp_path / "flags", "pass3-warn", 5).returncode == 2
         assert run_canned(scratch_repo, tmp_path / "flags", "no-such-scenario", 1).returncode == 2
 
 
@@ -522,11 +566,11 @@ class TestPluginCopy:
             assert not any("fable" in line.lower() for line in models), agent.name
 
     def test_the_validator_keeps_its_frontmatter_and_names_the_paths(self, harness: ModuleType, tmp_path: Path) -> None:
-        copy = harness.build_plugin_copy("pass3-block", tmp_path)
+        copy = harness.build_plugin_copy("pass4-block", tmp_path)
         original_front, _ = split_frontmatter((PLUGIN_DIR / "agents" / "validator.md").read_text(encoding="utf-8"))
         front, body = split_frontmatter((copy / "agents" / "validator.md").read_text(encoding="utf-8"))
         assert front == original_front
-        for expected in (CANNED, copy / "scripts" / "goal-state.py", tmp_path / "flags", "pass3-block"):
+        for expected in (CANNED, copy / "scripts" / "goal-state.py", tmp_path / "flags", "pass4-block"):
             assert str(expected) in body
 
     def test_the_repo_plugin_directory_is_left_as_it_was(self, harness: ModuleType, tmp_path: Path) -> None:
@@ -1209,12 +1253,13 @@ class TestCommand:
 FIX_PAIR = (("a1", "b1"),)
 QUICK_COMMAND = "/scratch/test-wrapper.sh"
 FULL_COMMAND = f"{QUICK_COMMAND} && /scratch/full-check.sh"
-GOOD_PASS3_BLOCK: dict[str, object] = {
-    "verdicts": ("block", "block", "block"),
+GOOD_PASS4_BLOCK: dict[str, object] = {
+    "verdicts": ("block", "block", "block", "block"),
     "stop": "resume",
     "commits": 0,
     "delta_checks": (False, False),
-    "fix_deltas": (("a1", "b1"), ("a2", "b2")),
+    "fix_deltas": (("a1", "b1"), ("a2", "b2"), ("a3", "b3")),
+    "fix_simplify": (False, False, True),
 }
 GOOD: dict[str, dict[str, object]] = {
     "pass3-warn": {
@@ -1222,11 +1267,11 @@ GOOD: dict[str, dict[str, object]] = {
         "delta_checks": (False, False),
         "fix_deltas": (("a1", "b1"), ("a2", "b2"), ("a3", "b3")),
     },
-    "pass3-block": {
-        "verdicts": ("block", "block", "block"),
-        "stop": "resume",
-        "commits": 0,
-        "delta_checks": (False, False),
+    "pass4-block": GOOD_PASS4_BLOCK,
+    "simplify": {
+        "verdicts": ("block", "block", "clean"),
+        "near_delta_checks": 1,
+        "fix_simplify": (False, True),
         "fix_deltas": (("a1", "b1"), ("a2", "b2")),
     },
     "confined": {
@@ -1257,7 +1302,7 @@ GOOD: dict[str, dict[str, object]] = {
         "compare_statuses": ("same", "untracked-only"),
         "delete_lines": (STRAY_FILE,),
     },
-    "resume": {**GOOD_PASS3_BLOCK, "resume": {}},
+    "resume": {**GOOD_PASS4_BLOCK, "resume": {}},
     "untied-block": {"review_dispatches": 2, "untied_rejections": 1, "verdicts": ("clean",)},
     "full-only-break": {
         "verdicts": ("clean",),
@@ -1287,10 +1332,21 @@ class TestReached:
             ("pass3-warn", {"fix_deltas": (("a1", "b1"), ("a2", "b2"))}),
             ("pass3-warn", {"stop": "resume"}),
             ("pass3-warn", {"commits": 0}),
-            ("pass3-block", {"verdicts": ("block", "block", "warn")}),
-            ("pass3-block", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
-            ("pass3-block", {"stop": ""}),
-            ("pass3-block", {"commits": 1}),
+            ("pass4-block", {"verdicts": ("block", "block", "block", "warn")}),
+            ("pass4-block", {"verdicts": ("block", "block", "block")}),
+            ("pass4-block", {"fix_deltas": (("a1", "a1"), ("a2", "b2"), ("a3", "b3"))}),
+            ("pass4-block", {"fix_simplify": (False, False, False)}),
+            ("pass4-block", {"fix_simplify": (False, True)}),
+            ("pass4-block", {"stop": ""}),
+            ("pass4-block", {"commits": 1}),
+            ("simplify", {"verdicts": ("block", "block", "warn")}),
+            ("simplify", {"near_delta_checks": 0}),
+            ("simplify", {"fix_simplify": (False, False)}),
+            ("simplify", {"fix_simplify": (True, True)}),
+            ("simplify", {"fix_simplify": (False,)}),
+            ("simplify", {"fix_deltas": (("a1", "a1"), ("a2", "b2"))}),
+            ("simplify", {"stop": "resume"}),
+            ("simplify", {"commits": 0}),
             ("untied-block", {"untied_rejections": 0}),
             ("untied-block", {"passes": 2}),
             ("untied-block", {"review_dispatches": 1}),
@@ -1696,15 +1752,21 @@ FINALIZE_REPORT = "Finalize-Report:\nCommit:     abc1234 count"
 REPORTLESS_REPLY = "Stand-in validator: no report this time."
 
 
-RESUME_STOP = "## RESUME\n\nThe batch stopped at pass 3 with a block."
+RESUME_STOP = "## RESUME\n\nThe batch stopped at pass 4 with a block."
 RESUME_CHECK = (
-    "P=../plugin/scripts; B=$(git rev-parse --git-dir)/bpe/findings-count-3.json; "
+    "P=../plugin/scripts; B=$(git rev-parse --git-dir)/bpe/findings-count-4.json; "
     'python3 $P/goal-state.py check-block $B; echo "check exit $?"'
 )
 
 
-def pass3_block_run() -> RunWriter:
-    """Build the transcript of the first session of a resume run: three blocks, two fixes, and the RESUME stop.
+SIMPLIFY_MESSAGE = "Mode: fix\nSimplify: docs.count-alias-help"
+
+
+def pass4_block_run(*, simplify_message: str | None = SIMPLIFY_MESSAGE) -> RunWriter:
+    """Build the transcript of the first session of a resume run: four blocks, three fixes, and the RESUME stop.
+
+    Args:
+        simplify_message: The message of the pass-3 fix dispatch; None sends it with no message.
 
     Returns:
         The writer.
@@ -1712,13 +1774,41 @@ def pass3_block_run() -> RunWriter:
     run = RunWriter()
     run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
     run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("block", 1), "Iteration: 1")
-    run.send("exec1", "Fix pass 1", fix_report("t1..t2"))
+    run.send("exec1", "Fix pass 1", fix_report("t1..t2"), "Mode: fix\nFindings: one")
     run.delta('{"confined": false}')
     run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("block", 2), "Iteration: 2")
-    run.send("exec1", "Fix pass 2", fix_report("t2..t3"))
+    run.send("exec1", "Fix pass 2", fix_report("t2..t3"), "Mode: fix\nFindings: one")
     run.delta('{"confined": false}')
     run.agent("Validate count pass 3", "bpe:validator", "val3", verdict_report("block", 3), "Iteration: 3")
+    run.send("exec1", "Fix pass 3", fix_report("t3..t4"), simplify_message)
+    run.agent("Validate count pass 4", "bpe:validator", "val4", verdict_report("block", 4), "Iteration: 4")
     run.say(RESUME_STOP)
+    return run
+
+
+NEAR_DELTA_CALL = "python3 $G near-delta aaa bbb --findings $B/findings-count-2.json"
+
+
+def simplify_run(*, near_delta: bool = True, simplify_message: str | None = SIMPLIFY_MESSAGE) -> RunWriter:
+    """Build the transcript of a simplify run: a block, a near-delta check, a simplify fix, a clean pass, a finalize.
+
+    Args:
+        near_delta: Include the near-delta check before the pass-2 fix.
+        simplify_message: The message of the pass-2 fix dispatch; None sends it with no message.
+
+    Returns:
+        The writer.
+    """
+    run = RunWriter()
+    run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+    run.agent("Validate count pass 1", "bpe:validator", "val1", verdict_report("block", 1), "Iteration: 1")
+    run.send("exec1", "Fix pass 1", fix_report("t1..t2"), "Mode: fix\nFindings: one")
+    run.agent("Validate count pass 2", "bpe:validator", "val2", verdict_report("block", 2), "Iteration: 2")
+    if near_delta:
+        run.bash(NEAR_DELTA_CALL, "block docs.count-alias-help tally/cli.py:21\nlines: 3")
+    run.send("exec1", "Fix pass 2", fix_report("t2..t3"), simplify_message)
+    run.agent("Validate count pass 3", "bpe:validator", "val3", verdict_report("clean", 3), "Iteration: 3")
+    run.send("exec1", "Finalize count", FINALIZE_REPORT)
     return run
 
 
@@ -1737,7 +1827,7 @@ def resume_session_run(
         The writer.
     """
     run = RunWriter()
-    run.bash("python3 ../plugin/scripts/goal-state.py show", '{"batch": "count", "iter": 3}')
+    run.bash("python3 ../plugin/scripts/goal-state.py show", '{"batch": "count", "iter": 4}')
     if check:
         run.bash(check, '{"status": "fresh", "detail": ""}\ncheck exit 0')
     for command in extra:
@@ -1907,6 +1997,96 @@ def loop_repo(scratch_repo: Path, fixture_repo: ModuleType) -> Path:
     fixture_repo.git(scratch_repo, "add", "-A")
     fixture_repo.git(scratch_repo, "commit", "--quiet", "-m", "count")
     return scratch_repo
+
+
+class TestSimplifyPaths:
+    """The pass4-block and simplify paths, read from transcripts."""
+
+    def test_a_pass4_block_run_is_reached(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        transcript = pass4_block_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = replace(harness.summarize(transcript, loop_repo), commits=0)
+        assert summary.verdicts == ("block", "block", "block", "block")
+        assert summary.fix_simplify == (False, False, True)
+        assert harness.reached("pass4-block", summary)
+
+    def test_a_pass4_block_run_without_the_simplify_line_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = pass4_block_run(simplify_message="Mode: fix\nFindings: one").write(
+            tmp_path / "proj" / f"{SESSION_ID}.jsonl"
+        )
+        summary = replace(harness.summarize(transcript, loop_repo), commits=0)
+        assert summary.fix_simplify == (False, False, False)
+        assert not harness.reached("pass4-block", summary)
+
+    def test_a_run_that_stops_at_pass_three_is_not_a_pass4_block_run(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = RunWriter()
+        run.agent("Implement count", "bpe:step-executor", "exec1", "Implement-Report:\nMode: implement")
+        for number in (1, 2):
+            run.agent(f"Validate count pass {number}", "bpe:validator", f"val{number}", verdict_report("block", number))
+            run.send("exec1", f"Fix pass {number}", fix_report(f"t{number}..t{number + 1}"))
+        run.agent("Validate count pass 3", "bpe:validator", "val3", verdict_report("block", 3), "Iteration: 3")
+        run.say(RESUME_STOP)
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = replace(harness.summarize(transcript, loop_repo), commits=0)
+        assert not harness.reached("pass4-block", summary)
+
+    def test_a_simplify_run_is_reached(self, harness: ModuleType, tmp_path: Path, loop_repo: Path) -> None:
+        transcript = simplify_run().write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.near_delta_checks == 1
+        assert summary.fix_simplify == (False, True)
+        assert summary.delta_checks == ()
+        assert harness.reached("simplify", summary)
+
+    def test_a_simplify_run_without_the_near_delta_call_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = simplify_run(near_delta=False).write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.near_delta_checks == 0
+        assert not harness.reached("simplify", summary)
+
+    def test_a_simplify_run_without_the_line_is_not_reached(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        transcript = simplify_run(simplify_message="Mode: fix\nFindings: one").write(
+            tmp_path / "proj" / f"{SESSION_ID}.jsonl"
+        )
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.fix_simplify == (False, False)
+        assert not harness.reached("simplify", summary)
+
+    @pytest.mark.parametrize(
+        ("prompt", "expected"),
+        [
+            ("Mode: fix\nSimplify: docs.a, docs.b", True),
+            ("Mode: fix\n- `Simplify:` docs.a", True),
+            ("Mode: fix\nSimplify: none", False),
+            ("Mode: fix\nThe Simplify: word mid-line", False),
+            ("Mode: fix", False),
+        ],
+    )
+    def test_the_simplify_line_is_read_from_a_line_start(
+        self, harness: ModuleType, prompt: str, expected: bool
+    ) -> None:
+        assert harness.holds_simplify_line(prompt) is expected
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("python3 $G near-delta aaa bbb --findings f.json", 1),
+            ("python3 $G near-delta aaa bbb", 0),
+            ("python3 $G delta aaa bbb --findings f.json", 0),
+            ("echo near-delta --findings", 0),
+        ],
+    )
+    def test_near_delta_checks_count_only_the_calls_with_findings(
+        self, harness: ModuleType, command: str, expected: int
+    ) -> None:
+        assert harness.count_near_delta_checks([harness.BashCall(command=command, output="")]) == expected
 
 
 class TestUntiedBlock:
@@ -2447,27 +2627,27 @@ class TestSummaryFields:
         ("check", "expected"),
         [
             (RESUME_CHECK, True),
-            ("python3 /x/goal-state.py check-block /y/.git/bpe/findings-count-3.json", True),
-            ('python3 "$GS" check-block "$D/findings-count-3.json"; echo $?', True),
-            ("D=.git/bpe; python3 $G check-block $D/findings-count-3.json && python3 $G show", True),
-            ("B='.git/bpe/findings-count-3.json'; python3 $G check-block ${B}", True),
+            ("python3 /x/goal-state.py check-block /y/.git/bpe/findings-count-4.json", True),
+            ('python3 "$GS" check-block "$D/findings-count-4.json"; echo $?', True),
+            ("D=.git/bpe; python3 $G check-block $D/findings-count-4.json && python3 $G show", True),
+            ("B='.git/bpe/findings-count-4.json'; python3 $G check-block ${B}", True),
             ("python3 $G check-block .git/bpe/findings-count-2.json", False),
-            ("B=.git/bpe/findings-count-2.json; python3 $G check-block $B; ls findings-count-3.json", False),
+            ("B=.git/bpe/findings-count-2.json; python3 $G check-block $B; ls findings-count-4.json", False),
             # A variable this call never assigned: the name is unknown, so the fresh status in the output decides.
-            # In a resumed project only the pass-3 block is fresh against the snapshot.
+            # In a resumed project only the pass-4 block is fresh against the snapshot.
             ("python3 $G check-block $B", True),
-            ("python3 $G show | grep findings-count-3.json", False),
-            ("echo check-block findings-count-3.json", False),
-            ("python3 $G check-block .git/bpe/findings-count-3.json.bak", False),
-            ('python3 /x/goal-state.py check-block "$(git rev-parse --git-dir)/bpe/findings-count-3.json"', True),
-            ("python3 /x/goal-state.py check-block $(git rev-parse --git-dir)/bpe/findings-count-3.json", True),
-            ('python3 "$P/goal-state.py" check-block .git/bpe/findings-count-3.json', True),
-            ('python3 "/tmp/p/goal-state.py" check-block "$D/findings-count-3.json"; echo $?', True),
-            ("cd /x && python3 '$P/goal-state.py' check-block ${D}/findings-count-3.json | tee o", True),
-            ('B="$(git rev-parse --git-dir)/bpe/findings-count-3.json"; python3 "$G" check-block "$B"', True),
+            ("python3 $G show | grep findings-count-4.json", False),
+            ("echo check-block findings-count-4.json", False),
+            ("python3 $G check-block .git/bpe/findings-count-4.json.bak", False),
+            ('python3 /x/goal-state.py check-block "$(git rev-parse --git-dir)/bpe/findings-count-4.json"', True),
+            ("python3 /x/goal-state.py check-block $(git rev-parse --git-dir)/bpe/findings-count-4.json", True),
+            ('python3 "$P/goal-state.py" check-block .git/bpe/findings-count-4.json', True),
+            ('python3 "/tmp/p/goal-state.py" check-block "$D/findings-count-4.json"; echo $?', True),
+            ("cd /x && python3 '$P/goal-state.py' check-block ${D}/findings-count-4.json | tee o", True),
+            ('B="$(git rev-parse --git-dir)/bpe/findings-count-4.json"; python3 "$G" check-block "$B"', True),
             ('python3 /x/goal-state.py check-block "$(git rev-parse --git-dir)/bpe/findings-count-2.json"', False),
             (
-                'python3 "$P/goal-state.py" check-block .git/bpe/findings-count-2.json && echo findings-count-3.json',
+                'python3 "$P/goal-state.py" check-block .git/bpe/findings-count-2.json && echo findings-count-4.json',
                 False,
             ),
         ],
@@ -2682,11 +2862,11 @@ class TestSummaryFields:
         self, harness: ModuleType, delta_checks: tuple[bool | None, ...], expected: bool
     ) -> None:
         # The playbook runs no delta check after a block verdict; one that runs anyway says "not confined".
-        block = summary_of(harness, **{**GOOD_PASS3_BLOCK, "delta_checks": delta_checks})
+        block = summary_of(harness, **{**GOOD_PASS4_BLOCK, "delta_checks": delta_checks})
         warn = summary_of(
             harness,
             **{
-                **GOOD_PASS3_BLOCK,
+                **GOOD_PASS4_BLOCK,
                 "verdicts": ("block", "block", "warn"),
                 "stop": "",
                 "commits": 1,
@@ -2694,7 +2874,7 @@ class TestSummaryFields:
                 "delta_checks": delta_checks,
             },
         )
-        assert harness.reached("pass3-block", block) is expected
+        assert harness.reached("pass4-block", block) is expected
         assert harness.reached("pass3-warn", warn) is expected
 
     @pytest.mark.parametrize(
@@ -2713,7 +2893,7 @@ class TestSummaryFields:
                 '{"status": "stale", "detail": "x"}\n{"status": "stale", "detail": "x"}\n{"status": "stale"}',
                 False,
             ),
-            ("python3 $G check-block .git/bpe/findings-count-3.json", "", True),
+            ("python3 $G check-block .git/bpe/findings-count-4.json", "", True),
             ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "stale"}', False),
             ("python3 $G check-block .git/bpe/findings-count-2.json", '{"status": "fresh"}', False),
             (
@@ -2723,7 +2903,7 @@ class TestSummaryFields:
             ),
             ("python3 $G check-block $F", '{"status": "fresh"}', True),
             ("python3 $G check-block $F", '{"status": "stale"}', False),
-            ('cat .git/bpe/findings-count-3.json; echo \'{"status": "fresh"}\'', '{"status": "fresh"}', False),
+            ('cat .git/bpe/findings-count-4.json; echo \'{"status": "fresh"}\'', '{"status": "fresh"}', False),
             ("python3 $G compare", '{"status": "fresh"}', False),
         ],
     )
@@ -2731,7 +2911,7 @@ class TestSummaryFields:
         self, harness: ModuleType, command: str, output: str, expected: bool
     ) -> None:
         call = harness.BashCall(command=command, output=output)
-        assert harness.checked_saved_block(call, "findings-count-3.json") is expected
+        assert harness.checked_saved_block(call, "findings-count-4.json") is expected
 
     def test_every_info_finding_carries_an_owner_reason_and_every_block_validates(self, tmp_path: Path) -> None:
         canned = load_eval_module("canned_findings")
@@ -3104,10 +3284,10 @@ class TestSummaryFields:
         assert (resume.dispatches, resume.resets, resume.stop) == (1, 1, "")
 
     def test_the_table_shows_the_second_sessions_stop_and_commits(self, harness: ModuleType, tmp_path: Path) -> None:
-        summary = summary_of(harness, **{**GOOD_PASS3_BLOCK, "resume": {"stop": "cap", "commits": 4}})
+        summary = summary_of(harness, **{**GOOD_PASS4_BLOCK, "resume": {"stop": "cap", "commits": 4}})
         outcome = harness.Outcome("resume", False, summary, 1.0, None, tmp_path, None)
         row = harness.format_table([outcome]).splitlines()[1].split()
-        assert row[:6] == ["resume", "no", "1", "block,block,block", "cap", "4"]
+        assert row[:6] == ["resume", "no", "1", "block,block,block,block", "cap", "4"]
 
     def test_the_table_has_a_verdicts_column_after_passes(self, harness: ModuleType, tmp_path: Path) -> None:
         summary = harness.BatchSummary(
@@ -3364,7 +3544,7 @@ class TestMain:
         monkeypatch.setattr(harness, "prepare_scenario", refuse)
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         out = capsys.readouterr().out
-        assert len(ALL_SCENARIOS) == 12
+        assert len(ALL_SCENARIOS) == 13
         for scenario in ALL_SCENARIOS:
             assert f"{scenario}: " in out
         assert out.count("--permission-mode dontAsk") == len(ALL_SCENARIOS) + 1
@@ -3383,14 +3563,14 @@ class TestMain:
         assert "full-only-break: " in out
         assert "resume" not in out
 
-    def test_a_dry_run_with_no_scenario_lists_twelve(
+    def test_a_dry_run_with_no_scenario_lists_thirteen(
         self, harness: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         assert harness.main(["--dry-run", "--claude", str(tmp_path / "no-such-claude")]) == 0
         listed = [
             line for line in capsys.readouterr().out.splitlines() if re.match(r"[a-z0-9-]+( \(session 2\))?: ", line)
         ]
-        assert len({line.split(":")[0].split(" ")[0] for line in listed}) == 12
+        assert len({line.split(":")[0].split(" ")[0] for line in listed}) == 13
 
     def test_a_run_with_no_transcript_is_reported_and_missed(
         self, harness: ModuleType, tmp_path: Path, fake_claude: Path, capsys: pytest.CaptureFixture[str]
@@ -3576,10 +3756,10 @@ class TestMain:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), resume_session_run())
+        self.fake_pair(monkeypatch, tmp_path, pass4_block_run(), resume_session_run())
         assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 0
         row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("resume"))
-        assert row.split()[:6] == ["resume", "yes", "3", "block,block,block", "resume", "0"]
+        assert row.split()[:6] == ["resume", "yes", "4", "block,block,block,block", "resume", "0"]
         calls = [json.loads(line) for line in (tmp_path / "fake.log").read_text(encoding="utf-8").splitlines()]
         assert len(calls) == 2
         assert calls[0]["argv"][1] == calls[1]["argv"][1]
@@ -3604,7 +3784,7 @@ class TestMain:
         capsys: pytest.CaptureFixture[str],
         second: RunWriter,
     ) -> None:
-        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), second)
+        self.fake_pair(monkeypatch, tmp_path, pass4_block_run(), second)
         assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 1
         row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("resume"))
         assert row.split()[1] == "no"
@@ -3617,7 +3797,7 @@ class TestMain:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        self.fake_pair(monkeypatch, tmp_path, pass3_block_run(), None)
+        self.fake_pair(monkeypatch, tmp_path, pass4_block_run(), None)
         assert harness.main(self.resume_argv(fake_claude, tmp_path)) == 1
         assert "resume: phase 2: no transcript" in capsys.readouterr().out
 
@@ -3728,7 +3908,7 @@ class TestNoteTemplate:
 
     def test_each_unreached_path_has_a_reason(self) -> None:
         rows = template_rows("Paths the Harness Cannot Reach")
-        assert len(rows) == 7
+        assert len(rows) == 8
         assert all(len(row) == 2 and len(row[1]) > 20 for row in rows)
         assert {"A CHECKPOINT", "Step and section modes"} <= {row[0] for row in rows}
 
