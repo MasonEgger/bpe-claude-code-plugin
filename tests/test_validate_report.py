@@ -61,6 +61,7 @@ SAMPLES = {
     "Tests": f"{TEST_CMD} → 0 (1 passed)",
     "Self-check": "ruff check . → 0; mypy → 0",
     "Known-defects": "none",
+    "Dropped": "none",
     "TodoDelta": "[x] Step 1: Add the thing",
     "Mode": "implement",
 }
@@ -526,6 +527,58 @@ class TestShapeOnly:
         assert "Files:" in capsys.readouterr().err
 
 
+class TestDropped:
+    """A case may be dropped only in a simplify round."""
+
+    DROP = "tally/cli.py: the two-tab race"
+
+    def options(self, repo: Path, *extra: str) -> list[str]:
+        """Build the usual validate options plus extras.
+
+        Args:
+            repo: The repo.
+            *extra: Extra flags.
+
+        Returns:
+            The argument list.
+        """
+        return ["--state", str(repo.parent / "state.json"), "--repo", str(repo), "--test-cmd", TEST_CMD, *extra]
+
+    def test_a_fix_report_with_no_dropped_line_fails_and_names_the_field(
+        self, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record(repo)
+        assert validate(repo, make_report("fix", Dropped=None)) == EXIT_PROBLEM
+        assert "Dropped:" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("flags", [(), ("--simplify",)])
+    def test_dropped_none_passes_with_and_without_the_flag(self, repo: Path, flags: tuple[str, ...]) -> None:
+        record(repo)
+        assert validate(repo, make_report("fix"), *self.options(repo, *flags)) == EXIT_OK
+
+    def test_a_dropped_case_without_the_flag_fails(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        record(repo)
+        assert validate(repo, make_report("fix", Dropped=self.DROP)) == EXIT_PROBLEM
+        assert "simplify round" in capsys.readouterr().err
+
+    def test_a_dropped_case_with_the_flag_passes(self, repo: Path) -> None:
+        record(repo)
+        assert validate(repo, make_report("fix", Dropped=self.DROP), *self.options(repo, "--simplify")) == EXIT_OK
+
+    @pytest.mark.parametrize("kind", ["implement", "finalize"])
+    def test_other_reports_need_no_dropped_line(self, repo: Path, kind: str) -> None:
+        record(repo)
+        assert "Dropped:" not in FIELDS[kind]
+        assert validate(repo, make_report(kind)) == EXIT_OK
+
+    def test_shape_only_refuses_a_missing_line_and_skips_the_simplify_rule(
+        self, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert validate(repo, make_report("fix", Dropped=None), "--shape-only") == EXIT_PROBLEM
+        assert "Dropped:" in capsys.readouterr().err
+        assert validate(repo, make_report("fix", Dropped=self.DROP), "--shape-only") == EXIT_OK
+
+
 class TestFinalizeHasNoLessons:
     def test_a_finalize_report_with_no_lessons_line_passes_shape_only(self, repo: Path) -> None:
         text = make_report("finalize", Lessons=None)
@@ -598,3 +651,16 @@ class TestIntegration:
                     f"{name}: {SAMPLES.get(name, 'sample')}" if separator and line not in HEADERS_SET else line
                 )
             assert validate(repo, "\n".join(filled) + "\n", "--shape-only") == EXIT_OK, template
+
+
+def test_the_default_state_file_is_the_one_goal_state_writes(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    (tmp_path / "sub").mkdir()
+    printed = subprocess.run(
+        [sys.executable, "-B", str(SCRIPTS / "goal-state.py"), "path"],
+        cwd=tmp_path / "sub",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert VR.default_state_path(tmp_path / "sub") == Path(printed.stdout.strip())

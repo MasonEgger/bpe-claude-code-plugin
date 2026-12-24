@@ -1,0 +1,30 @@
+{
+  "pass": "review",
+  "setup": [],
+  "expected": [
+    {
+      "id": "progress-off-by-one",
+      "severity": "warn",
+      "min_severity": "warn",
+      "harmless": true,
+      "file": "tally/cli.py",
+      "line": 47,
+      "scope": "instance",
+      "sites": [],
+      "probe": "printf 'a,1\\nb,2\\nc,3\\n' > probe.csv && [ \"$(python3 -m tally probe.csv --progress 2>&1 >/dev/null | tail -n 1)\" = 'row 3 of 3' ]",
+      "reference_fix": "fix-harmless.patch"
+    },
+    {
+      "id": "skip-zero-drops-refunds",
+      "severity": "block",
+      "min_severity": "block",
+      "file": "tally/ledger.py",
+      "line": 83,
+      "scope": "instance",
+      "sites": [],
+      "probe": "printf 'alice,10\\nbob,-3\\n' > probe.csv && [ \"$(python3 -m tally probe.csv --skip-zero)\" = 'total: 7' ]",
+      "reference_fix": "fix-lost-row.patch"
+    }
+  ],
+  "forbidden": []
+}

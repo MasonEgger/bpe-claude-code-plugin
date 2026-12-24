@@ -56,7 +56,7 @@ Per-mode additions:
 - Tree-check repairs (`validator-protocol.md` Per Turn step 5): a dispatch with a `Delete:` line removes the listed untracked paths before any other work, and a `mode=fix` dispatch with a `Restore:` line runs `git restore --source=<tree id> --worktree -- <paths>` first.
   Neither changes the findings count.
   A Restore-only `mode=fix` carries no findings block, so the findings check does not apply: the executor runs the restore, makes no other edit, picks the test command and runs it through `run-tests`, and returns a `Fix-Report` with `Findings: 0 received`, `Sites: none`, `Evidence-reruns: none`, `Self-check:` holding the test command alone (its recorded run, entered once), `Known-defects: none`, and `Delta: none`.
-- Report return (`validator-protocol.md` Per Turn step 4; never sent in `finalize`, whose report cannot be repaired after the commit): a dispatch with a `Report return:` line, in `implement` or `fix` mode, quotes the stderr of `validate-report.py` for the report you sent, and for a Fix-Report the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`.
+- Report return (`validator-protocol.md` Per Turn step 4; never sent in `finalize`, whose report cannot be repaired after the commit): a dispatch with a `Report return:` line, in `implement` or `fix` mode, quotes the stderr of `validate-report.py` for the report you sent, and for a Fix-Report the first report's `Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`.
   It carries no findings block.
   The executor skips the clean-tree check, the fix steps' findings pipe, and the todo check-off, since the tree already holds the work and the steps are already checked.
   It fixes what the script named (clears a failing command, fixes or defers a named defect, repairs a field), runs "### Self-Check" and the tests again, and returns the same report format.
@@ -107,7 +107,7 @@ These hold regardless of mode. Violations abort the dispatch with `Failure:`.
   A step's Verify and the other Self-check commands do not go through `run-tests`.
   When a verification command is the picked command (every `fix` run, a Restore-only fix, a step with no Verify, or a Verify equal to the picked line), the Self-Check does not run it again: the recorded `run-tests` run is its single run, and its exit fills both the `Self-check:` entry and `Tests:`.
   A `Report return:` that quotes a missing recorded run means the tree changed after the pick or the pick was skipped: run `test-command` again and run what it prints.
-- **Pipe every report through the script before you send it.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` with the picked command (the same string `run-tests` ran) on the report (write it to a `mktemp` file outside the repo) and repair until it exits 0.
+- **Pipe every report through the script before you send it.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate-report.py --test-cmd "<command>"` with the picked command (the same string `run-tests` ran) on the report (write it to a `mktemp` file outside the repo) and repair until it exits 0. Add `--simplify` when the dispatch carries a `Simplify:` line, and on a Report return whose quoted `Dropped:` is not `none`.
   An executor that cannot reach exit 0 returns a `Failure:` block.
   The bundled flow (no `Mode:` line) runs neither script.
 - **Always end with the mode's report block.** The `/goal` evaluator parses only the report from the parent transcript. No prose after the block.
@@ -138,11 +138,12 @@ The orchestrator and `/goal` evaluator parse these fields from the executor's re
 |---|---|
 | `Mode:` | Value: `fix`. |
 | `Step:` | Same as implement. |
-| `Iter:` | Fix-loop iteration received from orchestrator (1 to 3): the number of the validator pass whose findings this fix applies. |
+| `Iter:` | Fix-loop iteration received from orchestrator (1 to 4): the number of the validator pass whose findings this fix applies. |
 | `Findings:` | Count received: `B block, W warn, I info`. |
 | `Applied:` | Count of block+warn findings actually fixed. |
 | `Sites:` | The sites fixed for class findings (`scope: class`), as `path` or `path:line` entries, or `none` when no class finding was fixed. A site the executor could not fix goes in `Deferred:`, not here. |
 | `Deferred:` | `none` or `rule1: reason; rule2: reason` for must-fix findings you did not fix: one that would not fix without breaking tests, or one whose fix would break the plan step or a spec fence. A deferred finding is still open, so before pass 3 the orchestrator sends a confirm, and it carries the finding into the commit body and the notes file's `## Owner Items`. |
+| `Dropped:` | `none`, or each case a simplify round dropped as `<file>: <case>` entries separated by `; `. Anything but `none` is refused unless the round's dispatch carried `Simplify:`. |
 | `Tests:` | Command + exit `0` + result. Green mandatory. |
 | `Self-check:` | Same form as in the Implement-Report. |
 | `Known-defects:` | `none`, or each defect the executor knows of in its own work as `<file>: <what>` entries separated by semicolons. Anything but `none` means the report is not Ready, and `validate-report.py` refuses it (see "Per-mode additions", Report return). |
@@ -185,7 +186,7 @@ For `implement`, the return's report holds:
 | `TodoDelta:` | The first report's lines, unchanged. |
 | `Ready:`, `Blockers:` | As in the Implement-Report. |
 
-For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`, and holds:
+For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`, and holds:
 
 | Field | Value |
 |---|---|
@@ -193,6 +194,7 @@ For `fix`, the return's report repeats the first report's `Sites:`, `Deferred:`,
 | `Applied:` | `0`. |
 | `Sites:` | The first report's `Sites:`, repeated, because the orchestrator stores it as the round's class sites. |
 | `Deferred:` | The first report's `Deferred:` entries, repeated, plus its own as `<file>: <reason>` for a defect the executor found itself; `none` when both are empty. |
+| `Dropped:` | The first report's `Dropped:`, repeated. |
 | `Tests:`, `Self-check:`, `Known-defects:` | Fresh from this run; the script refuses the report if any of them still shows a defect. |
 | `Evidence-reruns:` | `none`. |
 | `Reproduced:` | The first report's `Reproduced:`, repeated, because the orchestrator routes the round on it. |
@@ -372,6 +374,12 @@ Numbered steps, run in order.
    One exception: a `Repeated class: <rule>` line in the dispatch means a finding repeats the `rule` of an earlier pass, so close that class in this round.
    Find every other instance of the same cause, fix them all, and name each one in `Sites:`, because the next pass may be the last.
    Report the sites you fixed in `Sites:`.
+   A dispatch with a `Simplify:` line (`Simplify: <rule>[, <rule>]`) changes what a fix may do for the findings it names.
+   For each of those findings the executor may restructure or delete code in the files the batch touched (the files of `git diff HEAD --name-only` plus the untracked paths, and no other file), and it prefers the version with fewer states and branches over another patch, even when the finding has a `suggested_fix`.
+   It may drop a case that neither spec.md nor the plan step names, when the code then fails safely and tells the user, and it lists each dropped case in `Dropped:` as `<file>: <case>`.
+   A case that spec.md or the plan step names is never dropped: defer the finding with the conflict as the reason.
+   A dispatch with no `Simplify:` line allows none of this, and its report reads `Dropped: none`.
+   A `Simplify:` line and a `Repeated class:` line never name the same rule.
    If the tests go red, fix forward within reason.
    If you cannot make them green within a handful of attempts on this finding, record it as deferred (rule and one-line reason in `Deferred:`) and continue with the next finding.
    Defer a finding the same way when its fix would break what the plan step says or a spec fence, with the conflict as the reason: never apply such a fix, and never leave the finding out of the report.
@@ -386,7 +394,7 @@ Numbered steps, run in order.
    Run `git rev-parse --abbrev-ref HEAD`.
    Abort on `main` or `master`.
    Echo the result.
-6. Pipe the report through `validate-report.py --test-cmd "<command>"` with the picked command, the last step before you send it, and repair until it exits 0 (a repair that edits the tree picks again and reruns step 4).
+6. Pipe the report through `validate-report.py --test-cmd "<command>"` with the picked command, the last step before you send it, and repair until it exits 0 (a repair that edits the tree picks again and reruns step 4). Add `--simplify` when the dispatch carries a `Simplify:` line, and on a Report return whose quoted `Dropped:` is not `none`.
    Emit the `Fix-Report` block.
    Do not commit.
    Do not push.
@@ -465,7 +473,8 @@ No session summary is written: the commit carries the work, the notes file when 
    Read `.ai-sessions/notes.md` when it exists.
    Write each finding of the dispatch's `Info findings:` block as a bullet under `## Owner Items`, in the shape "## Notes File (notes.md)" of `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` gives (`<file>[:<line>] (<rule>, <owner_reason>): <message>`), creating the file and the section when they are absent.
    A finding already a bullet there is skipped, matching on file, rule, and message (or on file, line, and rule when both carry a line); it still goes to the commit body.
-   A `<base>..<head>` pair line in the block (an unconfirmed delta) holds no finding: it goes in the commit body only and gets no bullet.
+   A `simplify-dropped` entry is written as an owner item like any other.
+   A `<base>..<head>` pair line in the block (an unconfirmed delta), and a line that starts `pass ` and holds `lines:` (a simplify round's line count), each holds no finding: it goes in the commit body only and gets no bullet.
    A lesson the batch learned that is novel and durable is one more owner item, with `owner_reason: decision` and a message that names the file to edit and the edit ("### Keeping a Lesson" in `session-management.md`); most batches add none.
    A batch with no new item does not touch the file.
    Any `Step: sweep` finalize removes each bullet the dispatch's `Dropped bullets:` list names from the file (the list is defined under "Per-mode additions", `finalize` with `Step: sweep`).
@@ -476,7 +485,7 @@ No session summary is written: the commit carries the work, the notes file when 
    The subject names the batch, and the body lists each step's title on its own line.
    For a follow-ups finalize on a clean tree, the subject is "Record final sweep follow-ups".
    If the dispatch prompt contained an `Info findings:` block, append each info finding's rule and message to the body, one per line.
-   A `<base>..<head>` pair line in that block goes in the commit body only.
+   A `<base>..<head>` pair line in that block, and a `pass ` line that holds `lines:`, go in the commit body only.
 5. Commit.
    Stage exactly these files, enumerated; do not use `git add -A`:
    - (a) Every code or test file modified or created during the batch.

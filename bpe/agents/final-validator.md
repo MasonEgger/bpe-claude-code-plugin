@@ -20,7 +20,7 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 ## When to invoke
 
 - **Sweep after the last batch.** Every todo item in scope (all of todo.md in full mode, the named section in section mode) is checked and committed; the orchestrator wants one whole-branch read before reporting the goal met.
-- **Re-check after sweep fixes.** An executor `mode=fix` pass addressed your earlier findings; the orchestrator dispatches you again with the next iteration number and the confirm fields (`Previous findings:`, `Fix delta:`, `Probes dir:`, `Class sites:`, and `Deferred:` when the executor left a finding open). A confirm follows "## Rounds" and does only what it says; the attack pass below is for iteration 1.
+- **Re-check after sweep fixes.** An executor `mode=fix` pass addressed your earlier findings; the orchestrator dispatches you again with the next iteration number and the confirm fields (`Previous findings:`, `Fix delta:`, `Probes dir:`, `Class sites:`, `Deferred:` when the executor left a finding open, and `Dropped:` when a simplify round dropped a case). A confirm follows "## Rounds" and does only what it says; the attack pass below is for iteration 1.
 
 ## Differences from bpe:validator
 
@@ -36,7 +36,7 @@ Follow validator.md's procedure, hard invariants, and output format exactly, wit
 
 ## Severity
 
-`info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. The one exception to grading shown, reachable wrong behavior `block` is `pre-existing-large`; `decision` is no exception. Full rule: protocol "## Severity guidance".
+`info` is only for what needs the owner, and every `info` finding carries `owner_reason` (`pre-existing-large`, `decision`, or `environment`). Every other defect is at least a `warn` when the run introduced it or its fix is small. A preference is not reported, and a suspicion you have not shown is probed or goes in `notes`. Shown, reachable wrong behavior is a `block`, with two exceptions: a harmless bug is a `warn` (it carries `harmless`), and `pre-existing-large` is `info`; `decision` is no exception. Full rule: protocol "## Severity guidance".
 
 ## Output
 

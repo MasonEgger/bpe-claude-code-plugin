@@ -27,8 +27,9 @@ The author uses it daily for work that is about half code and half non-code, and
 - A rule that more than one skill or agent depends on lives in exactly one reference file under `bpe/references/`, and skills and agents point at it instead of restating it.
 - An agent file holds the role, the hard invariants, which mode does what, and the report formats it emits; procedure lives in its protocol reference. Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 bytes so growth is noticed, and wording is never shortened to fit it.
 - Shipped frontmatter names models by family alias only (`opus`, `sonnet`, `haiku`), and nothing in the plugin pins a model ID or reads a per-user model setting; a skill or agent with no `model:` line runs on the model of the session that invokes or dispatches it.
-- The goal loop never edits `spec.md`: the executor and the validators are fenced out of it, and a spec change goes through a skill that shows a diff first, or is made by the owner.
-- No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`. A docs-only change does not bump the version.
+- The goal loop never edits `spec.md`: the executor and the validators are fenced out of it, and a spec change goes through a skill that writes it under the "Writing spec.md" rule, or is made by the owner. [D-0101]
+- No commit goes directly to `main`, and only the owner merges; a release is one branch and one squash-merged pull request, and bumps the patch version in `bpe/.claude-plugin/plugin.json`, or the minor version only on the owner's word, and a minor bump may be a version-only release. [D-0081] [D-0089]
+  A docs-only change does not bump the version.
 - `just check` is the gate (ruff check, ruff format --check, mypy --strict, pytest on Python 3.11 to 3.14), and a change to Python behavior is written test-first.
 - Wording a contract change retires goes into `tests/retired-phrases.txt`, and every hit under `bpe/`, `README.md`, and `CLAUDE.md` is fixed in the same change.
 - A run does not leave behind a defect it introduced, or a small one it found: it is fixed before the work is called done. Only a large pre-existing defect, a decision, or a tool that could not run is recorded for the owner, with its reason, and no skill files or proposes an issue for something the run could fix.
@@ -36,7 +37,7 @@ The author uses it daily for work that is about half code and half non-code, and
 - A hook prints nothing and exits 0 in a repo whose root has no 0.7-layout `spec.md`, and when it cannot run its check at all (no git, a missing checker, a crash).
 - No hook denies a tool call: a hook reports after the call, and only a Stop hook can hold a turn, once per failure.
 - A `check-artifacts.py` rule that compares exact strings is a hard failure and a rule that guesses is a warning; the only way past a hard spec rule is the legacy line, which is visible in the file.
-- A report or a findings block is accepted on a script's exit code (`validate-report.py`, `validate-findings.py`), never by reading it. [D-0012]
+- A report or a findings block is accepted on a script's exit code (`validate-report.py`, `validate-findings.py`), never by reading it. [D-0012] [D-0074]
 - An entry in `.ai-sessions/decisions.md` is never edited or deleted; a later decision supersedes it. [D-0012]
 - A gate goes only where a gap could lead to a wrong implementation; most rules stay prose, and no file that an agent must read or update grows with the size of the plugin. [D-0017]
 - Anything an agent must act on lives in a file in the working tree, in the place the agent already reads for that job; nothing an agent needs lives only in git history, which a squash merge or a deleted branch erases. [D-0025] [D-0031]
@@ -46,6 +47,10 @@ The author uses it daily for work that is about half code and half non-code, and
 - No shipped skill or agent collects lessons in a file: a lesson is kept only as a proposed edit to the file that acts on it, or in a goal run as an owner item. [D-0070]
 - The claim checker never edits the repo: it has no `Write` or `Edit` tool, it runs code only under the validators' probe rules, and the skill that dispatches it compares the tree id before and after each dispatch. [D-0058]
 - No `plan.md` is written to the repo root holding a claim about existing code that was neither verified against the code with evidence nor marked for the executor to check first. [D-0058]
+- A simplify round never drops a case that `spec.md` or the plan step names; that case goes to the owner. [D-0089]
+- A simplify round changes only files the batch touched. [D-0089]
+- Every simplify round is followed by a validator pass before its commit. [D-0086] [D-0089]
+- A skill overwrites `spec.md` without a question only when git holds the version it replaces. [D-0107]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -69,7 +74,7 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 **Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/eval/**, justfile, pyproject.toml
 
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057] [D-0069]
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057] [D-0069] [D-0093]
 The test command for a goal run here is `just check`, recorded above with the quick command and the paths that need the full one. [D-0040]
 A batch that changes only a test file or a fixture outside `tests/eval/` runs the quick command, and a break that shows on one Python version alone is caught by the final sweep's opening run. [D-0068]
 A `/bpe:goal` from 0.7.11 or earlier reads the manifest first and picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so there the `Test:` line of goal.md is corrected by hand.
@@ -104,6 +109,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - lean-records-0.7.11: no session summary per commit, one committed notes file per plan that the fold-in drains into the spec, an on-request retro, no archive directory or `accomplishment.md`, a frozen `lessons.md` with lessons kept as proposed edits, and a resync cleanup for older repos; implements #82; converged, 12 of 12
 - checked-plans-0.7.13: a cold `bpe:claim-checker` agent that checks a draft plan's claims about existing code before `plan.md` is written and the Goals entries a merge-mode brainstorm touches before its Q&A, the claim check protocol as the one home for the comparison of a Goals entry against the code, the `Check first:` sub-step for a claim nobody could verify, and the seeded claim eval; implements #87; converged, 9 of 9
 - retire-lessons-0.7.14: the lessons command and the frozen `lessons.md` format are gone, this repo's file is deleted, `/bpe:retrofit --resync` removes tracked `lessons.md` and `lessons-pruned.md` with the other old records and leaves an untracked one alone, and a lesson is still kept as a proposed edit; implements #89; converged, 4 of 4
+- simpler-fixes-0.7.15: a simplify round when a `block` or a harmless shown bug sits within three lines of the last fix, a simplify round and a pass 4 for any `block` at pass 3, a `warn` grade for a harmless shown bug, `goal-state.py near-delta`, the `Dropped:` field, a claim check of the folded entries at archive time, a spec write with no diff confirm when git holds the old version, a changed-units `/bpe:review spec`, the `harmless-bug` fixture, and the `simplify` and `pass4-block` loop scenarios; implements #83; converged, 13 of 13 [D-0073] [D-0092] [D-0094] [D-0102]
 
 **Upcoming:**
 - none
@@ -156,6 +162,12 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - A plan header line or a `check-artifacts.py` rule that proves the claims pass ran: a line the drafter writes proves nothing, and no script sees the dispatch; revisit if a plan reaches the repo root unchecked. [D-0059]
 - A seeded eval for the claim checker's `mode=spec`: the first fixture measures `mode=plan`, where the measured errors were; revisit if a drift check misses a mismatch.
 - A command that lists a repo's pending lesson edits (the lesson owner items in the notes file): the notes file and the `Needs you` list already show them; revisit if they are missed. [D-0071]
+- Cutting 0.8.0 as a version-only release: it waits for one real goal run and the live evals on 0.7.15. [D-0081]
+- Asking for the simplest design in implement mode, before any review: the measured failure was in fix rounds; revisit if first implementations keep drawing simplify rounds. [D-0090]
+- The validator proposing a simpler design at pass 1: pass 1 has no earlier fix to point at; revisit if pass-1 blocks keep tracing to one over-built piece. [D-0090]
+- Matching "same cause" by anything other than position in the last fix delta: position caught both blockers of the 2026-12-17 run; revisit if a caused finding lands more than three lines from the change. [D-0090]
+- An eval that scores how good a simplify suggestion is: revisit once live runs have simplify rounds to read. [D-0090]
+- Changed-only review for `plan.md`: a plan is read whole before a run; revisit if plan reviews get long. [D-0108]
 
 ## Goals
 
@@ -194,7 +206,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Scripts run as `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py`, answer with stdout and an exit code, and print problems to stderr.
 - A skill that changes something the user owns (an artifact, `.gitignore`, a GitHub issue, a handoff, `lessons.md`) shows what it will do and acts only on an explicit yes; nothing is moved, deleted, or dropped silently.
   The one exception is a skill's own working-file line in `.gitignore` (`commit-msg.md`, `.ai-sessions/retro/`, `.ai-sessions/decisions-pending.md`, and the vendoring settings file): `commit-message`, `session-summary`, `brainstorm`, and `retrofit` add it when it is missing and say so, with no question. [D-0065]
-- An edit to an existing `spec.md` is written as `spec.md` in a scratch directory, checked with `check-artifacts.py`, shown as `diff -u`, and moved into place only after the user confirms.
+  A second exception is `/bpe:plan --regen` with no notes file: the flag is the consent, and it deletes `plan.md` and `todo.md` with no question. [D-0110]
+- An edit to an existing `spec.md` is written as `spec.md` in a scratch directory, checked with `check-artifacts.py`, and moved into place with no question when git holds the version being replaced; otherwise it is shown as `diff -u` and moved only after the user confirms (the Spec Authoring entry holds the rule).
+  `/bpe:apply-review` is outside that path: it asks once before editing, edits `spec.md` in place, and runs `check-artifacts.py` on it afterwards, because the review file already holds each change the user approved. [D-0099]
 - Scratch files and JSON inputs go to a `mktemp` path outside the repo, so they never show as untracked files.
 - `commit-msg.md`, `goal.md`, `.ai-sessions/retro/`, `.ai-sessions/decisions-pending.md`, and `.claude/*.local.md` are gitignored working files and are never staged.
 - Timestamps in `.ai-sessions/` filenames come from `date +%Y%m%d-%H%M`, and the newest file is found by sorting filenames, not by modification time.
@@ -213,7 +227,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `/bpe:retrofit [--replace | --resync]` writes a spec for an existing project from the repo's own state.
   With no `spec.md` it runs in new-spec mode.
   With a `spec.md` and no flag it refuses, names both flags, and stops.
-  `--replace` runs new-spec mode and replaces the file only after the user confirms a diff, and its vendoring writes wait for that confirmation too; `--resync` reconciles the existing spec to the code in place.
+  `--replace` runs new-spec mode and replaces the file under the write rule below, and its vendoring writes follow the spec write; `--resync` reconciles the existing spec to the code in place.
 - Both skills, and `/bpe:plan`, can only be started by the user (`disable-model-invocation: true`), and all three carry no `model:` line and run on the session's model. [D-0063]
 - Both ask one question at a time.
   Before the main Q&A, the blindspot pass asks one starting-context question, then offers 3 to 5 unknown-unknowns framed as "you may want to consider".
@@ -251,8 +265,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - On a spec without the table, merge mode puts new goals into `## Goals` in place with no markers and suggests `/bpe:retrofit --resync`.
 - Saving: every mode writes the spec as `spec.md` inside a scratch directory and runs `check-artifacts.py` on it there. [D-0064]
   New-spec mode with no existing spec shows no diff and moves the file into place as soon as the check passes.
-  Merge mode, resync, and `/bpe:retrofit --replace` show `diff -u` and move it into place only after the user confirms.
-  A hard failure is fixed before the diff is shown; warnings are listed beside it.
+  Merge mode, resync, and `/bpe:retrofit --replace` move it into place under the write rule below.
+  A hard failure is fixed before the spec is written; warnings are listed with the summary of what changed.
 - Retrofit reads the repo before asking: `ls`, README.md, CLAUDE.md, the manifests, top-level module docstrings, the docs directory, the changelog or tags, and the public API.
   Its shortened Q&A covers the project goal, what exists against what is planned, tooling, and out of scope, skipping any topic the repo already answers.
   It builds Goals in stages: the Feature Status table is confirmed first, then the entries in groups of related features.
@@ -262,7 +276,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Resync reports the spec's size and, past 128 KB, offers to move the longest entries' detail into linked files.
   It never touches `plan.md` or `todo.md`.
 - Resync's structure migration maps old sections onto the canonical nine and never drops content silently.
-  Dated addenda, work packages, and research notes move to `.ai-sessions/<slug>/` or `.ai-sessions/research/`, with one confirmation per section, and nothing moves until the spec diff is confirmed.
+  Dated addenda, work packages, and research notes move to `.ai-sessions/<slug>/` or `.ai-sessions/research/`, with one confirmation per section, and nothing moves until the spec is written.
   A missing `## Starting context` is asked for and recorded under a lead line, `Recorded YYYY-MM-DD, when <occasion>, in answer to "<the question>":`, followed by the answer verbatim.
   A spec with no table, or with phase-, release-, or issue-named Goals subsections, gets an offer to rebuild Goals into entries.
 - Vendoring runs only for a shared repo: `gh repo view` reports `isPrivate` false, or, without `gh`, the repo has a LICENSE plus a remote on a public host.
@@ -284,11 +298,11 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A spec without the table that passes (a legacy spec, or a pre-0.7 spec) gets the earlier merge behavior, new goals written into Goals in place with no markers, and a suggestion to resync.
 - `/bpe:retrofit --resync`, on a spec that fails the checker, shows the failure lines and offers two repairs: rebuild Goals into entries and add the missing sections, or add the legacy line.
   The legacy repair also restores the canonical section order when `spec-section-order` is among the failures, since that rule stays hard under the line, and a rebuild into entries removes the legacy line in the same diff.
-  The legacy line is added only on the user's choice, through the scratch, check, diff, and confirm path, and no other skill ever adds it.
+  The legacy line is added only on the user's choice, through the same scratch and check path, and no other skill ever adds it.
 - `/bpe:brainstorm` and `/bpe:retrofit` never write the legacy line into a spec they create.
 - Known gap: the Vendoring procedure, the recording of decisions, and the tool discovery pass with its single confirm are defined in `bpe/skills/brainstorm/SKILL.md`, and `/bpe:retrofit` points at that skill file, where the Invariants ask for a reference under `bpe/references/`; no issue tracks it yet. [D-0062] [D-0066]
 
-- `/bpe:brainstorm`, and the Q&A of `/bpe:retrofit`, record each answer the user gives, when it is given, in `.ai-sessions/decisions-pending.md`, a gitignored working file, and move the entries into `.ai-sessions/decisions.md`, a committed file that is only ever appended to, in the same step that writes the confirmed spec. [D-0008] [D-0014]
+- `/bpe:brainstorm`, and the Q&A of `/bpe:retrofit`, record each answer the user gives, when it is given, in `.ai-sessions/decisions-pending.md`, a gitignored working file, and move the entries into `.ai-sessions/decisions.md`, a committed file that is only ever appended to, in the same step that writes the spec. [D-0008] [D-0014]
   In new-spec mode there is no diff to confirm, so that step runs as soon as the scratch check passes.
   So the committed file never holds an id the spec does not settle: a session that is abandoned, or whose diff is declined, leaves only the pending file, and the next run offers to resume from it or discard it.
   The skill adds `.ai-sessions/decisions-pending.md` to `.gitignore` when the line is missing, and says so.
@@ -298,7 +312,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - The spec sentence that states a decision ends with its id in square brackets, a sentence may carry several ids, and a decision that leaves the spec unchanged is cited on the sentence it confirmed. [D-0008]
   The spec a skill saves cites every id the session added that no later entry supersedes or withdraws.
   The fold-in, resync, and merge mode keep the tags on the sentences they rewrite.
-  When a rewrite drops a decision, the diff names the id, and on the user's confirmation the skill appends an entry with a `Withdraws:` line and the reason; that entry settles the id and needs no tag itself. [D-0014]
+  When a rewrite drops a decision, the summary names the id, and in the step that writes the spec the skill appends an entry with a `Withdraws:` line and the reason; that entry settles the id and needs no tag itself. [D-0014]
   The plan fold-in stops instead, and tells the user to resume or discard the pending session, when `.ai-sessions/decisions-pending.md` exists and a tagged decision would be dropped.
 - This repo's `.ai-sessions/decisions.md` starts with the eighteen decisions of the brainstorm of 2026-12-12, its review on 2026-12-13, and the owner's rulings during and after the run, `D-0001` to `D-0018`, written by hand because the 0.7.9 skill records none; decisions from earlier releases are not backfilled. [D-0009]
 
@@ -320,7 +334,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 - Merge-mode `/bpe:brainstorm`, on a spec with a Feature Status table, runs a drift check before the Q&A: it names the Goals entries the idea touches, shows the user that list to correct, and dispatches `bpe:claim-checker` in `mode=spec` on those entries plus each `## Invariants` bullet and each `### Rules Every Feature Follows` bullet the change leans on. [D-0048] [D-0052]
   The drift check has no flag and is never skipped on such a spec, and it does not run on a spec with no table. [D-0056] [D-0060]
-  An entry the Q&A pulls in later is checked by one more dispatch before the diff is shown, and the rest of the spec is left to `/bpe:retrofit --resync`. [D-0048]
+  An entry the Q&A pulls in later is checked by one more dispatch before the spec is written, and the rest of the spec is left to `/bpe:retrofit --resync`. [D-0048]
 - Each mismatch the checker reports is put to the user before the Q&A, one at a time, with its evidence (the file and line, or the command and what it printed), and the user says which side is right. [D-0049]
   When the spec is wrong, the entry is corrected in the run's diff as current behavior, with no `Planned` prefix. [D-0049]
   When the code is wrong, the entry gets a `Known gap:` sentence that names the issue the user gives or says that no issue tracks it yet, or a `Planned (ITEM):` sentence when the user folds the fix into the change. [D-0049]
@@ -328,6 +342,12 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A claim the checker could not verify is listed for the user and changes nothing in the spec unless the user says so.
 - The comparison of a Goals entry against the code is stated once, in `bpe/references/claim-check-protocol.md`, and `/bpe:retrofit --resync`, the brainstorm drift check, and the checker's `mode=spec` all point at it instead of restating it. [D-0052] [D-0060]
   Resync still runs that comparison in its own session, over every entry, and dispatches no checker.
+- A skill that edits an existing `spec.md` writes a scratch copy and checks it, and on exit 0 moves it into place with no question when git holds the version being replaced (`git status --porcelain --ignored -- spec.md` exits 0 and prints nothing, so `spec.md` is tracked, not ignored, and has no uncommitted changes); otherwise it shows `diff -u` and asks one yes/no. [D-0101] [D-0104] [D-0107]
+  "## Writing spec.md" in `bpe/references/session-management.md` is the one statement of the rule, and the plan skill's two spec writes and the `/bpe:init` write follow it too.
+  This covers merge-mode `/bpe:brainstorm`, `/bpe:retrofit --resync` and `--replace`, the `/bpe:gh-issue` plan route, and the archive fold-in of `/bpe:plan`. [D-0107]
+  The pending decisions, and any entry with a `Withdraws:` line, are appended to `.ai-sessions/decisions.md` in the step that moves the spec. [D-0107]
+  The skill then prints what changed and recommends `/bpe:review spec`, and never starts it. [D-0101] [D-0107]
+  Four things still wait for a yes: resync's removal of old records, resync moving an addendum section, each vendored-file refresh, and adding the legacy line. [D-0107]
 
 ### Planning
 
@@ -356,7 +376,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Pass 2 dispatches `bpe:cheap-research` for marketplace skills and public plugins, on by default.
   `--no-discover` skips Pass 2, and so does an already populated `## External tool candidates` section, whose cached list is reused.
 - Pass 2 results go into `spec.md` under `## External tool candidates`, created directly after `## Available tooling`, one `<name> :: <note> :: <source>` line each.
-  The write takes the scratch, check, `diff -u`, confirm path; on a no, the candidates are used for that run only.
+  The write takes the scratch and check path and the write rule of Spec Authoring; on a no to a shown diff, the candidates are used for that run only.
   A `no relevant results` return caches nothing.
   A returned entry goes into a Tools block only when it plausibly applies to that section, and the skill never adds a tool name the agent did not cite.
 - Each section declares a `**Tools:**` block immediately under its heading, with the sub-fields `Skills`, `MCPs`, and `Linters`, each comma-separated and a literal `none` when empty.
@@ -381,7 +401,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A spec with no `## Roadmap / phase log` is skipped with a message, and the section is not added.
 - The fold-in runs only for a converged plan on a spec whose Goals has the table.
   It removes the item's `Planned (ITEM):` prefixes, corrects the entries to what was built, updates the Feature Status row, removes the item from `**Upcoming:**`, and updates any `Known gap:` the item covered.
-  It writes through the scratch, check, `diff -u`, confirm path; on a decline it tells the user Goals still carries the Planned sentences.
+  It writes the spec under the write rule of Spec Authoring; on a declined diff of a spec with uncommitted changes it tells the user Goals still carries the Planned sentences.
 - Known gap: a step's RED phase lists test scenarios the plan writer chooses, and nothing ties them to a checked list of acceptance cases taken from the spec, tracked in #68 (deferred).
 - `plan` carries no `model:` line and runs on the session's model.
 - `/bpe:plan` runs `check-artifacts.py` on `spec.md` before it reads Goals and stops on exit 1, printing the failure lines and naming `/bpe:retrofit --resync` as the fix.
@@ -389,13 +409,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 - The Archive routine writes no archive directory and no `accomplishment.md`. [D-0026]
   It asks for the slug, appends `- <slug>: <one-line summary>` to `**Shipped:**` for a converged plan, runs the fold-in, and then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md`.
-  Nothing is deleted until the user confirms the spec diff, and a declined diff leaves all three files in place.
+  Nothing is deleted before the spec is written, and a declined diff leaves all three files in place.
   The archives that exist keep their `accomplishment.md` and `spec-package.md`, because this spec cites them and they hold the decisions made before `decisions.md` existed.
 - The fold-in reads `.ai-sessions/notes.md` when it exists and drains it into the spec. [D-0024] [D-0025]
   Each deviation corrects the Goals entry it concerns.
   Each owner item becomes a `Known gap:` sentence in its entry, a `**Deferred:**` line, or is dropped, by the user's call, and the skill proposes one of the three for each.
-  Beside the diff the skill lists every notes entry with where it went, so no entry is lost between the file and the spec.
-  A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the same diff before the files are deleted.
+  The skill lists every notes entry with where it went, so no entry is lost between the file and the spec.
+  A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the same spec write before the files are deleted.
   On a spec with no Feature Status table the fold-in is skipped, so the skill lists every notes entry and deletes the notes file only on an explicit yes after that list.
   A declined slug, a fold-in stopped on a pending decisions file, and a declined diff end the routine and the skill, even with `--regen`, and delete nothing.
 - The end-of-goal archive prompt leaves `/bpe:session-summary`: the orchestrator's closing message names `/bpe:plan --archive` as the next step, after the `Needs you` list, and asks nothing.
@@ -412,11 +432,20 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A claim that is still false after the confirm pass is shown to the user with its evidence, one at a time, before `plan.md` is written, and the user corrects the step or it gets the check-first sub-step. [D-0055]
 - A claim the checker could not verify is put to the user, one at a time, before `plan.md` is written; the user settles it, or says they cannot, and then the step gets a first sub-step that reads `Check first: <claim>`. [D-0047] [D-0060]
   A `Check first:` sub-step tells the executor to verify the claim before any edit, to build against what the code does when the claim is false, and to record a deviation in the notes file. [D-0047] [D-0060]
-- When a false claim traces to `spec.md` (a built sentence in an entry the plan builds on, or a `Planned (ITEM):` sentence that assumes something untrue about existing code), the skill shows the user the sentence and the evidence, and on a yes corrects the spec through the scratch, check, `diff -u`, confirm path and finishes the plan from the corrected text. [D-0050]
+- When a false claim traces to `spec.md` (a built sentence in an entry the plan builds on, or a `Planned (ITEM):` sentence that assumes something untrue about existing code), the skill shows the user the sentence and the evidence, and on a yes corrects the spec under the write rule of Spec Authoring and finishes the plan from the corrected text. [D-0050]
   A correction that would change what the item is meant to build, and not only a fact about existing code, stops the skill, writes no `plan.md`, and names `/bpe:brainstorm`. [D-0050]
   A no to the correction stops the skill the same way, because it says the code may be the wrong side.
 - After the pass the draft is moved to the repo root, and `todo.md` is rendered and both files are checked as before.
   The closing message says how many steps were checked, how many claims were found false and fixed, and how many steps carry a `Check first:` sub-step; `plan.md` records nothing about the pass beyond those sub-steps.
+- After the fold-in is built in the scratch spec and before the spec is written, `/bpe:plan --archive` dispatches `bpe:claim-checker` in `mode=spec` on the scratch spec, for a converged plan and for one that did not converge, and no flag skips it. [D-0094] [D-0098] [D-0100]
+  The entries it names are those that held the item's `Planned (ITEM):` sentences or took a deviation, plus each entry whose Feature Status row names, in its Docs or Code cell, a file the branch changed or a directory above one; the changed files are those of `git diff --name-only` against `goal-state.py base`, and with no base only the first group is checked. [D-0096] [D-0100]
+  Each mismatch is put to the user as one question with its evidence: on "spec wrong" the sentence is rewritten in the scratch spec, on "code wrong" the entry gets a `Known gap:` sentence, and nothing is rewritten without its own yes; each sentence the checker could not verify is listed. [D-0097]
+  For a plan that did not converge, a `Planned (ITEM):` sentence the code has already built is reported as built. [D-0098]
+  The skill compares the tree id before and after the dispatch, and a checker that fails twice stops the archive with nothing written and nothing deleted. [D-0100]
+  The fold-in rewrites each sentence the item's behavior replaces, and never leaves the old sentence beside the new one. [D-0100]
+  Wording tests cover the archive check, and no eval measures it. [D-0100]
+- The archive shows no diff to confirm: after its questions it writes the spec, deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md`, and recommends `/bpe:review spec`. [D-0103]
+  It refuses before any question when `plan.md`, `todo.md`, or the notes file has uncommitted changes, because git could not bring those back, and a `spec.md` with uncommitted changes still gets the diff and one yes/no. [D-0103] [D-0104]
 
 ### Artifact Checks and Rendering
 
@@ -574,10 +603,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A validator pass runs cold, unless the section's Tools block is `none`, in which case the batch goes straight to finalize.
   Fix and finalize go to the same warm executor through `SendMessage`.
 - A warm continuation falls back to a cold dispatch in the same mode, with no tree reset, on a `SendMessage` error, a missing report block, or `Failure: context exhausted`.
-- A batch gets at most three validator passes.
-  Pass 1 is the review and the only hunt.
+- Pass 1 is the review and the only hunt.
   Pass 2 is a confirm and runs only when a fix delta was not confined.
-  Pass 3 is the last confirm.
   No counter or tally of findings decides whether another pass runs.
 - Verdicts:
   `clean` or info-only finalizes.
@@ -585,15 +612,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The delta check follows only where its answer decides the path: after a fix for a `warn` verdict at pass 1 or 2 whose Fix-Report says `Reproduced: none` and `Deferred: none`.
   A fix for a `block` verdict goes to the confirm with no check, and so does a `warn` round at pass 1 or 2 whose Fix-Report names a rule in `Reproduced:` or defers a must-fix finding.
   A `block` at pass 2 gets a fix round and then pass 3.
-  A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
-  A `block` at pass 3 stops the run.
 - A fix round fixes only the findings it received and the sites their class findings list; it never applies an `info` finding.
-  The exception is a repeated class: when a `block` or `warn` finding at pass 2 or 3 carries the `rule` of a finding from an earlier pass of the batch, the fix dispatch carries a `Repeated class: <rule>` line, and the executor finds and fixes every other instance of that cause and names each in `Sites:`.
+  The exception is a repeated class: when a `block` or `warn` finding at pass 2, 3, or 4 carries the `rule` of a finding from an earlier pass of the batch, the fix dispatch carries a `Repeated class: <rule>` line, and the executor finds and fixes every other instance of that cause and names each in `Sites:`.
 - `goal-state.py delta <base> <head> --findings <block> --bound 40` calls a fix confined when the block has no `block` finding, every changed file is named by a finding (its `file`, or the path part of an entry in its `sites`) or is a test path, the fix changed at least one file, and the delta changes 40 lines or fewer (a binary file counts as over the bound).
   `Delta: none` is never confined.
   A confined fix finalizes with no confirm, and its `<base>..<head>` pair goes on `unconfirmed_deltas` for the final sweep.
   In step mode no delta is confined, so every fix gets a confirm.
-- A confirm dispatch carries `Previous findings:`, `Fix delta:`, `Probes dir:`, and `Class sites:`.
+- A confirm dispatch carries `Previous findings:`, `Fix delta:`, `Probes dir:`, `Class sites:`, and `Deferred:` (the state's `deferred`, left out when it is `none` or absent). [D-0076]
   `Fix delta:` comes from the state's `fix_delta`, where every passing Fix-Report's `Delta:` is recorded, so a cold confirm in a fresh context carries it too; it is left out when the value is `none`.
 - An Implement-Report or Fix-Report whose `Self-check:` line shows a non-zero exit goes back once to the same agent as that turn's dispatch, with a `Self-check return:` line.
   A second non-zero exit is a Failure.
@@ -606,10 +631,12 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   `untracked-only` keeps the findings, and the next executor dispatch starts with a `Delete:` line listing the added paths.
   `batch-files` voids the pass: a `mode=fix` with a `Restore:` line restores the paths from the recorded tree, then the validator runs again once with the same `iter`.
   `repo-state` (HEAD, the real index, the stash count, or the worktree count changed), a second violation in one batch, or a `compare` exit 1 is a Failure.
-- Each validated block is saved as `<git-dir>/bpe/findings-<batch>-<iter>.json` and checked with `goal-state.py check-block`.
+- Each validated block is saved as `.ai-sessions/goal/findings-<batch>-<iter>.json` and checked with `goal-state.py check-block`.
   A stale block (its `tree` differs from the snapshot's) or an untied one (it has no `tree`) is dropped and the validator runs again once; a second stale block is a Failure.
-- The state file is `<git-dir>/bpe/goal-state.json`, written atomically by `goal-state.py` (subcommands `tree`, `snapshot`, `compare`, `path`, `show`, `set`, `append`, `start-batch`, `run-tests`, `check-block`, `delta`, `base`, `test-command`).
-  Batch-scoped keys are `batch`, `iter`, `executor_id`, `probes_dir`, `class_sites`, `tuple`, `fix_delta`, `deferred`, and `reportless_validator`; `start-batch <name>` clears them and sets `iter` to 0 (it also clears `validator_ids`, which nothing writes any more, from an old state file).
+- The state file is `.ai-sessions/goal/goal-state.json`, written atomically by `goal-state.py` (subcommands `tree`, `snapshot`, `compare`, `path`, `show`, `set`, `append`, `start-batch`, `run-tests`, `check-block`, `delta`, `near-delta`, `base`, `test-command`).
+  The first write puts a `.gitignore` in `.ai-sessions/goal/` that ignores everything in it, so the loop's files never show in `git status`, never enter a tree id, and survive the `git clean -fd` of an interrupted batch, and the repo's own `.gitignore` needs no line. [D-0111]
+  The plugin keeps no file of its own inside the git directory. [D-0111]
+  Batch-scoped keys are `batch`, `iter`, `executor_id`, `probes_dir`, `class_sites`, `tuple`, `fix_delta`, `deferred`, `reportless_validator`, `test_runs`, `dropped`, and `simplify_lines`; `start-batch <name>` clears them and sets `iter` to 0 (it also clears `validator_ids`, which nothing writes any more, from an old state file). [D-0078]
   `check-block` appends a fresh block's absolute `probes_dir` to the list, the sweep's included, so the orchestrator never records it by hand.
   The run-scoped `unconfirmed_deltas` and `mode` survive `start-batch` and `/clear`.
   `goal-state.py` exits 0 for an answer or `same`, 1 for an error, and 2 for a mismatch, a stale block, or an untied block.
@@ -625,7 +652,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - When the finalize test run fails before pass 3, the orchestrator sets `iter` to `iter`+1, builds a one-finding `block` block (`rule: finalize-test-failure`) with that pass number, saves it as `findings-<batch>-<iter>.json` without `check-block` (no validator made it and it names no tree), and sends it to `mode=fix`, and a confirm follows.
   After pass 2 that fix is the last round and finalizes unconfirmed with `Last verdict: warn`.
   In a `Tools: none` batch the block takes pass 3, gets one fix round, and finalizes with `Last verdict: none`.
-  A red finalize after pass 3, or a finalize Failure that is not a test failure, stops the run.
+  A red finalize after pass 3 or pass 4, or a finalize Failure that is not a test failure, stops the run.
 - `info` findings never start a fix round.
   Every `info` finding from the batch's passes reaches finalize as an `Info findings:` block and lands in the commit body and the notes file's `## Owner Items` section; an unconfirmed `<base>..<head>` pair goes in the commit body only.
 - A cold dispatch that ends with no report block counts as an interruption.
@@ -641,7 +668,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The user ends a stop, with `/goal clear` or an instruction to continue; when the stop hook re-prompts, the orchestrator repeats the same block and does nothing else.
   `/goal clear` leaves the state file alone, so the next `/goal @goal.md` resumes the run.
   No clause in `goal.md` counts a stop as met: in the 2026-12-09 loop eval the `/goal` evaluator rejected a RESUME stop 9 of 9 times, and the stopped headless run ended on Claude Code's cap of 9 consecutive stop-hook blocks (`.ai-sessions/research/loop-eval-0.7.6.md`).
-  The user resolves every stop: a pass-3 `block`, a tree-check violation, a `compare` error, a second stale block, a second validator on one pass that ends with no report, a structurally malformed block, a second cap failure, a validator `Failure:`, a second non-zero `Self-check:`, an executor Failure in implement or fix, a finalize Failure that is not a test failure, a failed finalize verification, a red finalize after pass 3, a pass-3 `block` in the sweep, the 50-completion cap, and a run on `main` or `master`.
+  The user resolves every stop, and the "## Stops" table of `bpe/references/validator-protocol.md` is the full list; the only stop the review loop itself produces is a `block` at pass 4.
 - The RESUME block tells the user to fix the root cause, clean the tree, check off items finished by hand, and commit any manual or plan edits first, because a fresh `/goal @goal.md` skips pre-flight and resets any dirty tree.
   The user then reruns `/goal @goal.md`, which resumes from the state file.
 - After 50 successful step completions in the current context the orchestrator stops with "dispatch cap reached" and RESUME; a resume starts a new count.
@@ -652,7 +679,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   It returns an `Implement-Report:` (Mode, Batch, Step, Files, Tests, Self-check, Tree, TodoDelta, Ready `for validation`, Blockers).
 - Executor `fix` mode checks the findings block with `validate-findings.py` and applies a proven patch only when its SHA-256 matches.
   Findings it cannot fix go in `Deferred:`.
-  It records tree ids before its first edit and after its last, and returns a `Fix-Report:` (Mode, Step, Iter, Findings, Applied, Sites, Deferred, Tests, Self-check, Evidence-reruns, Reproduced, Delta, Tree, Ready `for re-validation`, Blockers).
+  It records tree ids before its first edit and after its last, and returns a `Fix-Report:` (Mode, Step, Iter, Findings, Applied, Sites, Deferred, Dropped, Tests, Self-check, Known-defects, Evidence-reruns, Reproduced, Delta, Tree, Ready `for re-validation`, Blockers).
   It writes and runs every test the findings ask for before the round's first edit, and lists in `Reproduced:` the rule of each finding whose test failed there.
   A finding whose fix would break the plan step or a spec fence is deferred with the conflict as the reason, never applied and never left out.
 - Executor `finalize` mode runs the tests once more, writes the batch's owner items to the notes file, and writes no session summary.
@@ -664,7 +691,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A dispatch with no `Mode:` line runs the bundled implement-then-finalize flow with no validator and no `Last verdict:` guard.
 - `bpe/agents/step-executor.md` holds the role, the hard invariants, which mode does what, and the report templates, and points at `step-executor-protocol.md` ("### Implement Procedure", "### Fix Procedure", and "### Finalize Procedure") for procedure.
 - `just loop-eval` (`tests/eval/run_loop_eval.py`, development only, not part of `just check`) runs the loop headless in full mode on a scratch copy of `bpe/` whose validator is a stand-in that returns canned findings.
-  Its ten scenarios are a pass-3 `warn` that finalizes (`pass3-warn`), a pass-3 `block` that stops with RESUME (`pass3-block`), a confined fix that finalizes unconfirmed (`confined`), a red finalize that recovers (`red-finalize`), a sweep fix pass (`sweep-fix`), a validator that ends with no report once (`reportless`), a stand-in that leaves an untracked file (`tree-violation`), a second, fresh session after the pass-3 stop (`resume`), a `warn` the scratch plan forbids fixing (`deferred`), and an owner item that reaches the closing list (`owner-item`).
+  Its ten scenarios are a pass-3 `warn` that finalizes (`pass3-warn`), a pass-3 `block` that gets a simplify round and a pass-4 `block` that stops with RESUME (`pass4-block`), a confined fix that finalizes unconfirmed (`confined`), a red finalize that recovers (`red-finalize`), a sweep fix pass (`sweep-fix`), a validator that ends with no report once (`reportless`), a stand-in that leaves an untracked file (`tree-violation`), a second, fresh session after the pass-4 stop (`resume`), a `warn` the scratch plan forbids fixing (`deferred`), and an owner item that reaches the closing list (`owner-item`).
   All ten took their paths on the first live run on opus on 2026-12-12 (`.ai-sessions/research/loop-eval-0.7.9.md`); the first nine also took theirs in live runs on 2026-12-10 and 2026-12-11 (`.ai-sessions/research/loop-eval-0.7.7.md`).
   A scenario counts as reached only when the transcript shows its path: the verdicts, the delta checks, fix deltas that changed the tree (or, for `deferred`, did not), the red test output, and the scenario's own marks.
   Every scratch plan but `deferred`'s is silent on what the canned findings ask for: a plan that forbids it makes executors decline the fix, which is the path `deferred` takes on purpose.
@@ -673,10 +700,10 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - Known gap: apart from the report check and the findings check, the playbook's rules (one dispatch at a time, finalize verification, the stops) are enforced only by the orchestrator following prose; the rule audit names the ones that would earn a gate (`.ai-sessions/research/rule-audit-0.7.10.md`).
 - The Mermaid diagram of the loop in `bpe/README.md` renders with the Mermaid CLI; it was rendered on 2026-12-10 and needed no change.
 - Known gap: the executor sees a class rule only in a fix round's findings block, so a later implement dispatch is not told about a class an earlier batch fixed, tracked in #68 (deferred).
-- The playbook asks the orchestrator only for bookkeeping that a script records or a later step reads: it never records a validator's agent id or a probes directory by hand, it reads the state and the branch with one `show` call when a context starts, and it runs no delta check whose answer nothing uses (after a `block` verdict, or after a pass-3 fix).
+- The playbook asks the orchestrator only for bookkeeping that a script records or a later step reads: it never records a probes directory by hand, it holds a validator's agent id only for a length-cap resend within the pass and never in the state file, it reads the state and the branch with one `show` call when a context starts, and it runs no delta check whose answer nothing uses (after a `block` verdict, or after a pass-3 fix). [D-0077]
 - A notice that an agent is waiting on its own background work is neither a report nor an interruption, and neither is a completion notice for a report already read.
   A report that arrives from an agent with nothing outstanding to it is a repeat: the orchestrator stops that agent with `TaskStop` and dispatches cold if the batch needs another mode; a reply to a Self-check return or a length-cap resend is never a repeat.
-- A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` with `owner_reason: decision` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`, and one still open at pass 3 stops the run); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block as an owner item with `owner_reason: decision`, so the commit body and the Follow-Ups record it.
+- A fix round that leaves a finding open is never confined: `goal-state.py delta` answers "not confined" for a fix that changed nothing, and a `warn` round at pass 1 or 2 whose Fix-Report defers a must-fix finding goes to the confirm; the confirm receives the executor's `Deferred:` line (kept in the state file as `deferred`) and rules on it, regrading a deferred `warn` to `info` with `owner_reason: decision` when the executor's reason holds and never regrading a `block` (a deferred `block` comes back as a `block`); and a finding still deferred when the batch finalizes with no pass after its last fix round rides into the finalize dispatch's `Info findings:` block as an owner item with `owner_reason: decision`, so the commit body and the Follow-Ups record it.
 - The playbook's RESUME text says that Claude Code's cap of 9 consecutive stop-hook blocks is what ends a stopped headless run.
 - No finding is parked that the run could fix: a finding with a one-line `suggested_fix` is a `warn` and takes the fix path every `warn` takes (a fix round, then the delta check or the confirm).
   An `info` finding never starts a fix round and is never applied, because by definition it needs the owner.
@@ -754,7 +781,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `/bpe:goal` records the run's mode with `goal-state.py set mode=<mode>` when it renders `goal.md`; `mode` is run-scoped, survives `start-batch`, and `show` prints it. [D-0045]
   A step-mode run uses the full command for every dispatch, because it has no sweep. [D-0038]
 - The final sweep opens with the full command: after `start-batch sweep` and before the pass-1 dispatch, the orchestrator runs it through `goal-state.py run-tests`. [D-0035] [D-0037]
-  On a non-zero exit the orchestrator builds a one-finding `block` block with `rule: full-test-failure`, as it builds the `finalize-test-failure` block, saves it as `findings-sweep-0.json` without `check-block`, and sends a cold `mode=fix` with it before pass 1; the block uses none of the sweep's three passes. [D-0037] [D-0045]
+  On a non-zero exit the orchestrator builds a one-finding `block` block with `rule: full-test-failure`, as it builds the `finalize-test-failure` block, saves it as `findings-sweep-0.json` without `check-block`, and sends a cold `mode=fix` with it before pass 1; the block uses none of the sweep's passes. [D-0037] [D-0045]
   The block's `iter` field is 1, because `validate-findings.py` refuses a smaller number.
   An opening fix that ends with no report is not resent: `start-batch sweep` clears the snapshot `compare` would read, so the sweep reruns from pass 1, opening run included.
   Pass 1 then reviews the branch diff with that fix in it, and the fix lands in the "Apply final sweep fixes" commit; an executor that cannot get the full command to exit 0 returns a `Failure:` block, which stops the run. [D-0037]
@@ -762,17 +789,47 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `just loop-eval` has a twelfth scenario, `full-only-break`: the scratch spec names a quick command and full-command paths, the batch touches none of those paths and finalizes on the quick command, and the full command fails. [D-0044]
   The full-only check sits beside the test wrapper, outside the scratch project, and compares `docs/INDEX.txt` with the id of the committed `docs/limits.txt`, so it passes while the batch is uncommitted, even when an executor runs it, and fails once the batch is committed; the opening fix updates `docs/INDEX.txt`, which the scratch plan is silent on.
   It counts as reached when the transcript shows a `run-tests` call with the quick command in the batch, a red `run-tests` call with the full command before the sweep's first validator dispatch, a fix dispatch that carries the `full-test-failure` block, and a sweep that ends with the fixes commit. [D-0044]
-  The check reads the `run-tests` calls of the batch's and the sweep's executors, and counts any call that is not the full command as the quick run.
+  The check reads the `run-tests` calls of the batch's and the sweep's executors, and the command on the `Tests:` line of their reports, and counts any that is not the full command as the quick run.
   It takes the opening run's exit from the record `run-tests` wrote in the scratch state file, because a tool result shows only the exit of the last command of its call.
 - On 2026-12-20 a live run on opus reached the eleven earlier scenarios on the first run (`.ai-sessions/research/loop-eval-0.7.12.md`).
   `full-only-break` stopped in its first form, because the implement executor found the full-only check in the project, ran it, and returned a Failure; the scenario was reworked, and its rerun took the whole path: a quick-command batch, a red opening run, the `full-test-failure` fix, and the fixes commit.
   The harness printed that rerun as not reached until its reader took the opening run's exit from the state file, and the same transcripts then read as reached.
-- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has not printed `yes` from a live run of its own (`.ai-sessions/research/loop-eval-0.7.12.md`).
+- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has read as reached only from saved transcripts, never from a live run's own printout, because an executor can read the full-only check from the dispatch's `Test:` line and satisfy it inside the batch (`.ai-sessions/research/loop-eval-0.7.15.md`).
+- A batch gets at most four validator passes: pass 3 is a confirm, and pass 4 is the last confirm and runs only after a simplify round at pass 3. [D-0083] [D-0086]
+  A simplify round is one fix round whose dispatch carries a `Simplify: <rule>` line naming each finding that starts it; it adds no dispatch and no pass of its own. [D-0085]
+  Every `block` at pass 3 starts a simplify round, wherever the finding sits, and pass 4 follows; a `block` at pass 4 stops the run. [D-0083]
+  At pass 2 or 3 a `block`, or a `warn` that carries `harmless`, starts a simplify round when it sits within three lines of a change the last fix made; any other `warn` gets a plain fix round, and nothing simplifies at pass 1 or at pass 4. [D-0085] [D-0086]
+  A simplify round at pass 2 does not use up the one at pass 3. [D-0083]
+  Every simplify round goes to the next pass with no delta check and is never confined, so a `warn` that starts one at pass 3 gets pass 4; a `warn` at pass 3 that starts none still gets one fix round and finalizes, and a `warn` at pass 4 gets one plain fix round and finalizes. [D-0086]
+  A deferred `block` still open at pass 3 gets the simplify round like any other `block`, and one still open at pass 4 stops the run. [D-0083]
+- `goal-state.py near-delta <base> <head> [--findings <block>]` only reads: its first line is `lines: +A -R`, the lines the pair's diff adds and removes, and with `--findings` it then prints one line, `<severity> <rule> <file>:<line>`, for each `block` finding, and each `warn` finding with `harmless`, whose `file` and `line` fall inside a hunk of `git diff -U3 <base> <head>`, and `unknown <severity> <rule> <file>` for such a finding with no `line`. [D-0091]
+  It pins the diff against the user's git configuration and environment (color, external diff tools, prefixes, hunk context, `GIT_DIFF_OPTS`), decodes the quoted paths git prints, and reads a file that is not UTF-8 without failing.
+  It exits 0 for an answer and 1 with a message on stderr on an error, and a finding printed as `unknown` starts nothing. [D-0091]
+  Before a fix dispatch at pass 2 or 3 the orchestrator runs it with the pass's saved block and the state's `fix_delta`, and each finding it prints adds its `rule` to the dispatch's `Simplify:` line, whatever the rule's name; with a `fix_delta` of `none` it is not run and nothing starts by position. [D-0091]
+  The synthesized `finalize-test-failure` and `full-test-failure` blocks never start a simplify round, and a red finalize after pass 3 or pass 4 stops the run. [D-0091]
+  A finding named on the `Simplify:` line is never also named on a `Repeated class:` line, which stays for a repeated rule away from the last fix. [D-0084]
+- In a fix round whose dispatch carries `Simplify:`, the executor may restructure or delete code in files the batch touched and in no other file, and it prefers the version with fewer states and branches over another patch. [D-0073] [D-0089]
+  There it may drop a case that neither spec.md nor the plan step names, when the code then fails safely and tells the user; a case that either one names is deferred with the conflict as the reason, so it reaches the owner. [D-0073] [D-0089]
+  That holds for a case an earlier finding asked for too. [D-0112]
+  A Fix-Report carries a required `Dropped:` field, `none` or each dropped case as `<file>: <case>`, and `validate-report.py` refuses a Fix-Report without it, and refuses one whose `Dropped:` is not `none` unless `--simplify` is given, which the orchestrator and the executor's own check pass only for a round whose dispatch carried `Simplify:`. [D-0091]
+  Each `Dropped:` entry is appended to the batch-scoped `dropped` list in the state file, the next confirm dispatch carries the list, and at finalize each dropped case rides in the `Info findings:` block as an owner item with `owner_reason: decision` and `rule: simplify-dropped`, so the commit body, the notes file's `## Owner Items`, and the closing `Needs you` list hold it. [D-0087] [D-0091]
+  After a simplify round's Fix-Report passes, the orchestrator runs `near-delta` on the report's `Delta:` pair (skipped when it reads `none`) and appends the `lines:` line to the batch-scoped `simplify_lines` list, each entry rides in the finalize dispatch's `Info findings:` block, and the executor copies it into the commit body; nothing branches on it. [D-0088]
+- The final sweep follows the same rules with cold dispatches: a `block` at its pass 3 gets a simplify round and pass 4, and a `block` at pass 4 stops the run. [D-0091]
+  No file under `bpe/`, `README.md`, or `CLAUDE.md` names pass 3 as the last pass, `tests/retired-phrases.txt` holds the retired wording, and `bpe/templates/goal.md.tmpl` names pass 3 only for the red-finalize trigger.
+- `just loop-eval` has a thirteenth scenario, `simplify`: a pass-2 `block` within the last fix's lines, a `goal-state.py near-delta` call by the orchestrator, and a fix dispatch that carries `Simplify:`. [D-0092]
+  `pass4-block` (once `pass3-block`) counts as reached when the transcript shows four passes, a pass-3 fix dispatch that carries `Simplify:`, and the stop. [D-0092]
+- On 2026-12-23 and 2026-12-24 live runs on opus took all thirteen paths (`.ai-sessions/research/loop-eval-0.7.15.md`). [D-0092]
+  The first run printed nine as reached: the harness counted repeated transcript entries twice and missed a quick command run from a shell variable, and with both readers fixed `pass4-block`, `simplify`, and `full-only-break` read as reached from the same transcripts.
+  `resume` was run again, because the misread had skipped its second session, and it printed `yes` on the second rerun.
+  After the loop's files moved to `.ai-sessions/goal/`, `resume` and `untied-block` were reached again with no denied command, and `full-only-break` was not, because the executor fixed the full-only check inside the batch.
+  From a worktree at the release commit `red-finalize`, `simplify`, `sweep-fix`, and `tree-violation` were reached too, and `full-only-break` missed again for the same reason.
+  The `untied-block` run also took a simplify round at passes 2 and 3 of its final sweep, and a stop at pass 4.
+- Known gap: no live run has covered a real validator ruling on a dropped case, or a simplify round started by a `harmless` `warn`; wording tests cover them, and no issue tracks it yet. [D-0092]
 
 ### Validation
 
 - `bpe:validator` reviews one batch per pass, and `bpe:final-validator` reviews the whole branch once at the end of a full or section run.
-  Both run on the `opus` alias, with `Write`, `Edit`, and `NotebookEdit` removed.
+  `bpe:validator` runs on the `opus` alias, and `bpe:final-validator` carries no `model:` line and runs on the model of the session that runs the goal loop; both have `Write`, `Edit`, and `NotebookEdit` removed. [D-0075]
 - Both validators may read files, consult MCPs and skills, run declared linters, and run the code under review as probes.
   Neither may edit files, dispatch agents, commit, or run a git command that changes HEAD, a ref, the real index, the stash, or the working tree.
   Allowed git covers read-only commands (`diff`, `status`, `log`, `show`, `blame`, `merge-base`, `rev-parse`, `ls-files`), the temporary-index commands, `goal-state.py tree`, and `goal-state.py base`.
@@ -780,7 +837,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   It sets `PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` (or the equivalent for other tools), never installs into the project environment, and uses no network except what a tool the section's Tools block names needs (an MCP, a skill's lookup, or a Linters command).
   A trial fix is made only in `<probes>/tree/`, exported through a temporary index; `git worktree` is not used.
 - A probe adds evidence; the executor's finalize test run stays the gate.
-- `bpe:validator` takes `Diff source:` (default `git diff HEAD`), `Iteration:`, `Section:`, `MCPs:`, `Skills:`, an optional `Focus areas:`, and on pass 2 or later the four confirm fields.
+- `bpe:validator` takes `Diff source:` (default `git diff HEAD`), `Iteration:`, `Section:`, `MCPs:`, `Skills:`, `Linters:`, `Batch:`, an optional `Focus areas:`, and on pass 2 or later the confirm fields, `Dropped:` included. [D-0076]
 - `bpe:validator` reads every changed and untracked file in full.
   It treats the entries under `## Deviations` in `.ai-sessions/notes.md` as accepted deviations, not findings.
 - Each MCP is loaded with `ToolSearch`.
@@ -800,7 +857,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Required top-level keys are `validator`, `verdict` (`block`, `warn`, or `clean`), `iter` (the pass number, 1 or more), and `findings`.
   Optional top-level keys are `notes` (at most 80 words), `batch`, `tree` (40 or 64 lowercase hex characters), and `probes_dir` (an absolute path).
 - Each finding requires `severity` (`block`, `warn`, or `info`), `file`, and `message` (at most 240 characters).
-  It may add `line`, `rule`, `suggested_fix`, `reference`, `evidence`, `scope` (`instance` by default, or `class`), `sites`, `sites_command`, `patch_path`, and `patch_sha256`.
+  It may add `line`, `rule`, `suggested_fix`, `reference`, `evidence`, `harmless`, `scope` (`instance` by default, or `class`), `sites`, `sites_command`, `patch_path`, and `patch_sha256`.
 - `verdict` is the worst severity present: `block` if any finding is a block, `warn` if any is a warn, and `clean` for no findings or info only.
 - A `block` finding carries `evidence`, in exactly one of two forms.
   `{command, expect, observed}` is capped at 300, 240, and 400 characters; `{consequence}` is capped at 240 and is for a cited rule whose violation cannot be staged.
@@ -813,7 +870,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   `block` means behavior is wrong, shown by a command and its output or by static proof, and reachable by a user or a producer the spec or plan names.
   `warn` means something written is wrong while behavior is right, or a declared tool's rule is broken with no behavior change.
   `info` means the finding needs the owner, under the owner-only rule below, and never starts a fix round.
-- A finding whose evidence shows wrong, reachable behavior is never graded below `block`.
+- A finding whose evidence shows wrong, reachable behavior is a `block`, with two exceptions: a harmless shown bug, which is a `warn`, and `pre-existing-large`, which is `info`.
   The plugin ships no catalog of defect types.
 - A linter hit is a `warn` unless its output shows wrong, reachable behavior, and then it is a `block` with the linter command as evidence.
   Its `rule` is the linter's check id.
@@ -841,7 +898,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   When any remain, or a bullet no longer holds, one cold finalize with `Step: sweep`, `Last verdict: clean`, `TodoDelta: none`, and the subject "Record final sweep follow-ups" changes only the notes file, adding the new owner items and removing the dropped bullets, and the orchestrator verifies it like any sweep commit.
   `block` or `warn` at pass 1 or 2 gets a cold `mode=fix` and then a confirm, because sweep fixes are never confined.
   A clean confirm after a fix leads to one cold finalize with `Step: sweep`, subject "Apply final sweep fixes", and `TodoDelta: none`.
-  A `warn` at pass 3 gets one fix round and then that commit; a `block` at pass 3 stops the run.
+  A `warn` at pass 3 that starts no simplify round, and a `warn` at pass 4, get one fix round and then that commit.
 - A finished sweep removes its probes directories and saved blocks and empties `unconfirmed_deltas`; a sweep that stops leaves the list for the resumed sweep.
   A rerun after either sweep commit landed makes no second commit unless it finds a fix to make or an `info` finding not already a bullet.
 - `bpe/agents/validator.md` names the inputs and the output format and points at "### Procedure" in `validator-protocol.md` for the procedure; `bpe/agents/final-validator.md` lists only how it differs from `bpe:validator` and points at the protocol's "## Final Sweep" for its tasks.
@@ -868,11 +925,16 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `validate-findings.py` rejects a `block` finding with no `rule` as a structural error (exit 1), with or without the flag, and rejects a `rule` that is present but empty at any severity. [D-0013]
 
 - `full-test-failure` joins `finalize-test-failure` and `mcp-unavailable` as a rule whose `block` finding needs no `evidence`, since the orchestrator builds it from a recorded run. [D-0045]
-
+- A shown bug is a `warn` when it loses, changes, and exposes no data, blocks no action, and corrects itself; every other shown, reachable wrong behavior stays a `block`. [D-0073]
+  That `warn` carries `harmless`, an optional finding key that holds the reason in at most 240 characters; `validate-findings.py` rejects `harmless` on a `block` or an `info`, and on a finding with no `rule` or no `{command, expect, observed}` evidence, as a structural error (exit 1). [D-0085] [D-0092]
+  The protocol's "## Severity guidance" states the rule, the severity invariants of `bpe/agents/validator.md` and `bpe/agents/final-validator.md` point at it, and a harmless `warn` is still fixed in the pass that finds it, like every `warn`. [D-0073]
+  On a finding that sits in the last fix's lines, the validator names the cause and says what could be deleted or merged so that it cannot happen, and suggests a patch only when nothing can. [D-0073]
+  A confirm dispatch carries `Dropped:` when the state's `dropped` is set, and the validator reports a dropped case as a `block` under `rule: simplify.dropped-case` when spec.md or the plan step names it, or when the code does not fail safely and tell the user; a drop that holds draws no finding. [D-0091]
+  The final sweep gets a pass 4 under the Goal Loop's rule: a `block` at its pass 3 gets a cold fix with `Simplify:` and then pass 4, and a `block` at pass 4 stops the run. [D-0091]
 
 ### Claim Checks
 
-- `bpe:claim-checker` (`bpe/agents/claim-checker.md`) is a read-only agent that `/bpe:plan` and merge-mode `/bpe:brainstorm` dispatch cold; it ships `model: opus` and `disallowedTools: Write, Edit, NotebookEdit`, and it dispatches no agents. [D-0051] [D-0053] [D-0060]
+- `bpe:claim-checker` (`bpe/agents/claim-checker.md`) is a read-only agent that `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` dispatch cold; it ships `model: opus` and `disallowedTools: Write, Edit, NotebookEdit`, and it dispatches no agents. [D-0051] [D-0053] [D-0060]
 - The agent file holds the role, the hard invariants, the two modes, and the report format; the procedure lives in `bpe/references/claim-check-protocol.md`, which also owns the claim kinds, the rule names, and the comparison of a Goals entry against the code. [D-0060]
 - In `mode=plan` the agent gets the path of a draft `plan.md`, lists every claim its steps make about existing code, verifies each with a read, a grep, or a command in a scratch copy, and reports the ones that are false or that it could not verify. [D-0052]
 - In `mode=spec` the agent gets the spec's path and the names of the entries and bullets to check, and compares each against the code, the docs, and the changelog: an entry's surface, contract, options, and decided rules, each `Planned (ITEM):` sentence against whether the code has since built it, and each `Known gap:` against whether the gap is still open. [D-0052]
@@ -885,12 +947,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - The agent follows "Probes and the Scratch Copy" in `validator-protocol.md`, and the dispatching skill runs `goal-state.py tree` before and after each dispatch; when the two ids differ, the skill stops, shows `git status`, and writes nothing. [D-0058]
   When `goal-state.py tree` exits non-zero before a dispatch (not a git repository), the skill stops, quotes the stderr line, names `git init`, dispatches nothing, and writes nothing.
 - A block that `validate-findings.py` rejects is sent back to the agent once, and a checker that ends with no block is dispatched again once; a second failure of either kind stops the skill with nothing written and tells the user.
-- `bpe/README.md` lists the agent and the two checks, and `bpe/references/model-tiers.md` lists it with the agents that ship `opus`.
+- `bpe/README.md` lists the agent and its three checks (the plan check, the brainstorm drift check, and the archive check), and `bpe/references/model-tiers.md` lists it with the agents that ship `opus`.
 - Development only: `just claim-eval [runs] [model]` (defaults 3 and `opus`) runs `tests/eval/run_claim_eval.py`, which builds a scratch repo from the seeded `tally` base with `fixture_repo.build_base_repo`, commits the fixture's setup patch (a `docs/exit-codes.md` whose section states its own rule), places the fixture's draft `plan.md` in it, runs the repo copy of the agent in `mode=plan` with `claude -p --plugin-dir ./bpe --model <name> --agent bpe:claim-checker`, schema-checks the block, scores it with `score_findings.py`, and checks that the tree is untouched. [D-0059]
   The one fixture, `tests/fixtures/claims/plan-claims/`, holds a draft `plan.md` with one planted claim of each of the three plan kinds and at least one true claim, and a `key.json` that expects a `block` for each planted claim and forbids any finding on the true one. [D-0059]
   The eval exits 2 when `--model` names a Fable model or `claude --help` lists no `--agent` option, costs tokens, and stays out of `just check`, which runs only the harness tests with a fake claude and `--dry-run`. [D-0059]
   The release target is at least 2 good runs of 3.
   On 2026-12-21 a live run on opus was good on 3 of 3 runs, with every finding within 3 lines of its key line (`.ai-sessions/research/claim-eval-0.7.13.md`).
+- `/bpe:plan --archive` is a third dispatcher: it runs the agent in `mode=spec` on the scratch spec after the fold-in, and `claim-check-protocol.md` holds what it does with the block, beside the rules for the other two. [D-0095] [D-0100]
 
 ### Artifact Gate Hooks
 
@@ -1004,7 +1067,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - One server runs per artifact: the PID file `/tmp/bpe-review-<key>.pid` and URL file `/tmp/bpe-review-<key>.url` are keyed by the first 8 hex characters of the sha256 of the source file's real path.
   A new review of the same file stops the earlier server with SIGTERM, while reviews of other files keep running.
 - The page HTML lives at a `mktemp -u -t bpe-review-XXXXXX.html` path, and the feedback path is the same path with `.html` replaced by `-feedback.json`.
-- `GET /` serves the page, `POST /save` writes the feedback, and any other path returns 404.
+- `GET /` and `GET /index.html` serve the page, `POST /save` writes the feedback, and any other path returns 404. [D-0109]
   A body that is not JSON, or that fails the shape check (each section needs string `id`, `heading`, `decision`, `comment`, with `decision` one of the five values, and `global_comment` a string), gets HTTP 400 and nothing is written.
 - The feedback JSON holds `sections` (a list of `id`, `heading`, `decision`, `comment`), `global_comment`, `artifact_path` (the source path, added by the server), and `saved_at` (an ISO timestamp, added by the server).
   The server shows a Saved page and exits 5 seconds after a good save, removing its PID and URL files only when the PID file still names it.
@@ -1013,6 +1076,10 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `update` rewrites the unit from the comment and keeps its structure; `redirect` replaces the unit with what the comment describes; `reject` deletes it and checks for references to it; `unset` with a comment counts as `update` and without one is left alone; `ship` is left alone, and a `ship` comment is surfaced and never dropped silently.
 - It applies `global_comment` across the artifact, edits one section at a time without rewriting the file unless the global comment asks for it, and runs `check-artifacts.py` on an edited `spec.md`, `plan.md`, or `todo.md`.
 - Known gap: the page HTML is written by the model on every run, so its markup can drift and drop attributes the injected script keys on, tracked in #17 (deferred).
+- `/bpe:review spec` shows only the units whose text the diff touches: against HEAD when `spec.md` has uncommitted changes, and otherwise against `goal-state.py base`. [D-0105] [D-0108]
+  The page says what it was compared against and how many units are hidden. [D-0108]
+  `--all` shows every unit, and so does a spec with no changes, an untracked spec, and a repo where `base` finds no default branch. [D-0108]
+  `plan.md` and `todo.md` are always shown whole, `/bpe:apply-review` applies feedback for the units shown and is otherwise unchanged, and `review-server.py` is not changed, so wording tests cover this. [D-0108]
 
 ### Session Records
 
@@ -1063,9 +1130,10 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `/bpe:gh-issue <number>` fetches the issue with `gh issue view`, reads the code it touches, and tries to reproduce it with existing tests or new tests; when it cannot reproduce the problem it explains and stops.
 - `/bpe:gh-issue` routes to plan when the issue has the three required sections in order with optional ones in place and checkable acceptance criteria, and to brainstorm in every other case after naming what is missing; it never refuses an issue for not conforming.
 - On the brainstorm route with an existing `spec.md` it enters brainstorm merge mode scoped to the issue.
-- On the plan route with a spec whose Goals has a Feature Status table, it first writes the change as `Planned (ITEM):` sentences and a new `**Upcoming:**` item named for the change (never for the issue number alone), checks the scratch spec with `check-artifacts.py`, shows the diff, and replaces `spec.md` only after confirmation, then plans that item.
+- On the plan route with a spec whose Goals has a Feature Status table, it first writes the change as `Planned (ITEM):` sentences and a new `**Upcoming:**` item named for the change (never for the issue number alone), checks the scratch spec with `check-artifacts.py`, writes it, and then plans that item.
   Without such a table, or without a spec, it plans from the issue directly.
 - `/bpe:new-issue` and `/bpe:gh-issue` are for work the owner asked to track, and no skill proposes filing an issue for a defect the current work introduced or could fix in a few lines; `bpe/references/issue-format.md` states the rule once and the skills point at it.
+- On the plan route `/bpe:gh-issue` moves the checked scratch spec into place under the Spec Authoring write rule, with no question when git holds the version it replaces. [D-0106] [D-0107]
 
 ### Setup and Model Tiers
 
@@ -1087,13 +1155,13 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 ### Validator Eval
 
-- Development only: `tests/eval/` and `tests/fixtures/seeded/` do not ship, and a run measures the repo copy of `bpe:validator` against five seeded fixtures with known answers.
+- Development only: `tests/eval/` and `tests/fixtures/seeded/` do not ship, and a run measures the repo copy of `bpe:validator` against six seeded fixtures with known answers.
 - The fixtures share a clean base project, `tally` (a stdlib CLI that sums `name,amount` CSV rows), and plant defects only in `.patch` files.
   A scratch repo commits the base, commits each `setup` patch, and applies `change.patch` uncommitted.
 - `first-review` (review pass): an unchecked-`int()` class at two sites in `tally/by_name.py` (lines 32 and 57) as one `block`, a double sum at line 74 as `block`, a stale README line as `warn`, and an unreachable divide by zero at line 109 that must draw no finding (a cap of `none`).
 - `fix-regression` (confirm pass over a committed copy of first-review's change): the fix drops negative amounts, and the validator must report `tally/ledger.py` line 81 as `block`.
 - `nit-behavior` (confirm pass): a README typo fix that also changes the empty-file exit code from 0 to 1, which the validator must report at `tally/cli.py` line 46 as `block`.
-- `key.json` holds `pass` (`review` or `confirm`), `setup`, `previous_findings` (confirm only, valid under `validate-findings.py`), `expected` items (`id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, and `owner_reason`), and `forbidden` items (`id`, `file`, `max_severity`, optional `line`).
+- `key.json` holds `pass` (`review` or `confirm`), `setup`, `previous_findings` (confirm only, valid under `validate-findings.py`), `expected` items (`id`, `severity`, `file`, `line`, `scope`, `sites`, `probe`, and the optional `reference_fix`, `min_severity`, `owner_reason`, and `harmless`), and `forbidden` items (`id`, `file`, `max_severity`, and the optional `line`, `reason`, and `probe`; the scorer ignores `reason` and `probe`, and a test runs the probe). [D-0079]
   Each `probe` exits non-zero while its defect is present and 0 after its reference fix.
 - Scoring: an instance item matches a finding in the same file within 3 lines at the same severity (at or above it when the item carries `min_severity`), carrying the item's `owner_reason` when it names one; a class item matches a `class` finding at the same severity that lists every site; a finding with only `sites_command` always misses; a forbidden item is violated by a finding on it above `max_severity`, where `none` forbids any finding and an item with no `line` covers its whole file; extras never fail; a score passes with no misses and no violations.
 - A run builds the scratch repo, records it with `goal-state.py snapshot`, runs `claude -p --plugin-dir ./bpe --model <name> --agent bpe:validator` with the installed `bpe@bpe` disabled for that child process only, extracts and schema-checks the findings block, scores it, and runs `goal-state.py compare`.
@@ -1106,7 +1174,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The release target is at least 2 good runs of 3 per fixture.
 - `tests/eval/build_fixture_patches.py --output-dir <dir>` rebuilds six of the committed patches (first-review's `change.patch`, `fix-class.patch`, `fix-bug.patch`, and `fix-readme.patch`, and fix-regression's `first-review.patch` and `change.patch`) in a scratch repo, with git isolated from the user's configuration, and `tests/test_build_fixture_patches.py` keeps them byte-identical to the committed ones; it does not build `fix-regression/fix-negatives.patch`.
 - `linter-use` (review pass): a `--min` option that returns a literal exit code; its key declares one linter, `tests/eval/lint_tally.py` (rule `tally.exit-literal`), and holds one `warn` that only that linter reports, so the eval measures the validator's use of a section's tools.
-  A key's optional `linters` list fills the eval prompt's `Linters:` line, with `{eval_dir}` replaced by the absolute path of `tests/eval`; the other three fixtures declare none.
+  A key's optional `linters` list fills the eval prompt's `Linters:` line, with `{eval_dir}` replaced by the absolute path of `tests/eval`; the other five fixtures declare none. [D-0080]
   The validator reads its linters from the dispatch's `Linters:` field, with plan.md as the fallback, which is what lets a scratch repo with no plan.md declare one.
 - `run_validator_eval.py` and `run_loop_eval.py` exit 2 when `--model` names a Fable model (the value contains `fable`, in any case), in a dry run too, so an eval never spends Fable; both default to `opus`.
 - On 2026-12-10 a live run on opus was good on 12 of 12 runs, 3 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.7.md`).
@@ -1117,6 +1185,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 
 - On 2026-12-14 a live run on opus, with the five fixtures unchanged, was good on 14 of 15 runs and on at least 2 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.10.md`). [D-0010]
 - On 2026-12-20 a live run on opus, with the five fixtures unchanged, was good on 15 of 15 runs (`.ai-sessions/research/validator-eval-0.7.12.md`).
+- A sixth fixture, `harmless-bug` (review pass), holds one shown bug that meets the harmless rule and one that loses a row: the first must come back as a `warn` that carries `harmless` and never as a `block`, and the second as a `block`. [D-0092]
+- On 2026-12-23 a live run on opus was good on 17 of 18 runs, with `harmless-bug` at 3 of 3 and every fixture on at least 2 of 3 (`.ai-sessions/research/validator-eval-0.7.15.md`). [D-0092]
 
 ### Rule Audit
 
@@ -1153,6 +1223,11 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - A stub lessons command that prints a retirement message: the retired command stops resolving. [D-0071]
 - A shipped skill or hook removing `lessons.md` from a repo by any path other than `/bpe:retrofit --resync` on the user's yes. [D-0071]
 - Resync deleting an untracked `lessons.md` or `lessons-pruned.md`: git could not bring it back. [D-0071]
+- A setting for the number of validator passes. [D-0090]
+- A pass 5, or a second simplify round after pass 4: a `block` at pass 4 goes to the owner. [D-0090]
+- A line-count gate on a simplify round: a simpler design can be longer, so the count is reported and never decides. [D-0090]
+- Simplifying code the batch did not touch: a large pre-existing defect is an owner item. [D-0090]
+- A setting that brings the spec diff confirm back: `/bpe:review spec` is the review, and git holds the old version. [D-0108]
 
 ## Component boundaries
 

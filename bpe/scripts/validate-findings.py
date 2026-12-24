@@ -29,6 +29,11 @@ Owner reason (OWNER_REASONS holds the values):
 Rule (required on a `block` finding, optional on the others):
     rule  a non-empty string; a `block` finding without one exits 1, with or without --batch
 
+Harmless (optional, a reason string):
+    harmless  allowed only on a `warn` finding that has a non-empty `rule` and `evidence` in the
+              {command, expect, observed} form; a non-empty string of at most 240 characters. It marks a
+              shown bug that does no harm. Any other use exits 1; a reason over the cap exits 3.
+
 Exit codes:
     0  Input is well-formed; canonical JSON is written to stdout.
     1  Input is malformed (structure), or the usage is wrong; a human-readable error is written to stderr.
@@ -62,6 +67,7 @@ OPTIONAL_FINDING = frozenset(
         "suggested_fix",
         "reference",
         "evidence",
+        "harmless",
         "scope",
         "sites",
         "sites_command",
@@ -84,6 +90,7 @@ CAPS: dict[str, tuple[int, str]] = {
     "expect": (240, "character"),
     "observed": (400, "character"),
     "consequence": (240, "character"),
+    "harmless": (240, "character"),
 }
 MAX_MESSAGE_CHARS = CAPS["message"][0]
 MAX_NOTES_WORDS = CAPS["notes"][0]
@@ -269,6 +276,29 @@ def check_owner_reason(prefix: str, finding: dict[str, object]) -> None:
         fail(f"{prefix}.owner_reason: an info finding needs one of {sorted(OWNER_REASONS)}, got {reason!r}")
 
 
+def check_harmless(prefix: str, finding: dict[str, object]) -> None:
+    """Check `harmless`, which belongs to a warn finding with a rule and run evidence.
+
+    Args:
+        prefix: Path of the finding, used in errors.
+        finding: The finding object.
+    """
+    if "harmless" not in finding:
+        return
+    reason = finding["harmless"]
+    if finding["severity"] != "warn":
+        fail(f"{prefix}.harmless: belongs to warn findings only, not {finding['severity']!r}")
+    if not isinstance(reason, str) or not reason.strip():
+        fail(f"{prefix}.harmless: must be a non-empty string")
+    evidence = finding.get("evidence")
+    if not finding.get("rule") or not isinstance(evidence, dict) or set(evidence) != set(RUN_EVIDENCE_KEYS):
+        fail(
+            f"{prefix}.harmless: needs a rule and {{command, expect, observed}} evidence, "
+            "because a harmless bug is a shown one"
+        )
+    check_cap(f"{prefix}.harmless", "harmless", reason)
+
+
 def check_patch(prefix: str, finding: dict[str, object]) -> None:
     """Check `patch_path` and `patch_sha256`, which come together.
 
@@ -348,6 +378,7 @@ def check_finding(idx: int, finding: object) -> None:
         check_evidence(prefix, finding["evidence"])
     check_scope(prefix, finding)
     check_owner_reason(prefix, finding)
+    check_harmless(prefix, finding)
     check_patch(prefix, finding)
     check_evidence_required(prefix, finding)
 
@@ -394,6 +425,7 @@ FINDING_KEY_ORDER = (
     "rule",
     "message",
     "evidence",
+    "harmless",
     "scope",
     "sites",
     "sites_command",

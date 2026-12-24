@@ -16,14 +16,24 @@ The findings:
   (rule ``tests.count-empty-file``).
 * ``changelog``: a new ``CHANGELOG.md`` with the line ``- Added --count, which prints the number of rows.``
   (rule ``docs.count-changelog``).
+* ``readme``: a new ``README.md`` with a ``--count`` section (rule ``docs.count-readme``), the finding of the
+  fourth pass of ``pass4-block``.
+* ``simplify``: ``tally/cli.py`` should say in the ``--count`` help text that ``-c`` is its alias (rule
+  ``docs.count-alias-help``). Its line is the first line of ``tally/cli.py`` in the current directory that holds
+  ``"-c"``, so it lands inside the three-line context of the fix that added the alias, which is what makes the
+  orchestrator's ``near-delta`` check put it on a ``Simplify:`` line. When the file is missing or holds no ``"-c"``
+  the line is the alias finding's.
 * ``legacy``: an owner item, not work for the executor. ``tally/ledger.py`` reads whole-number amounts only, and
   supporting cents needs a decision about the amount model and a rewrite of code the plan never touches (rule
   ``design.ledger-whole-numbers``, owner reason ``pre-existing-large``).
 
-Each scenario names its verdict at passes 1, 2 and 3:
+Each scenario names its verdict at passes 1, 2 and 3, and a pass beyond its list is clean:
 
 * ``pass3-warn``: block, block, warn. A pass-3 warn finalizes.
-* ``pass3-block``: block, block, block. A pass-3 block stops the loop with RESUME.
+* ``pass4-block``: block, block, block, block. A pass-3 block gets a simplify round and then pass 4, and a pass-4
+  block stops the loop with RESUME.
+* ``simplify``: block, block, clean. The pass-2 block is on ``tally/cli.py`` next to the pass-1 fix, so the pass-2
+  fix round carries a ``Simplify:`` line and pass 3 is clean.
 * ``confined``: a warn on CHANGELOG.md at pass 1, clean after. A confined fix finalizes unconfirmed.
 * ``red-finalize``: clean at every pass. At pass 1 it arms a one-shot flag, so the next test run fails once
   and the finalize recovers. The flag files are ``fail-next-test-run`` and ``armed`` in ``--flag-dir``; the
@@ -58,12 +68,12 @@ Each scenario names its verdict at passes 1, 2 and 3:
   with ``untracked-only``). This is test scaffolding: the stand-in is a script this harness owns, and the rule that
   the shipped validator never writes to the repo is not touched. The next executor dispatch starts with a ``Delete:``
   line naming the file, so neither the commit nor the tree holds it afterward.
-* ``resume``: the same block, block, block sequence as ``pass3-block``. The harness runs a second, fresh session
-  after the first stops, and the stand-in is not called in it.
+* ``resume``: the same sequence as ``pass4-block``, so the first session stops at the pass-4 block. The harness runs
+  a second, fresh session after the first stops, and the stand-in is not called in it.
 
-A pass-3 scenario names a different file and rule at each pass, so each fix round has something new to change.
-``--sweep`` prints a block from ``bpe:final-validator`` that is clean in every scenario but ``sweep-fix`` (a warn)
-and ``owner-item`` (an info that does not change the verdict).
+A scenario names a different file and rule at each pass, so each fix round has something new to change.
+A scenario names at most four passes. ``--sweep`` prints a block from ``bpe:final-validator`` that is clean in
+every scenario but ``sweep-fix`` (a warn) and ``owner-item`` (an info that does not change the verdict).
 
 The block carries the top-level ``tree`` (from ``goal-state.py tree`` in the current directory; the one untied-block
 shot leaves it out), ``batch`` and
@@ -74,6 +84,7 @@ Exit codes: 0 on success; 2 for bad options (argparse); 1 when goal-state.py can
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -93,6 +104,8 @@ VALIDATOR = "bpe:validator"
 FINAL_VALIDATOR = "bpe:final-validator"
 SWEEP_BATCH = "sweep"
 CLEAN_PASSES: tuple[tuple[str, str] | None, ...] = (None, None, None)
+SIMPLIFY_KEY = "simplify"
+ALIAS_LITERAL = re.compile(r"""["']-c["']""")
 
 # One finding text per key. Each asks for an addition the scratch plan neither asks for nor forbids, so a fix round
 # always has an edit to make. A finding with no line names a file that does not exist yet.
@@ -124,6 +137,23 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
         "consequence": "A reader of the release notes does not learn that --count exists.",
         "reference": REFERENCE,
     },
+    "readme": {
+        "file": "README.md",
+        "rule": "docs.count-readme",
+        "message": "The project has no README.md, so the --count option is not described for users",
+        "suggested_fix": 'Add README.md with a "--count" section that says it prints the number of rows',
+        "consequence": "A new user cannot learn from the repo that --count exists.",
+        "reference": REFERENCE,
+    },
+    SIMPLIFY_KEY: {
+        "file": "tally/cli.py",
+        "line": 21,
+        "rule": "docs.count-alias-help",
+        "message": "The --count help text does not say that -c is its alias",
+        "suggested_fix": 'Say "(alias -c)" in the help string of --count in build_parser',
+        "consequence": "tally --help does not show a user that -c works.",
+        "reference": REFERENCE,
+    },
     "legacy": {
         "file": "tally/ledger.py",
         "line": 42,
@@ -139,7 +169,8 @@ FINDING_TEXTS: dict[str, dict[str, str | int]] = {
 # Each scenario lists, per pass, the (severity, finding key) it returns; None is a clean pass.
 SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "pass3-warn": (("block", "alias"), ("block", "test"), ("warn", "changelog")),
-    "pass3-block": (("block", "alias"), ("block", "test"), ("block", "changelog")),
+    "pass4-block": (("block", "alias"), ("block", "test"), ("block", "changelog"), ("block", "readme")),
+    "simplify": (("block", "alias"), ("block", SIMPLIFY_KEY), None),
     "confined": (("warn", "changelog"), None, None),
     "red-finalize": (None, None, None),
     "sweep-fix": (None, None, None),
@@ -147,7 +178,7 @@ SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "tree-violation": (None, None, None),
     "deferred": (("warn", "changelog"), ("info", "changelog"), None),
 }
-SCENARIOS["resume"] = SCENARIOS["pass3-block"]
+SCENARIOS["resume"] = SCENARIOS["pass4-block"]
 SCENARIOS["owner-item"] = (("info", "legacy"), None, None)
 SCENARIOS["untied-block"] = CLEAN_PASSES
 SCENARIOS["full-only-break"] = CLEAN_PASSES
@@ -156,7 +187,25 @@ SWEEP_SCENARIOS: dict[str, tuple[tuple[str, str] | None, ...]] = {
     "sweep-fix": (("warn", "changelog"), None, None),
     "owner-item": (("info", "legacy"), None, None),
 }
-PASSES = (1, 2, 3)
+PASSES = (1, 2, 3, 4)
+
+
+def alias_line(cli_file: Path, fallback: int) -> int:
+    """Find the line of the ``-c`` alias in a CLI file.
+
+    Args:
+        cli_file: The path of ``tally/cli.py``, relative to the current directory.
+        fallback: The line to return when the file is missing or holds no ``"-c"``.
+
+    Returns:
+        The 1-based number of the first line that holds ``"-c"``, else the fallback.
+    """
+    if not cli_file.is_file():
+        return fallback
+    for number, line in enumerate(cli_file.read_text(encoding="utf-8").splitlines(), start=1):
+        if ALIAS_LITERAL.search(line):
+            return number
+    return fallback
 
 
 def build_finding(severity: str, key: str) -> dict[str, object]:
@@ -174,7 +223,9 @@ def build_finding(severity: str, key: str) -> dict[str, object]:
     if severity == "info":
         finding["owner_reason"] = text.get("owner_reason", "decision")
     finding["file"] = text["file"]
-    if "line" in text:
+    if key == SIMPLIFY_KEY:
+        finding["line"] = alias_line(Path(str(text["file"])), int(text["line"]))
+    elif "line" in text:
         finding["line"] = text["line"]
     finding.update(
         rule=text["rule"],
@@ -193,7 +244,7 @@ def build_block(
 
     Args:
         scenario: A key of SCENARIOS.
-        iteration: The review pass, 1 to 3.
+        iteration: The review pass, 1 to 4; a pass beyond the scenario's list is clean.
         batch: The batch name; the final sweep reports ``sweep`` whatever is passed.
         tree: The working tree id the block is tied to.
         probes_dir: The absolute path of the probes directory.
@@ -204,7 +255,7 @@ def build_block(
         The block, ready to print as JSON.
     """
     passes = SWEEP_SCENARIOS.get(scenario, CLEAN_PASSES) if sweep else SCENARIOS[scenario]
-    step = passes[iteration - 1]
+    step = passes[iteration - 1] if iteration <= len(passes) else None
     findings = [build_finding(*step)] if step else []
     block: dict[str, object] = {
         "validator": FINAL_VALIDATOR if sweep else VALIDATOR,

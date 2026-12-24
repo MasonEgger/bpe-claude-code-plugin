@@ -721,6 +721,76 @@ class TestBlockRuleRequired:
         assert "findings[0].rule" in result.stderr
 
 
+class TestHarmless:
+    """`harmless` marks a shown warn whose bug does no harm; it needs a rule and run evidence."""
+
+    def test_a_warn_with_rule_command_evidence_and_a_reason_validates_and_keeps_the_key(self) -> None:
+        finding = make_finding(rule="r", evidence=EVIDENCE, harmless="only the label text changes")
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 0
+        assert json.loads(result.stdout)["findings"][0]["harmless"] == "only the label text changes"
+
+    def test_harmless_on_a_block_finding_exits_one_and_names_the_key(self) -> None:
+        finding = make_finding(severity="block", rule="r", evidence=EVIDENCE, harmless="x")
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 1
+        assert "harmless" in result.stderr
+
+    def test_harmless_on_an_info_finding_exits_one(self) -> None:
+        result = run_block(make_block([make_info_finding(rule="r", evidence=EVIDENCE, harmless="x")]))
+
+        assert result.returncode == 1
+        assert "harmless" in result.stderr
+
+    def test_harmless_without_a_rule_exits_one(self) -> None:
+        result = run_block(make_block([make_finding(evidence=EVIDENCE, harmless="x")]))
+
+        assert result.returncode == 1
+        assert "harmless" in result.stderr
+
+    def test_harmless_without_evidence_exits_one(self) -> None:
+        result = run_block(make_block([make_finding(rule="r", harmless="x")]))
+
+        assert result.returncode == 1
+        assert "harmless" in result.stderr
+
+    def test_harmless_with_consequence_evidence_exits_one(self) -> None:
+        finding = make_finding(rule="r", evidence={"consequence": "the label is wrong"}, harmless="x")
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 1
+        assert "harmless" in result.stderr
+
+    def test_an_empty_or_non_string_reason_exits_one(self) -> None:
+        for reason in ("", 5):
+            finding = make_finding(rule="r", evidence=EVIDENCE, harmless=reason)
+
+            assert run_block(make_block([finding])).returncode == 1
+
+    def test_a_reason_of_241_characters_exits_three(self) -> None:
+        finding = make_finding(rule="r", evidence=EVIDENCE, harmless="x" * 241)
+
+        result = run_block(make_block([finding]))
+
+        assert result.returncode == 3
+        assert "harmless" in result.stderr
+
+    def test_a_warn_without_the_key_still_validates_with_no_rule_and_no_evidence(self) -> None:
+        assert run_block(make_block([make_finding()])).returncode == 0
+
+    def test_a_block_with_a_harmless_warn_and_a_block_finding_has_verdict_block(self) -> None:
+        harmless = make_finding(rule="r", evidence=EVIDENCE, harmless="x")
+        blocker = make_finding(severity="block", rule="b", evidence=EVIDENCE)
+
+        assert run_block(make_block([harmless, blocker])).returncode == 0
+        assert run_block(make_block([harmless, blocker], verdict="warn")).returncode == 1
+
+
 class TestShippedBlocks:
     """Every block the loop harness and the seeded fixtures build validates."""
 

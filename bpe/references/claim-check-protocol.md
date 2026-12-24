@@ -1,12 +1,12 @@
 # Claim Check Protocol
 
 The contract between the skills that check claims and `bpe:claim-checker`.
-`/bpe:plan` and merge-mode `/bpe:brainstorm` dispatch the checker; `/bpe:retrofit --resync` uses only "## Comparing a Goals Entry Against the Code".
+`/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` dispatch the checker; `/bpe:retrofit --resync` uses only "## Comparing a Goals Entry Against the Code".
 The findings schema stays in `validator-protocol.md` ("## Findings schema (canonical)"); this file says only how the claim checker fills it.
 
 ## Roles
 
-1. `/bpe:plan` and merge-mode `/bpe:brainstorm` dispatch `bpe:claim-checker` cold and act on its block.
+1. `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` dispatch `bpe:claim-checker` cold and act on its block.
 2. `bpe:claim-checker` reads the draft or the spec, runs probes, and returns one findings block.
    It never edits a file, never commits, and never dispatches an agent.
 3. `/bpe:retrofit --resync` dispatches no checker.
@@ -170,3 +170,32 @@ It need not report `tree` or `probes_dir`.
 4. A checker that ends with no block is dispatched again once, cold.
 5. A second failure of either kind stops the skill with nothing written, and tells the user what failed.
 6. A continuation goes to the same agent with SendMessage (load it first with ToolSearch `select:SendMessage`), and falls back to a cold dispatch with the same fields on a SendMessage error.
+
+## The Archive Check
+
+`/bpe:plan --archive` dispatches the checker in mode spec after the fold-in and before it shows the diff.
+It has no flag and runs for a converged plan and for one that did not converge.
+It does not run on a spec with no Feature Status table, because no fold-in ran there.
+
+**Which entries.**
+`Entries:` names two groups:
+
+- Each Goals entry that held the item's `Planned (ITEM):` sentences or took a deviation from the notes file.
+- Each entry whose Feature Status row names, in its Docs or Code cell, a file the branch changed or a directory above one.
+  The changed files are those of `git diff --name-only $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)`.
+  When `base` exits 1, only the first group is checked.
+
+**The fields.**
+`Spec:` is the scratch spec, the one the fold-in built, so the checker reads the entries as they will read once written.
+`Bullets:` is `none`.
+`Iteration:` is 1, and there is no confirm pass.
+
+**What the skill does with the block.**
+It handles a failed or a missing block as "## What the Dispatching Skill Does" says; a checker that fails twice ends the routine early with nothing written and nothing deleted.
+
+- Each `block` (rule `claim.entry-drift`): one question to the user, with its evidence, asking which side is right.
+  - Spec wrong: the sentence is rewritten in the scratch spec as current behavior.
+  - Code wrong: the entry gets a `Known gap:` sentence that names the issue the user gives, or says that no issue tracks it yet.
+- Each `info` (rule `claim.unverified`): listed for the user, and it changes nothing in the spec unless the user says so.
+
+For a plan that did not converge, a `Planned (ITEM):` sentence the code has built is reported as built, as "## Comparing a Goals Entry Against the Code" already says.

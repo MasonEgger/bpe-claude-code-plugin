@@ -72,3 +72,14 @@ Store the plan in @plan.md
 /bpe:lessons
 Lessons Learned (lessons.md)
 Lessons.md Template
+is never graded below `block`
+Three passes are the whole loop
+the batch has three passes at most
+A third pass is the last
+finalizes with no pass 4
+one more confirm at most
+review, confirm, confirm, stop
+move it over spec.md only after the user confirms
+On the user's confirmation, write the new spec over spec.md
+only after the user confirms the spec diff
+<git-dir>/bpe/

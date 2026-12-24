@@ -13,7 +13,7 @@ The parent session orchestrates; each batch is executed by the `bpe:step-executo
 The executor runs per batch and stays warm across a batch's modes; the orchestrator continues it with `SendMessage`.
 Every executor dispatch carries the run's `Test:` command; the executor runs the command `goal-state.py test-command` picks through `goal-state.py run-tests` and pipes each report through `validate-report.py`, and the orchestrator branches on that script's exit code alone (`validator-protocol.md`, Per Turn step 4).
 A batch of one is a step.
-When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, one more confirm at most, and a stop only for a `block` at pass 3) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
+When the batch's plan.md section declares validators, `bpe:validator` runs cold between `implement` and `finalize` and the orchestrator drives the fix loop (one review, a confirm when a fix was not confined, a second confirm, a fourth pass only after a simplify round at pass 3, and a stop only for a `block` at pass 4) per `${CLAUDE_PLUGIN_ROOT}/references/validator-protocol.md`.
 The parent transcript stays tiny; the `/goal` evaluator watches it for completion.
 A finished run ends with a `Needs you` list of the items only the owner can settle, or the line `Needs you: nothing.` (`validator-protocol.md`, "### The Needs-You List"); the run files no issue for them.
 
@@ -179,7 +179,7 @@ The state file keeps the run either way, and `/goal @goal.md` resumes it.
      If auto mode denies the reset, the orchestrator stashes the tree as `goal-resume: <batch> <date>` instead; drop or apply that stash entry on purpose.
      Half-finished dispatch work must never survive into the next dispatch; the commit is the only durable unit.
    - Tests red at implement-time: fix the code or the test.
-   - A `block` at pass 3: read the finding and its evidence, then change the code or rule on the finding; adjust the section's `**Tools:**` block in `plan.md` only when the finding came from a declared tool.
+   - A `block` at pass 4 (the batch got a simplify round at pass 3 first): read the finding and its evidence, then change the code or rule on the finding; adjust the section's `**Tools:**` block in `plan.md` only when the finding came from a declared tool.
    - Pre-commit hook rejects: fix the hook config, or fix the change so the hook passes.
    - Push fails on auth or upstream: resolve auth, or pull upstream and rebase.
 3. **Restore a clean tree.** Two paths, depending on where the failure landed:
@@ -200,7 +200,7 @@ No regeneration is needed: goal.md carries the condition, and a fresh context re
 The tree must be clean or hold only the interrupted batch's work: commit any edit of your own first, because the fresh context resets every uncommitted change.
 The next run starts at the first `- [ ]`.
 A dirty tree from a mid-batch checkpoint is reset by the playbook's fresh-context reset (step 2: this context made no implement dispatch for the batch, and `git status --short` is non-empty), and the batch is redone from `mode=implement`, unless the state file vouches for the tree.
-The state file (`goal-state.json` in the git directory) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
+The state file (`.ai-sessions/goal/goal-state.json`) carries the batch, `iter`, and the saved findings across `/clear`, so a resume that finds the tree as a validator left it continues from the recorded `iter`.
 A saved block the orchestrator synthesized after a red finalize (`finalize-test-failure`) names no tree and is resumed by resending its fix, not by a validator pass.
 
 ### When to regenerate goal.md

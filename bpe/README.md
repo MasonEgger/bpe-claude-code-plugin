@@ -10,9 +10,9 @@ This plugin packages the BPE loop - a structured workflow for building software 
 
 | Command | Purpose |
 |---|---|
-| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, diff shown before saving). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question. Records each answer as a decision the spec cites (see "Decisions") |
-| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (refresh vendored rules, and on one yes remove the repo's old session summaries, archived plan and todo copies, and tracked `lessons.md` and `lessons-pruned.md`, leaving an untracked lesson file, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone), or `--replace` to replace it after showing a diff and getting your confirmation. Records its answers as decisions the same way (see "Decisions") |
-| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to retire it into the spec and stop (no archive directory is written), `--archive --regen` to retire it and then regenerate, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Checks the draft's claims about existing code before `plan.md` is written, with a `Check first:` sub-step for a claim nobody could verify. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
+| `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`). When a spec already exists, merges the change into it as feature entries and `Planned (ITEM):` sentences under a named `Upcoming:` item (change-only Q&A, a checked write with a diff only when the spec has uncommitted changes). Proposes invariants, sorts adjacent work into never / later / now, and on shared repos offers to vendor your rules for contributors; all confirmed in one question. Records each answer as a decision the spec cites (see "Decisions") |
+| `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one. Reads repo state (code, docs, changelog, public API), runs a shortened Q&A on the gaps, and builds feature-indexed Goals; pass `--resync` to reconcile an existing spec to the code (refresh vendored rules, and on one yes remove the repo's old session summaries, archived plan and todo copies, and tracked `lessons.md` and `lessons-pruned.md`, leaving an untracked lesson file, every `accomplishment.md` and `spec-package.md`, `research/`, and `decisions.md` alone), or `--replace` to replace it as a checked write (a diff and one yes only when the spec has uncommitted changes). Records its answers as decisions the same way (see "Decisions") |
+| `/bpe:plan` | Transform spec into implementation roadmap (`plan.md` + `todo.md`). Refuses when `plan.md` already exists: pass `--archive` to retire it into the spec and stop (no archive directory is written), `--archive --regen` to retire it and then regenerate, or `--regen` to discard and regenerate. Dispatches `bpe:cheap-research` for external tool discovery by default; pass `--no-discover` to skip it. Checks the draft's claims about existing code before `plan.md` is written, with a `Check first:` sub-step for a claim nobody could verify. Drafts inside the spec's fences (Invariants, Non-goals, Deferred) and refuses to plan around them; `--archive` also records a converged plan under the spec's `Shipped:` list and folds its `Planned` sentences into Goals as current behavior, then has `bpe:claim-checker` check the entries it touched against the code and puts each mismatch to you before the spec is written. With a `### Feature Status` table in Goals, plans the named `Upcoming:` item's `Planned (ITEM):` sentences and stops when nothing is marked |
 | `/bpe:execute-plan` | Implement one step at a time following the plan's sub-steps: TDD Feature steps or checklist Task steps. Checks the diff against the spec's fences before marking the step done |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format. The brainstorm route enters merge mode when `spec.md` exists; the plan route records the change as `Planned` sentences before planning |
 | `/bpe:new-issue` | Draft a GitHub issue in the agent-ready format (imperative title, What Is Wanted, What We Already Know, Acceptance Criteria required) and post it only after confirmation |
@@ -20,7 +20,7 @@ This plugin packages the BPE loop - a structured workflow for building software 
 | `/bpe:commit-message` | Generate a commit message explaining what was changed |
 | `/bpe:session-summary` | Write a retro of the session to the gitignored `.ai-sessions/retro/`, only when you ask for one |
 | `/bpe:handoff` | `create` writes an ephemeral handoff for a fresh agent; `continue` reads an existing one to prime a new session; `close` deletes a consumed handoff |
-| `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations |
+| `/bpe:review` | Generate an HTML view of `spec.md` / `plan.md` / `todo.md` and serve it locally for visual review with annotations; for `spec.md` it shows only the units the diff touches (against HEAD when the spec has uncommitted changes, else the merge base) and `--all` shows every unit |
 | `/bpe:apply-review` | Load saved review feedback and apply changes to the reviewed artifact |
 | `/bpe:wtf-wid` | WTF was I doing? Tight, fits-on-screen recap of the current session for fast re-entry |
 | `/bpe:goal` | Wrap the BPE loop in a `/goal`-driven autonomous run. Pre-flights safety, writes the `/goal` argument to `goal.md`. Run with `/goal @goal.md` |
@@ -36,7 +36,7 @@ The underlying file layout moved from `commands/<name>.md` to `skills/<name>/SKI
 | `bpe:step-executor` | sonnet | Worker for `/bpe:goal` autonomous runs. Executes one batch of plan steps per invocation (a batch of one is a step) in `implement`, `fix`, or `finalize` mode. The same agent stays warm across a batch's modes through SendMessage. |
 | `bpe:validator` | opus | QA reviewer dispatched cold between `implement` and `finalize`. Never edits the repo, but may run the code in a probes directory and a scratch copy. Checks the uncommitted diff against declared skills, MCPs, and linters, and against the spec's fences (Invariants, Non-goals, Deferred); returns a structured findings block. |
 | `bpe:final-validator` | the goal session's model | Read-only QA reviewer dispatched once at the end of a `/bpe:goal` full or section run (the final sweep, never in step mode) over the whole branch diff, as an attack pass that runs the code. Uses the union of every section's Tools block plus the spec fences, and runs even when every section declared `Tools: none`. |
-| `bpe:claim-checker` | opus | Read-only checker dispatched cold by `/bpe:plan` over a draft plan and by merge-mode `/bpe:brainstorm` over the spec entries a change touches. Verifies each claim about existing code with a read, a grep, or a command in a scratch copy, never edits the repo, and returns a findings block. |
+| `bpe:claim-checker` | opus | Read-only checker dispatched cold by `/bpe:plan` over a draft plan, by merge-mode `/bpe:brainstorm` over the spec entries a change touches, and by `/bpe:plan --archive` over the entries the fold-in touched. Verifies each claim about existing code with a read, a grep, or a command in a scratch copy, never edits the repo, and returns a findings block. |
 | `bpe:cheap-research` | sonnet | Fast, cheap external research: tool discovery, docs lookup, quick fact-checks. Dispatched by `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` when they need external info. |
 
 ## The BPE Loop
@@ -68,10 +68,10 @@ Work the project is not doing sorts by commitment: never goes in Non-goals, not 
 Brainstorm proposes the sort for the features an eager agent would otherwise bolt on (password reset next to login, rate limiting next to an endpoint), defaulting to Deferred, and you confirm in one question.
 Non-goals plus Deferred is the scope fence for every phase: the plan writer drafts inside it, the executor checks its diff against it before marking a step done, and the validator checks it again in autonomous runs.
 
-When a spec already exists, `/bpe:brainstorm` runs in merge mode: Q&A for the change only, which edits or adds feature entries and marks the new behavior `Planned (ITEM):` under an `Upcoming:` item, the merged spec written to a scratch file and shown as a diff, saved in place on confirm.
+When a spec already exists, `/bpe:brainstorm` runs in merge mode: Q&A for the change only, which edits or adds feature entries and marks the new behavior `Planned (ITEM):` under an `Upcoming:` item, the merged spec written to a scratch file, checked, and saved in place with no question when git holds the spec being replaced, or after one yes/no on a diff when the spec has uncommitted changes; the run then prints what changed and recommends `/bpe:review spec`.
 Before the Q&A, merge mode runs a drift check: it compares the entries the change touches with the code and asks about each mismatch.
 `/bpe:plan` plans the named item's `Planned` sentences.
-When a plan converges, `/bpe:plan --archive` folds that item into Goals: the `Planned` prefixes come off, the entries are corrected to what was built, and the status table and `Upcoming:` are updated, shown as a diff before anything is written.
+When a plan converges, `/bpe:plan --archive` folds that item into Goals: the `Planned` prefixes come off, the entries are corrected to what was built, and the status table and `Upcoming:` are updated; the touched entries are then checked against the code and each mismatch is put to you, and the spec is then written as the Writing spec.md rule says, with `/bpe:review spec` recommended.
 A spec with a Feature Status table is planned by Upcoming item and folded in, whether or not it carries the legacy line (`<!-- bpe-spec: legacy -->`).
 A legacy or pre-0.7 spec with no table is planned by the section or package you name, and the archive fold-in is skipped.
 When the code has drifted from the spec, or Goals is still in the phase-named form, `/bpe:retrofit --resync` reads the repo again, reconciles the spec to it, and offers to rebuild Goals into entries.
@@ -157,10 +157,10 @@ flowchart TD
     E --> F["Agent(bpe:step-executor mode=implement)<br/>whole batch, work left uncommitted"]
     F --> G{"Section's Tools<br/>block declares<br/>validators?"}
     G -->|yes| H["Agent(bpe:validator), cold<br/>never edits, may run code in scratch,<br/>consults declared skills/MCPs/linters<br/>+ the spec's fences; tree checked around it"]
-    H -->|"block before pass 3, or warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
-    I -->|"not confined: confirm pass, at most two"| H
-    I -->|"confined fix, or a warn at pass 3"| J
-    H -->|"block at pass 3"| X["Failure: echo evidence and RESUME, STOP"]
+    H -->|"block before pass 4, or warn"| I["SendMessage(mode=fix)<br/>to the warm executor"]
+    I -->|"not confined: confirm pass, at most three"| H
+    I -->|"confined fix, or a warn at pass 3 or 4"| J
+    H -->|"block at pass 4"| X["Failure: echo evidence and RESUME, STOP"]
     G -->|no| J["SendMessage(mode=finalize)<br/>notes file when it changed, one commit per batch, push"]
     H -->|"clean or info-only"| J
     J --> M{"Context at a<br/>threshold?"}
@@ -198,14 +198,16 @@ Hard guarantees:
 - The orchestrator never runs `/clear` or `/compact` itself. The one allowed clear is the CHECKPOINT path: the `context-check` hook reports context use against a 1,000,000-token window after each dispatch, and at 90 percent after a verified finalize or 95 percent after any dispatch the orchestrator echoes a `CHECKPOINT:` block and stops without dispatching. You then run `/clear` and `/goal @goal.md`, which starts at the first unchecked item. A checkpoint is a pause, not a failure.
 - `/goal clear` is the escape hatch, and it also ends a stop: after a `Failure:` or CHECKPOINT stop, the stop-hook may re-prompt, and the orchestrator repeats its block and does nothing else until you clear the goal or tell the session to continue. Subagent reports remain in the transcript for review.
 
-The fix loop is one review, a confirm when a fix was not confined, and one more confirm at most.
+The fix loop is one review, up to two confirms, and a fourth pass only after a simplify round at pass 3.
 `iter` is the pass number on a batch, starting at 1.
 Pass 1 reports every `block` and `warn` it can find, and every fix round after it is scoped to those findings.
 A fix after a warn-only verdict that touches only the files the findings name (a class finding's `sites` included) or test files, and stays within 40 changed lines, is confined and finalizes with no further pass.
 A fix that changed nothing, that defers a finding, or that reports a reproduced bug is never confined.
 Any other fix gets a confirm that receives the previous findings, the fix delta, the probes directory, the class sites, and any finding the executor deferred, and raises findings only on that delta, on what is still open, or on a reproduced, reachable bug.
-A third pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
-A `warn` at pass 3 gets one fix round and finalizes with no pass 4.
+A fourth pass is the last; the only stop the review loop itself produces is a `block` at that pass, which the orchestrator surfaces as a `Failure:` with its evidence and echoes RESUME.
+A fix round at pass 2 or 3 becomes a simplify round when a `block` (or a `warn` marked harmless) sits within three lines of the last fix, or, at pass 3, when any `block` is open; the executor then prefers deleting or merging code over another patch, and the next pass follows.
+A `warn` at pass 3 with no simplify round gets one fix round and finalizes.
+A shown bug that loses, changes, or exposes no data, blocks no action, and corrects itself is a `warn`, not a `block`.
 In step mode every fix before the last round gets a confirm, since there is no final sweep.
 The playbook's `## Stops` table lists every path that ends a batch or a run, with the retry it allows and what the owner does next.
 
@@ -225,7 +227,7 @@ Around each validator dispatch the orchestrator runs `goal-state.py snapshot` an
 `untracked-only` (the validator added files): the findings stand and the next executor dispatch deletes the added paths first.
 `batch-files` (a file in the snapshot changed or vanished): the pass is void, a `mode=fix` dispatch restores the files, and the validator is dispatched once more.
 `repo-state` (HEAD, the real index, the stash count, or the worktree count changed), or a second violation in the same batch, stops the run.
-The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction loses nothing.
+The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix deltas) lives in `.ai-sessions/goal/goal-state.json`, in a directory that git ignores, so a `/clear` or a compaction loses nothing.
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.
@@ -256,7 +258,7 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 
 - `review-server.py`: serves the `/bpe:review` page.
 - `validate-findings.py`: schema and length-cap check for a validator's findings block; `--batch NAME` also requires the block's `tree` and a matching `batch` (exit 4).
-- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check, `test-command` (prints the quick or the full test command for the current changes, or for the paths of a commit with `--rev`; it only reads), and `run-tests`, which records each test run (run `python3 scripts/goal-state.py --help` for its subcommands).
+- `goal-state.py`: the working-tree tuple and the loop's state file (`show` also reports the branch and exits 3 on main or master), plus the confined-delta check, `near-delta` (prints a delta's added and removed line counts and the block findings, or harmless warns, that sit inside its hunks; it only reads), `test-command` (prints the quick or the full test command for the current changes, or for the paths of a commit with `--rev`; it only reads), and `run-tests`, which records each test run (run `python3 scripts/goal-state.py --help` for its subcommands).
 - `validate-report.py`: checks an executor report's fields and, unless `--shape-only`, its `Tests:` line against the test run `goal-state.py run-tests` recorded; the required fields are read from `references/step-executor-protocol.md` at run time.
 - `goal-run-report.py`: token and dispatch accounting for a goal run, by batch, with stops, idle time, and findings that surfaced after a finalize; it reads headless transcripts too, where reports arrive as Agent tool results and task notifications.
 - `check-artifacts.py`: structure check for `spec.md`, `plan.md`, and `todo.md`.

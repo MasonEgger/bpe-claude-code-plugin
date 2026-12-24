@@ -28,6 +28,7 @@ EXPECTED_HEADINGS = [
     "Report",
     "Probes",
     "What the Dispatching Skill Does",
+    "The Archive Check",
 ]
 FINDINGS_FENCE = re.compile(r"^```findings\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 
@@ -50,7 +51,7 @@ def findings_blocks(text: str) -> list[str]:
     return FINDINGS_FENCE.findall(text)
 
 
-def test_the_protocol_has_exactly_the_ten_sections_in_order() -> None:
+def test_the_protocol_has_exactly_the_eleven_sections_in_order() -> None:
     headings = re.findall(r"^## (.+)$", protocol_text(), re.MULTILINE)
 
     assert headings == EXPECTED_HEADINGS
@@ -311,3 +312,87 @@ def test_no_skill_or_reference_names_lessons_md_as_a_file() -> None:
     for relative in ("bpe/skills/handoff/SKILL.md", "bpe/references/session-management.md"):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8")
         assert text.count("lessons.md") == 0, relative
+
+
+SESSION_MANAGEMENT_PATH = REPO_ROOT / "bpe" / "references" / "session-management.md"
+
+
+def archive_routine_text() -> str:
+    """Return the plan skill's Archive routine, from its heading to the end of the flag-handling section."""
+    text = skill_text(PLAN_SKILL_PATH)
+    assert "### Archive routine\n" in text, "no Archive routine"
+    return text.split("### Archive routine\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_archive_routine_dispatches_the_checker_in_spec_mode_over_the_branch_base() -> None:
+    body = archive_routine_text()
+
+    for needle in (
+        "bpe:claim-checker",
+        "Mode: spec",
+        "Bullets: none",
+        "goal-state.py base",
+        "goal-state.py tree",
+        PROTOCOL_REF,
+        "The Archive Check",
+    ):
+        assert needle in body, needle
+
+
+def test_the_archive_check_runs_for_every_plan_and_has_no_skip_flag() -> None:
+    body = archive_routine_text()
+
+    assert "no flag" in body
+    assert "did not converge" in body
+    assert "--no-check" not in skill_text(PLAN_SKILL_PATH)
+    assert "--skip-check" not in skill_text(PLAN_SKILL_PATH)
+    assert "a checker that fails twice" in body.lower()
+
+
+def test_the_archive_routine_rewrites_a_sentence_the_item_replaces() -> None:
+    body = archive_routine_text()
+
+    assert "replaces" in body
+    assert "never left beside the new one" in body
+
+
+def test_the_protocol_names_the_archive_as_a_dispatcher() -> None:
+    text = protocol_text()
+    opening = text.split("\n## ", 1)[0]
+
+    assert "`/bpe:plan --archive`" in opening
+    assert "`/bpe:plan --archive`" in section(text, "Roles")
+
+
+def test_the_archive_check_section_says_which_entries_and_what_each_finding_does() -> None:
+    body = section(protocol_text(), "The Archive Check")
+
+    for needle in (
+        "Planned (ITEM):",
+        "Feature Status",
+        "git diff --name-only",
+        "goal-state.py base",
+        "`Bullets:` is `none`",
+        "scratch spec",
+        "Spec wrong",
+        "Code wrong",
+        "Known gap:",
+        "no issue tracks it yet",
+        "claim.unverified",
+        "did not converge",
+    ):
+        assert needle in body, needle
+
+
+def test_plan_archives_names_the_check_and_the_rewrite() -> None:
+    body = section(SESSION_MANAGEMENT_PATH.read_text(encoding="utf-8"), "Plan Archives")
+
+    assert "claim" in body.lower()
+    assert "The Archive Check" in body
+    assert "never left beside the new one" in body
+
+
+def test_the_claim_checker_agent_names_the_archive() -> None:
+    text = agent_text()
+
+    assert text.count("/bpe:plan --archive") >= 2

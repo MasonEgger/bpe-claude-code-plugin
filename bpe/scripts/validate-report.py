@@ -7,7 +7,7 @@
 """Validate a step-executor report.
 
 Usage:
-    validate-report.py [--state PATH] [--repo PATH] --test-cmd COMMAND [FILE]
+    validate-report.py [--state PATH] [--repo PATH] [--simplify] --test-cmd COMMAND [FILE]
     validate-report.py --shape-only [FILE]
 
 The report is read from FILE, or from stdin when FILE is absent or "-".
@@ -33,8 +33,11 @@ Shape checks, every report:
     in the command part and the line is refused)
     on an Implement-, Fix-, or Finalize-Report (a Failure block is exempt).
 
+Dropped (a Fix-Report only): a value other than none is a problem unless --simplify is given, which means the
+round's dispatch carried Simplify:. --shape-only does not apply this rule, but still requires the field.
+
 Comparison with the recorded run, unless --shape-only (a Failure block is never compared):
-    The newest test_runs record in the state file (default <git-dir>/bpe/goal-state.json,
+    The newest test_runs record in the state file (default .ai-sessions/goal/goal-state.json,
     written by goal-state.py run-tests) whose command equals --test-cmd must exist,
     and the report's Tests command and exit code must equal it. An Implement-Report
     and a Fix-Report must also match its tree id with the working tree now, so an
@@ -191,6 +194,22 @@ def check_known_defects(values: dict[str, str]) -> list[str]:
     """
     if "Ready:" in values and values.get("Known-defects:", "none") != "none":
         return [f"Known-defects: reads {values['Known-defects:']!r}; fix or defer each defect so it reads none"]
+    return []
+
+
+def check_dropped(kind: str, values: dict[str, str], *, simplify: bool) -> list[str]:
+    """Allow a dropped case on a Fix-Report only in a simplify round.
+
+    Args:
+        kind: The report kind.
+        values: The field values.
+        simplify: Whether the round's dispatch carried Simplify:.
+
+    Returns:
+        The problems found.
+    """
+    if kind == "fix" and not simplify and values.get("Dropped:", "none") != "none":
+        return [f"Dropped: reads {values['Dropped:']!r}; a case may be dropped only in a simplify round"]
     return []
 
 
@@ -384,20 +403,22 @@ def default_state_path(repo: Path) -> Path:
         The state file path.
 
     Raises:
-        ReportUsageError: When git cannot name the git dir.
+        ReportUsageError: When git cannot name the repo root.
     """
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "--absolute-git-dir"], cwd=repo, capture_output=True, text=True, check=False
+            ["git", "rev-parse", "--show-toplevel"], cwd=repo, capture_output=True, text=True, check=False
         )
     except OSError as error:
         raise ReportUsageError(f"cannot run git in {repo}: {error}") from error
     if result.returncode != 0:
-        raise ReportUsageError(f"cannot find the git dir in {repo}: {result.stderr.strip()}")
-    return Path(result.stdout.strip()) / "bpe" / "goal-state.json"
+        raise ReportUsageError(f"cannot find the repo root from {repo}: {result.stderr.strip()}")
+    return Path(result.stdout.strip()) / ".ai-sessions" / "goal" / "goal-state.json"
 
 
-def validate(text: str, *, shape_only: bool, test_cmd: str | None, state: Path | None, repo: Path) -> list[str]:
+def validate(
+    text: str, *, shape_only: bool, test_cmd: str | None, state: Path | None, repo: Path, simplify: bool = False
+) -> list[str]:
     """Check one report.
 
     Args:
@@ -406,6 +427,7 @@ def validate(text: str, *, shape_only: bool, test_cmd: str | None, state: Path |
         test_cmd: The dispatch's test command; required unless shape_only.
         state: The state file, or None for the default.
         repo: The repository to compare the working tree of.
+        simplify: Whether the round's dispatch carried Simplify:, which lets a Fix-Report drop a case.
 
     Returns:
         Every problem found; empty when the report passes.
@@ -421,6 +443,8 @@ def validate(text: str, *, shape_only: bool, test_cmd: str | None, state: Path |
     if kind == "failure":
         return problems
     problems += check_known_defects(values) + check_self_check(values)
+    if not shape_only:
+        problems += check_dropped(kind, values, simplify=simplify)
     tests, tests_problems = parse_tests(values)
     problems += tests_problems
     if tests is not None and tests[1] != 0:
@@ -439,11 +463,14 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(prog="validate-report.py", description="Validate a step-executor report.")
     parser.add_argument("file", nargs="?", default="-", help="the report (default: stdin)")
-    parser.add_argument("--state", type=Path, default=None, help="state file (default: <git-dir>/bpe/goal-state.json)")
+    parser.add_argument(
+        "--state", type=Path, default=None, help="state file (default: .ai-sessions/goal/goal-state.json)"
+    )
     parser.add_argument(
         "--repo", type=Path, default=None, help="repository to compare (default: the current directory)"
     )
     parser.add_argument("--test-cmd", default=None, help="the picked test command (goal-state.py test-command)")
+    parser.add_argument("--simplify", action="store_true", help="the round's dispatch carried Simplify:")
     parser.add_argument("--shape-only", action="store_true", help="check fields only, not the recorded run")
     return parser
 
@@ -466,7 +493,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (OSError, UnicodeDecodeError) as error:
             raise ReportUsageError(f"cannot read the report: {error}") from error
         repo = args.repo if args.repo is not None else Path.cwd()
-        problems = validate(text, shape_only=args.shape_only, test_cmd=args.test_cmd, state=args.state, repo=repo)
+        problems = validate(
+            text,
+            shape_only=args.shape_only,
+            test_cmd=args.test_cmd,
+            state=args.state,
+            repo=repo,
+            simplify=args.simplify,
+        )
     except ReportUsageError as error:
         print(f"validate-report.py: {error}", file=sys.stderr)
         return EXIT_USAGE

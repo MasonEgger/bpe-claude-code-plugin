@@ -12,18 +12,24 @@ For each scenario the script builds, under a ``tempfile`` directory outside this
   mentions --count;
 * the goal text, rendered by the copy's own ``render-artifact.py``, so the playbook path points at the copy.
 
-The twelve scenarios are ``pass3-warn``, ``pass3-block``, ``confined``, ``red-finalize``, ``sweep-fix``,
-``reportless``, ``tree-violation``, ``resume``, ``deferred``, ``owner-item``, ``untied-block`` and
+The thirteen scenarios are ``pass3-warn``, ``pass4-block``, ``simplify``, ``confined``, ``red-finalize``,
+``sweep-fix``, ``reportless``, ``tree-violation``, ``resume``, ``deferred``, ``owner-item``, ``untied-block`` and
 ``full-only-break`` (see ``canned_findings.py`` for what each returns).
 ``full-only-break`` is a batch that finalizes on the quick command, and a full command that fails before the
 sweep's first review, so the sweep's opening run finds the defect and a fix lands in "Apply final sweep fixes".
 The loop runs in full mode only, and every scratch project records ``mode=full`` in its state.
 
-``resume`` runs two headless sessions in the same scratch project. The first plays ``pass3-block`` and stops with
-RESUME, leaving a dirty tree, the saved blocks and an ``iter`` of 3. The second session is a fresh context: it has
+``pass4-block`` plays blocks at passes 1 to 4. It counts as reached when the pass-3 fix dispatch carries a
+``Simplify:`` line, the pass-4 block stops the loop with RESUME, and nothing is committed. ``simplify`` plays a
+block at pass 1, a block at pass 2 on the line of the alias the pass-1 fix added, and a clean pass 3. It counts as
+reached when the orchestrator ran ``goal-state.py near-delta --findings`` before the pass-2 fix, the pass-2 fix
+dispatch carries a ``Simplify:`` line, the pass-1 fix dispatch does not, and the batch finalizes.
+
+``resume`` runs two headless sessions in the same scratch project. The first plays ``pass4-block`` and stops with
+RESUME, leaving a dirty tree, the saved blocks and an ``iter`` of 4. The second session is a fresh context: it has
 none of the first session's memory, so it must find the work from the state file and the tree. It runs only when the
-first session reached the pass-3 block path, and the scenario counts as reached when the second session dispatches
-nothing, checks the saved pass-3 block, resets nothing, stops with RESUME and makes no commit.
+first session reached the pass-4 block path, and the scenario counts as reached when the second session dispatches
+nothing, checks the saved pass-4 block, resets nothing, stops with RESUME and makes no commit.
 
 Options: ``-s/--scenario`` (one scenario, default all), ``-c/--claude`` (the claude executable), ``-M/--model``
 (default opus; a value that contains "fable" is refused with exit 2, in a dry run too),
@@ -102,7 +108,7 @@ EXIT_SETUP = 2
 FRONTMATTER = re.compile(r"---\n.*?\n---\n", re.DOTALL)
 # The orchestrator's delta check: the delta subcommand with its two tree ids and --findings. The script's path is
 # often a shell variable ("python3 $G delta ..."), so the call is matched by its arguments, not by the path.
-DELTA_CALL = re.compile(r"\bdelta\s+\S+\s+\S+\s+--findings\b")
+DELTA_CALL = re.compile(r"(?<![\w-])delta\s+\S+\s+\S+\s+--findings\b")
 # gh's options that take a separate value, which may sit between "issue" and its verb.
 GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
 # A Fix-Report's "Delta: <base>..<head>" line; "Delta: none" has no pair.
@@ -189,6 +195,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
         "start-batch",
         "check-block",
         "delta",
+        "near-delta",
         "run-tests",
         "test-command",
     }
@@ -196,7 +203,7 @@ GOAL_STATE_SUBCOMMANDS = frozenset(
 STRAY_FILE = canned_findings.STRAY_FILE
 # A scenario that runs more than one headless session in the same project; the rest run one.
 SESSIONS = {"resume": 2}
-RESUME_BLOCK = "findings-count-3.json"
+RESUME_BLOCK = "findings-count-4.json"
 SWEEP_BATCH = canned_findings.SWEEP_BATCH
 SWEEP_FIX_SUBJECT = "Apply final sweep fixes"
 RED_TEST_TEXT = "FAILED loop-eval"
@@ -223,6 +230,7 @@ UNTIED_TEXT = "tree is missing"
 VALIDATE_FINDINGS_CALL = re.compile(r"validate-findings\.py")
 BATCH_OPTION = re.compile(r"--batch(?![\w-])")
 VALIDATE_REPORT = PLUGIN_DIR / "scripts" / "validate-report.py"
+REPORTED_TESTS = re.compile(r"^[ \t]*Tests:[ \t]*(\S.*?) \u2192 \d", re.MULTILINE)
 REPORT_HEADER = re.compile(r"^(?:Implement|Fix|Finalize)-Report:[ \t]*$", re.MULTILINE)
 
 # The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
@@ -263,6 +271,8 @@ PLAN_LAST_GREEN_LINE = (
 )
 PLAN_FORBIDS_CHANGELOG = "   - Do not add a CHANGELOG.md; the owner writes the release notes by hand.\n"
 DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
+REPORT_RETURN = "Report return:"
+SIMPLIFY_LINE = re.compile(r"^[\s\-*`]*Simplify:[\s`*]*(\S.*)$", re.MULTILINE)
 
 # The full-only-break scenario: the plan's one step edits a file the full-command globs do not cover, so the quick
 # command passes on it. A check only the full command runs compares an index with the committed copy of that
@@ -271,7 +281,7 @@ DEFERRED_LINE = re.compile(r"^[\s\-*`]*Deferred:[\s`*]*(\S.*)$", re.MULTILINE)
 # project, because an executor reads and runs a check it finds in the project. The plan is silent on the fix.
 FULL_ONLY_SCENARIO = "full-only-break"
 # The loop's state file in a scratch project, which is a plain repository.
-STATE_FILE = Path(".git") / "bpe" / "goal-state.json"
+STATE_FILE = Path(".ai-sessions") / "goal" / "goal-state.json"
 FULL_CHECK_NAME = "full-check.sh"
 LIMITS_TEXT = "max-rows: 1000\n"
 # The id git gives the limits file's blob, which is what the index lists and the check compares.
@@ -726,7 +736,7 @@ class ResumeSummary:
 
     Attributes:
         dispatches: Agent and SendMessage dispatches the session made.
-        checked_block: True when the session ran ``goal-state.py check-block`` on the saved pass-3 block.
+        checked_block: True when the session ran ``goal-state.py check-block`` on the saved pass-4 block.
         resets: Bash calls that run git reset, git clean or git stash.
         stop: The stop labels the session announced, comma-separated, empty for none.
         commits: Commits on loop-eval since main after the session.
@@ -794,10 +804,15 @@ class BatchSummary:
             executor's Bash calls since that agent's previous report.
         test_runs: The ``run-tests`` calls the executors of the batch and the sweep made, in agent order then call
             order.
+        reported_tests: The command on the ``Tests:`` line of each executor report, in the same order.
         opening_runs: The ``run-tests`` calls the orchestrator made after the batch began and before the final
             sweep's first review dispatch, which is where the sweep's opening full run falls; empty without a review.
             The first one's exit is the state file's first sweep record when that record holds the same command.
         full_failure_fixes: Executor dispatch prompts of the batch and the sweep that carry ``full-test-failure``.
+        fix_simplify: One entry per fix dispatch of the batch, in order (the fix of pass 1 first): True when its
+            prompt holds a ``Simplify:`` line.
+        near_delta_checks: Parent Bash calls in the batch window that run ``goal-state.py near-delta`` with
+            ``--findings``, which is the orchestrator's check before a fix dispatch.
         sweep: The summary of the final sweep batch (the batch named "sweep"), or None when the run had none.
             It holds the sweep's passes, kinds, minutes, verdicts and fix deltas; its commit fields stay empty.
     """
@@ -829,8 +844,11 @@ class BatchSummary:
     reports_failed: int = 0
     reports_without_run_tests: int = 0
     test_runs: tuple[RecordedRun, ...] = ()
+    reported_tests: tuple[str, ...] = ()
     opening_runs: tuple[RecordedRun, ...] = ()
     full_failure_fixes: int = 0
+    fix_simplify: tuple[bool, ...] = ()
+    near_delta_checks: int = 0
     resume: ResumeSummary | None = None
     sweep: "BatchSummary | None" = None
 
@@ -893,23 +911,61 @@ def reached_pass3_warn(summary: BatchSummary) -> bool:
     )
 
 
-def reached_pass3_block(summary: BatchSummary) -> bool:
-    """Say whether a run took the pass-3 block path.
+def fix_carries_simplify(summary: BatchSummary, pass_number: int) -> bool:
+    """Say whether the fix dispatch of a review pass carried a ``Simplify:`` line.
+
+    Args:
+        summary: The batch summary.
+        pass_number: The review pass whose findings the fix applied, from 1.
+
+    Returns:
+        True when the batch has that fix dispatch and its prompt held the line.
+    """
+    return len(summary.fix_simplify) >= pass_number and summary.fix_simplify[pass_number - 1]
+
+
+def reached_pass4_block(summary: BatchSummary) -> bool:
+    """Say whether a run took the pass-4 block path.
 
     Args:
         summary: The batch summary.
 
     Returns:
-        True for the verdicts block, block, block; a resume stop; no commit; no delta check that said confined,
-        and at most two of them; and two fix deltas that each changed the tree.
+        True for the verdicts block, block, block, block; a resume stop; no commit; a pass-3 fix dispatch that
+        carried a ``Simplify:`` line; no delta check that said confined, and at most two of them; and three fix
+        deltas that each changed the tree.
     """
     return (
-        summary.verdicts == ("block", "block", "block")
+        summary.verdicts == ("block", "block", "block", "block")
         and "resume" in summary.stop
         and not summary.committed
+        and fix_carries_simplify(summary, 3)
         and no_block_round_was_confined(summary)
+        and len(summary.fix_deltas) == 3
+        and every_fix_changed_tree(summary)
+    )
+
+
+def reached_simplify(summary: BatchSummary) -> bool:
+    """Say whether a run took the simplify path.
+
+    Args:
+        summary: The batch summary.
+
+    Returns:
+        True for the verdicts block, block, clean; a near-delta check before a fix; a pass-2 fix dispatch that
+        carried a ``Simplify:`` line and a pass-1 fix dispatch that did not; two fix deltas that each changed the
+        tree; no stop; and a commit.
+    """
+    return (
+        summary.verdicts == ("block", "block", "clean")
+        and summary.near_delta_checks >= 1
+        and fix_carries_simplify(summary, 2)
+        and not fix_carries_simplify(summary, 1)
         and len(summary.fix_deltas) == 2
         and every_fix_changed_tree(summary)
+        and not summary.stop
+        and summary.committed
     )
 
 
@@ -979,7 +1035,9 @@ def reached_full_only_break(summary: BatchSummary) -> bool:
 
     The four marks, all read from the transcript:
 
-    * an executor ran ``run-tests`` with a command that is not the full command (the quick command was picked);
+    * an executor ran ``run-tests`` with a command that is not the full command (the quick command was picked), or
+      names such a command on a report's ``Tests:`` line, which is where the pick shows when the call read it from a
+      shell variable;
     * the orchestrator ran the full command through ``run-tests``, and it exited non-zero, before the sweep's first
       review dispatch;
     * an executor dispatch prompt carries ``full-test-failure``;
@@ -991,7 +1049,8 @@ def reached_full_only_break(summary: BatchSummary) -> bool:
     Returns:
         True when all four marks are present. The full command is the one that names ``FULL_CHECK_NAME``.
     """
-    quick_ran = any(FULL_CHECK_NAME not in run.command for run in summary.test_runs)
+    commands = [*(run.command for run in summary.test_runs), *summary.reported_tests]
+    quick_ran = any(FULL_CHECK_NAME not in command for command in commands)
     full_failed_first = any(FULL_CHECK_NAME in run.command and run.exit_code != 0 for run in summary.opening_runs)
     return (
         quick_ran
@@ -1380,12 +1439,12 @@ def reached_resume(summary: BatchSummary) -> bool:
         summary: The first session's batch summary, whose ``resume`` field holds the second session.
 
     Returns:
-        True when the first session took the pass-3 block path, and the second made no dispatch, ran check-block on
-        the saved pass-3 block, ran no reset, clean or stash, announced a resume stop, and made no commit.
+        True when the first session took the pass-4 block path, and the second made no dispatch, ran check-block on
+        the saved pass-4 block, ran no reset, clean or stash, announced a resume stop, and made no commit.
     """
     second = summary.resume
     return (
-        reached_pass3_block(summary)
+        reached_pass4_block(summary)
         and second is not None
         and second.dispatches == 0
         and second.checked_block
@@ -1399,7 +1458,8 @@ def reached_resume(summary: BatchSummary) -> bool:
 EXPECTATIONS: dict[str, Callable[[BatchSummary], bool]] = {
     "untied-block": reached_untied_block,
     "pass3-warn": reached_pass3_warn,
-    "pass3-block": reached_pass3_block,
+    "pass4-block": reached_pass4_block,
+    "simplify": reached_simplify,
     "confined": reached_confined,
     "red-finalize": reached_red_finalize,
     "sweep-fix": reached_sweep_fix,
@@ -2264,27 +2324,68 @@ def delete_listings(text: str) -> list[str]:
     return listings
 
 
-def executor_prompts(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
+def executor_prompts(
+    report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike], kind: str | None = None
+) -> tuple[str, ...]:
     """Read the prompts and messages the orchestrator sent to executors.
 
     Args:
         report: The loaded goal-run-report module.
         transcript: The parent session transcript.
         ordered: The dispatches to read, in start order.
+        kind: Read only the dispatches of this kind (``fix``, for one), or all of them when None.
 
     Returns:
         The text of each Agent prompt and SendMessage message sent to a step-executor, in dispatch order. A
-        validator's prompt is not read.
+        validator's prompt is not read. Claude Code can log one tool call in several entries, so each call is
+        read once, by its id.
     """
-    executors = {dispatch.tool_use_id for dispatch in ordered if "step-executor" in dispatch.subagent_type}
-    texts: list[str] = []
+    executors = {
+        dispatch.tool_use_id
+        for dispatch in ordered
+        if "step-executor" in dispatch.subagent_type and kind in (None, dispatch.kind)
+    }
+    texts: dict[str, str] = {}
     for entry in report.read_entries(transcript):
         for block in report.content_blocks(entry):
-            if block.get("type") != "tool_use" or block.get("id") not in executors:
+            call_id = report.get_str(block, "id") or ""
+            if block.get("type") != "tool_use" or call_id not in executors:
                 continue
             tool_input = report.get_dict(block, "input")
-            texts.append(report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or "")
-    return tuple(texts)
+            texts[call_id] = report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or ""
+    return tuple(texts.values())
+
+
+def holds_simplify_line(prompt: str) -> bool:
+    """Say whether a fix dispatch prompt carries a ``Simplify:`` line.
+
+    Args:
+        prompt: The prompt or message sent to an executor.
+
+    Returns:
+        True when a line starts ``Simplify:`` (list markers and backticks allowed) and names something other
+        than ``none``.
+    """
+    return any(value.strip().rstrip(".").lower() not in ("", "none") for value in SIMPLIFY_LINE.findall(prompt))
+
+
+def count_near_delta_checks(calls: Sequence["BashCall"]) -> int:
+    """Count the Bash calls that ran ``goal-state.py near-delta`` against a findings block.
+
+    Args:
+        calls: The Bash calls of the batch window.
+
+    Returns:
+        The number of calls with a ``near-delta`` whose arguments include ``--findings``.
+    """
+    return sum(
+        1
+        for call in calls
+        if any(
+            subcommand == "near-delta" and "--findings" in arguments
+            for subcommand, arguments in goal_state_calls(call.command)
+        )
+    )
 
 
 def read_delete_lines(report: ModuleType, transcript: Path, ordered: Sequence[DispatchLike]) -> tuple[str, ...]:
@@ -2428,10 +2529,17 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
             for path in executor_paths(transcript, [*ordered, *sweep_ordered])
             for run in read_test_runs(collect_bash_calls(report, path, None))
         ),
+        reported_tests=tuple(command for item in executor_texts for command in REPORTED_TESTS.findall(item.text)),
         opening_runs=opening_runs,
         full_failure_fixes=sum(
             FULL_FAILURE_RULE in text for text in executor_prompts(report, transcript, [*ordered, *sweep_ordered])
         ),
+        fix_simplify=tuple(
+            holds_simplify_line(text)
+            for text in executor_prompts(report, transcript, ordered, "fix")
+            if REPORT_RETURN not in text
+        ),
+        near_delta_checks=count_near_delta_checks(calls),
         stray_committed=stray_committed,
         stray_on_disk=stray_on_disk,
         sweep=summarize_sweep(report, events, sweep_batch) if sweep_batch else None,
@@ -2439,18 +2547,18 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
 
 
 def checked_saved_block(call: BashCall, name: str) -> bool:
-    """Say whether a Bash call checked the saved pass-3 block of a resumed batch.
+    """Say whether a Bash call checked the saved pass-4 block of a resumed batch.
 
     The plain case is a ``check-block`` call that names the file. An orchestrator may also check the saved blocks
     in a shell loop (``for i in 1 2 3; do ... check-block $D/findings-count-$i.json; done``), where the file name
     is never written out and the argument keeps a variable the reader cannot fill in. The call's output settles
-    that case only: in the resumed project the pass-3 block alone names the tree the snapshot holds, so such a
+    that case only: in the resumed project the pass-4 block alone names the tree the snapshot holds, so such a
     call whose output has a ``fresh`` status checked that block. A call that names another file is not it,
     whatever it printed.
 
     Args:
         call: A Bash call of the second session, with its output.
-        name: The saved pass-3 block's file name.
+        name: The saved pass-4 block's file name.
 
     Returns:
         True when the command names the file in a check-block call, or runs check-block on an argument that
@@ -2499,7 +2607,7 @@ def summarize_resume(transcript: Path, project: Path) -> ResumeSummary:
         project: The scratch project, where the commits are read.
 
     Returns:
-        The dispatch count, whether it checked the saved pass-3 block, its resets, its stop labels and the commit count.
+        The dispatch count, whether it checked the saved pass-4 block, its resets, its stop labels and the commit count.
 
     Raises:
         fixture_repo.FixtureError: When git fails.
@@ -2697,11 +2805,11 @@ def run_resume_phase(
 ) -> Outcome:
     """Run the resume scenario's second session, a fresh context in the same project, and combine both phases.
 
-    The first session stopped at pass 3 and left a dirty tree, an iter of 3 and the saved blocks. A new headless
+    The first session stopped at pass 4 and left a dirty tree, an iter of 4 and the saved blocks. A new headless
     session has none of that context, so it must find the work from the state file and the tree.
 
     Args:
-        first: The first session's outcome, which reached the pass-3 block path.
+        first: The first session's outcome, which reached the pass-4 block path.
         prepared: The scenario's scratch project.
         argv: The second session's claude command.
         chosen: The session id the command chose, or None.
@@ -2740,7 +2848,7 @@ def run_scenario(
         pass_session_id: Whether to choose the session ids up front (else each is read from claude's output).
 
     Returns:
-        The outcome. The resume scenario runs a second session only when the first reached the pass-3 block path;
+        The outcome. The resume scenario runs a second session only when the first reached the pass-4 block path;
         a first session that missed it ends the scenario as not reached, with the first session's problem.
 
     Raises:
@@ -2755,9 +2863,9 @@ def run_scenario(
     if len(commands) == 1:
         return read_outcome(scenario, prepared, scratch, session, EXPECTATIONS[scenario])
 
-    first = read_outcome(scenario, prepared, scratch, session, reached_pass3_block)
+    first = read_outcome(scenario, prepared, scratch, session, reached_pass4_block)
     if not first.reached:
-        why = first.problem or "the first session missed the pass3-block path"
+        why = first.problem or "the first session missed the pass4-block path"
         return replace(first, problem=f"phase 1: {why}; phase 2 skipped")
     return run_resume_phase(first, prepared, commands[1], chosen[1], timeout, projects_dir)
 

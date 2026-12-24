@@ -2,6 +2,7 @@
 # ABOUTME: The number notices growth; it is not a wording budget, and procedure belongs in the protocol references.
 """Tripwire for the size of the shipped agent prompts."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -180,7 +181,7 @@ def test_the_report_return_gives_its_fix_report_values() -> None:
     start = EXECUTOR_PROTOCOL_TEXT.index("- Report return (")
     bullet = EXECUTOR_PROTOCOL_TEXT[start : EXECUTOR_PROTOCOL_TEXT.index("\n- ", start + 1)]
 
-    assert "`Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in bullet
+    assert "`Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in bullet
     assert "Reports From a Return" in bullet
     section = _reports_from_a_return()
     for value in ("`0 received`", "`Evidence-reruns:` | `none`"):
@@ -200,6 +201,7 @@ FIX_REPORT_FIELDS = (
     "Applied",
     "Sites",
     "Deferred",
+    "Dropped",
     "Tests",
     "Self-check",
     "Known-defects",
@@ -230,9 +232,11 @@ def test_reports_from_a_return_give_every_implement_report_field_a_value() -> No
 def test_a_return_repeats_the_first_reports_values_the_orchestrator_stores() -> None:
     section = _reports_from_a_return()
 
-    assert "repeats the first report's `Sites:`, `Deferred:`, and `Reproduced:`" in section
+    assert "repeats the first report's `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in section
     assert "plus its own" in section
-    assert "also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, and `Reproduced:`" in PROTOCOL_TEXT
+    assert (
+        "also quotes the first report's `Delta:`, `Sites:`, `Deferred:`, `Dropped:`, and `Reproduced:`" in PROTOCOL_TEXT
+    )
 
 
 def test_the_delta_check_trigger_reads_deferred_on_the_first_report_and_any_return() -> None:
@@ -398,7 +402,7 @@ def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
     assert "`.ai-sessions/notes.md`" in section
     assert "`## Owner Items`" in section
     assert "summary" not in section
-    assert "git rev-parse --git-dir" in section
+    assert "`.ai-sessions/goal/`" in section
 
 
 def test_a_non_empty_needs_you_list_opens_with_its_name() -> None:
@@ -463,18 +467,16 @@ def test_the_needs_you_list_and_the_sweep_carry_the_last_fix_rounds_deferrals() 
     assert "the state's `deferred`" in needs_you_section()
     assert "the state's `deferred`" in sweep
     assert "even when the round changed no file" in sweep
-    assert "When that round was the pass-3 round, its still-deferred entries are recorded with them." in sweep
+    assert "When that round was the sweep's last fix round, its still-deferred entries are recorded with them." in sweep
 
 
 @pytest.mark.parametrize("agent_file", AGENT_FILES, ids=lambda path: path.name)
 def test_one_exception_to_the_block_grade_in_every_severity_statement(agent_file: Path) -> None:
     severity = PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
 
-    assert (
-        "The rule is symmetrical for a defect the run can fix: a finding whose evidence shows wrong, reachable "
-        "behavior is never graded below `block`."
-    ) in severity
-    assert "The one exception is `pre-existing-large`" in severity
+    assert "The rule is symmetrical for a defect the run can fix:" in severity
+    assert "with two exceptions" in severity
+    assert "`pre-existing-large` is `info` whatever its reach" in severity
     assert "`decision` is no exception" in severity
     assert "`decision` is no exception" in recheck_section() or "never regraded" in recheck_section()
     if agent_file.name in ("validator.md", "final-validator.md"):
@@ -836,7 +838,7 @@ def test_archive_steps_point_each_stop_and_decline_at_the_early_exit() -> None:
     step_4, step_5 = archive_routine_steps()
 
     assert step_4.count('"Ending early"') == 2
-    assert step_5.startswith("After a confirmed diff")
+    assert step_5.startswith("After the spec write")
     assert "tell the user the notes file was kept" in step_5
 
 
@@ -1050,7 +1052,7 @@ def test_the_opening_sweep_block_is_full_test_failure_saved_as_sweep_0_and_uses_
 
     assert "`rule: full-test-failure`" in opening
     assert "`findings-sweep-0.json`" in opening
-    assert "uses none of the sweep's three passes" in opening
+    assert "uses none of the sweep's four passes" in opening
     assert "executor-`Failure:` row" in opening
 
 
@@ -1074,3 +1076,207 @@ def test_stops_has_a_row_for_test_command_exit_1() -> None:
 
     assert "`goal-state.py test-command` exits 1" in stops
     assert "`test-command` exit 1" in per_turn_step("4", "5")
+
+
+def test_the_fix_report_template_and_table_hold_a_dropped_line() -> None:
+    agent_text = (REPO_ROOT / "bpe" / "agents" / "step-executor.md").read_text()
+    template = agent_text.split("Fix-Report:\n", 1)[1].split("```", 1)[0]
+    table = EXECUTOR_PROTOCOL_TEXT.split("### Fix-Report", 1)[1].split("### Finalize-Report", 1)[0]
+
+    assert "\nDropped:" in template
+    assert "| `Dropped:` |" in table
+
+
+def severity_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Severity guidance\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_severity_guidance_grades_a_harmless_shown_bug_as_a_warn() -> None:
+    severity = severity_section()
+
+    assert "loses, changes, or exposes no data" in severity
+    assert "blocks no action" in severity
+    assert "corrects itself" in severity
+    assert "`harmless`" in severity
+
+
+def test_the_findings_schema_table_has_a_harmless_row() -> None:
+    schema = PROTOCOL_TEXT.split("\n## Findings schema (canonical)\n", 1)[1].split("\n### Example\n", 1)[0]
+
+    assert any(line.startswith("| `harmless` |") for line in schema.splitlines())
+    assert "`harmless`" in PROTOCOL_TEXT.split("\n8. Validate the block.", 1)[1].split("\n9. ", 1)[0]
+
+
+@pytest.mark.parametrize("agent_file", [*VALIDATOR_FILES, REPO_ROOT / "bpe" / "references" / "validator-protocol.md"])
+def test_no_file_says_shown_wrong_behavior_is_never_graded_below_block(agent_file: Path) -> None:
+    assert "never graded below" not in agent_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("agent_file", VALIDATOR_FILES, ids=lambda path: path.name)
+def test_validator_agents_name_both_block_exceptions(agent_file: Path) -> None:
+    text = agent_file.read_text(encoding="utf-8")
+
+    assert "`harmless`" in text
+    assert "`pre-existing-large`" in text
+    assert 'protocol "## Severity guidance"' in text
+
+
+def rounds_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Rounds\n", 1)[1].split("\n## ", 1)[0]
+
+
+def stops_section() -> str:
+    return PROTOCOL_TEXT.split("\n## Stops\n", 1)[1].split("\n## ", 1)[0]
+
+
+def per_turn_step_6() -> str:
+    return PROTOCOL_TEXT.split("\n6. Verdict handling", 1)[1].split("\n7. ", 1)[0]
+
+
+def test_rounds_has_four_passes_and_a_simplify_section() -> None:
+    rounds = rounds_section()
+
+    assert "\n### Pass 4, the Last Confirm\n" in rounds
+    assert "\n### Pass 3, Confirm\n" in rounds
+    assert "\n### Pass 3, the Last Confirm\n" not in rounds
+    assert "\n### Simplify Rounds\n" in rounds
+    assert (
+        rounds.index("\n### Pass 2, Confirm\n")
+        < rounds.index("\n### Simplify Rounds\n")
+        < rounds.index("\n### Pass 3, Confirm\n")
+    )
+
+
+def test_per_turn_step_6_runs_the_simplify_check() -> None:
+    step = per_turn_step_6()
+
+    assert "goal-state.py near-delta" in step
+    assert "`Simplify:`" in step
+    assert "validate-report.py" in step
+    assert "--simplify" in step
+    assert "goal-state.py append dropped" in step
+    assert "goal-state.py append simplify_lines" in step
+
+
+def test_stops_table_stops_on_a_block_at_pass_4_only() -> None:
+    rows = [line for line in stops_section().splitlines() if line.startswith("|")]
+
+    assert any(row.startswith("| A `block` at pass 4") for row in rows)
+    assert not any(row.startswith("| A `block` at pass 3") for row in rows)
+    assert any("near-delta" in row for row in rows)
+
+
+def test_the_protocol_no_longer_calls_three_passes_the_whole_loop() -> None:
+    assert "Three passes are the whole loop" not in PROTOCOL_TEXT
+    assert "no pass 4" not in PROTOCOL_TEXT
+    assert "the batch has three passes at most" not in PROTOCOL_TEXT
+    assert "`block` at pass 3 => Failure" not in PROTOCOL_TEXT
+
+
+def test_the_confirm_fields_and_state_keys_name_dropped_and_simplify_lines() -> None:
+    assert "`Dropped:` (the state's `dropped`" in PROTOCOL_TEXT
+    assert "`dropped`" in PROTOCOL_TEXT.split("1b. STATE:", 1)[1].split("\n2. ", 1)[0]
+    assert "`simplify_lines`" in PROTOCOL_TEXT.split("1b. STATE:", 1)[1].split("\n2. ", 1)[0]
+    assert "`rule: simplify-dropped`" in PROTOCOL_TEXT
+
+
+def test_a_simplify_round_with_no_delta_skips_near_delta() -> None:
+    step = per_turn_step_6()
+
+    assert "only when the report's `Delta:` is a pair" in step
+    assert "with `Delta: none` append no `simplify_lines` entry" in step
+    assert "each entry of its `Dropped:` line (none when it reads `none`)" in step
+
+
+def fix_procedure() -> str:
+    return EXECUTOR_PROTOCOL_TEXT.split("\n### Fix Procedure\n", 1)[1].split("\n### Self-Check\n", 1)[0]
+
+
+def re_check_section() -> str:
+    return PROTOCOL_TEXT.split("\n### Re-Check\n", 1)[1].split("\n### ", 1)[0]
+
+
+def test_fix_procedure_states_what_a_simplify_line_allows() -> None:
+    fix = fix_procedure()
+
+    assert "`Simplify:`" in fix
+    assert "fewer states and branches" in fix
+    assert "files the batch touched" in fix
+    assert "spec.md or the plan step names is never dropped" in fix
+    assert "never name the same rule" in fix
+
+
+def test_the_iter_row_runs_one_to_four() -> None:
+    table = EXECUTOR_PROTOCOL_TEXT.split("### Fix-Report", 1)[1].split("### Finalize-Report", 1)[0]
+    iter_row = next(line for line in table.splitlines() if line.startswith("| `Iter:` |"))
+
+    assert "(1 to 4)" in iter_row
+
+
+def test_re_check_rules_on_a_dropped_case_and_a_finding_in_the_last_fix_lines() -> None:
+    re_check = re_check_section()
+
+    assert "`Dropped:`" in re_check
+    assert "`simplify.dropped-case`" in re_check
+    assert "git diff -U3 <base> <head>" in re_check
+
+
+def test_the_validator_agents_list_dropped_among_the_confirm_fields() -> None:
+    validator = (REPO_ROOT / "bpe" / "agents" / "validator.md").read_text(encoding="utf-8")
+    final = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text(encoding="utf-8")
+
+    assert "`Dropped:`" in validator.split("## Inputs the orchestrator gives you", 1)[1].split("\n## ", 1)[0]
+    assert "`Dropped:`" in final.split("Re-check after sweep fixes", 1)[1].split("\n\n", 1)[0]
+
+
+def test_finalize_procedure_names_simplify_dropped_and_the_lines_line() -> None:
+    finalize = EXECUTOR_PROTOCOL_TEXT.split("\n### Finalize Procedure\n", 1)[1]
+
+    assert "`simplify-dropped`" in finalize
+    assert "`lines:`" in finalize
+
+
+def test_the_executor_agent_points_at_the_simplify_rule() -> None:
+    agent = (REPO_ROOT / "bpe" / "agents" / "step-executor.md").read_text(encoding="utf-8")
+    fix_mode = agent.split("## Mode: fix", 1)[1].split("\n## ", 1)[0]
+
+    assert "`Simplify:`" in fix_mode
+
+
+def test_the_docs_name_pass_4_as_the_last_pass() -> None:
+    readme = (REPO_ROOT / "bpe" / "README.md").read_text(encoding="utf-8")
+    mermaid = readme.split("```mermaid", 1)[1].split("```", 1)[0]
+    goal_skill = (REPO_ROOT / "bpe" / "skills" / "goal" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "block at pass 4" in mermaid
+    for name in ("bpe/README.md", "README.md", "CLAUDE.md"):
+        assert "A third pass is the last" not in (REPO_ROOT / name).read_text(encoding="utf-8")
+    assert any(line.lstrip(" -").startswith("A `block` at pass 4") for line in goal_skill.splitlines())
+
+
+def test_review_shows_only_the_changed_spec_units_unless_all_is_given() -> None:
+    text = skill_text("review")
+    head = text.split("\n---\n", 2)[1]
+
+    assert "--all" in head
+    assert "--all" in text
+    assert "git diff HEAD -- spec.md" in text
+    assert "goal-state.py base" in text
+    assert "git status --porcelain -- spec.md" in text
+    assert "plan.md and todo.md are always shown whole" in text
+    assert "how many units are hidden" in text
+    assert "/bpe:apply-review" in text
+
+
+def test_the_loop_keeps_its_files_under_ai_sessions_and_not_in_the_git_directory() -> None:
+    plugin = REPO_ROOT / "bpe"
+    files = [path for path in plugin.rglob("*") if path.suffix in (".md", ".py", ".tmpl")]
+    old_home = re.compile(r"git-dir\)?>?/bpe|\.git/bpe|absolute-git-dir")
+    assert [str(path) for path in files if old_home.search(path.read_text(encoding="utf-8"))] == []
+    assert "`.ai-sessions/goal/findings-<batch>-<iter>.json`" in PROTOCOL_TEXT
+    assert "`.ai-sessions/goal/`: " in SESSION_MANAGEMENT_TEXT
+
+
+def test_retrofit_does_not_read_the_loops_directory_as_a_plan_archive() -> None:
+    retrofit = (SKILLS_DIR / "retrofit" / "SKILL.md").read_text(encoding="utf-8")
+    assert "(not `goal/`, `handoffs/`, `research/`, or `retro/`)" in retrofit

@@ -406,7 +406,7 @@ class TestSubprocess:
     def test_snapshot_edit_compare_round_trip(self, repo: Path) -> None:
         snap = run_script(repo, "snapshot")
         assert snap.returncode == EXIT_OK
-        assert (repo / ".git" / "bpe" / "goal-state.json").exists()
+        assert (repo / ".ai-sessions" / "goal" / "goal-state.json").exists()
         (repo / "a.txt").write_text("two\n")
         result = run_script(repo, "compare")
         assert result.returncode == EXIT_MISMATCH
@@ -491,10 +491,36 @@ class TestShow:
 
 
 class TestStateCommands:
-    def test_path_prints_the_state_file_in_the_git_dir(self, repo: Path) -> None:
-        result = run_script(repo, "path")
-        assert result.returncode == EXIT_OK
-        assert Path(result.stdout.strip()) == (repo / ".git" / "bpe" / "goal-state.json").resolve()
+    def test_path_prints_the_state_file_under_ai_sessions_from_any_directory(self, repo: Path) -> None:
+        (repo / "sub").mkdir()
+        for cwd in (repo, repo / "sub"):
+            result = run_script(cwd, "path")
+            assert result.returncode == EXIT_OK
+            assert Path(result.stdout.strip()) == (repo / ".ai-sessions" / "goal" / "goal-state.json").resolve()
+
+    def test_the_loops_files_never_show_in_git(self, repo: Path) -> None:
+        tree = run_script(repo, "tree").stdout
+        status = git(repo, "status", "--porcelain")
+        assert run_script(repo, "set", "iter=1").returncode == EXIT_OK
+        (repo / ".ai-sessions" / "goal" / "findings-count-1.json").write_text("{}\n")
+        assert git(repo, "status", "--porcelain") == status
+        assert run_script(repo, "tree").stdout == tree
+        assert not (repo / ".git" / "bpe").exists()
+
+    @pytest.mark.parametrize("recovery", [("clean", "-fd"), ("stash", "push", "-u")])
+    def test_the_loops_files_survive_the_recovery_of_an_interrupted_batch(
+        self, repo: Path, recovery: tuple[str, ...]
+    ) -> None:
+        assert run_script(repo, "set", "iter=2").returncode == EXIT_OK
+        (repo / "untracked.txt").write_text("half done\n")
+        git(repo, *recovery)
+        assert not (repo / "untracked.txt").exists()
+        assert json.loads((repo / ".ai-sessions" / "goal" / "goal-state.json").read_text())["iter"] == 2
+
+    def test_a_state_override_writes_no_ignore_file_beside_it(self, repo: Path, tmp_path: Path) -> None:
+        state = tmp_path / "elsewhere" / "state.json"
+        assert run_script(repo, "--state", str(state), "set", "iter=1").returncode == EXIT_OK
+        assert [path.name for path in state.parent.iterdir()] == ["state.json"]
 
     def test_set_stores_json_values_when_they_parse_and_strings_otherwise(self, gs: ModuleType, repo: Path) -> None:
         assert run_main(gs, repo, "set", "iter=2", "probes_dir=null", 'class_sites=["a"]', "batch=run-a") == EXIT_OK
@@ -536,6 +562,21 @@ class TestStateCommands:
         run_main(gs, repo, "append", "unconfirmed_deltas", "abc..def")
         assert run_main(gs, repo, "start-batch", "next") == EXIT_OK
         assert state_of(repo) == {"batch": "next", "iter": 0, "unconfirmed_deltas": ["abc..def"]}
+
+    def test_start_batch_clears_dropped_and_simplify_lines(self, gs: ModuleType, repo: Path) -> None:
+        run_main(gs, repo, "append", "dropped", "a.py: a case")
+        run_main(gs, repo, "append", "simplify_lines", "lines: +1 -1")
+        assert run_main(gs, repo, "start-batch", "next") == EXIT_OK
+        assert state_of(repo) == {"batch": "next", "iter": 0}
+
+    def test_dropped_entries_append_and_show_prints_them(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "append", "dropped", "a.py: first case")
+        run_main(gs, repo, "append", "dropped", "b.py: second case")
+        capsys.readouterr()
+        run_main(gs, repo, "show")
+        assert json.loads(capsys.readouterr().out)["dropped"] == ["a.py: first case", "b.py: second case"]
 
     def test_set_stores_a_delta_pair_as_a_string(
         self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
@@ -814,6 +855,261 @@ class TestDelta:
     )
     def test_test_path_rule(self, gs: ModuleType, path: str, is_test: bool) -> None:
         assert gs.is_test_path(path) is is_test
+
+
+class TestNearDelta:
+    @pytest.fixture
+    def trees(self, repo: Path) -> tuple[str, str]:
+        """Commit a 30-line file, change line 12 in the working tree, and return the two tree ids.
+
+        Args:
+            repo: The repo root.
+
+        Returns:
+            The base and head tree ids.
+        """
+        (repo / "big.txt").write_text("".join(f"line {number}\n" for number in range(1, 31)))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "big")
+        body = [f"line {number}\n" for number in range(1, 31)]
+        body[11] = "changed\n"
+        return commit_change(repo, {"big.txt": "".join(body)})
+
+    def near_delta(
+        self,
+        gs: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        trees: tuple[str, str],
+        findings: list[dict[str, object]] | None,
+    ) -> list[str]:
+        """Run near-delta through main() and return the printed lines.
+
+        Args:
+            gs: The loaded module.
+            repo: The repo root.
+            capsys: Pytest's capture fixture.
+            trees: The base and head tree ids.
+            findings: Findings for the block, or None to pass no --findings.
+
+        Returns:
+            The output lines.
+        """
+        argv = ["near-delta", *trees]
+        if findings is not None:
+            argv += ["--findings", str(write_block(repo.parent, {"verdict": "warn", "findings": findings}))]
+        capsys.readouterr()
+        assert run_main(gs, repo, *argv) == EXIT_OK
+        return capsys.readouterr().out.splitlines()
+
+    def test_without_findings_prints_only_the_line_count(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        assert self.near_delta(gs, repo, capsys, trees, None) == ["lines: +1 -1"]
+
+    def test_a_block_on_the_changed_line_is_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [{**finding("big.txt", "block"), "line": 12}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "block r big.txt:12"]
+
+    def test_a_block_one_line_below_the_change_is_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [{**finding("big.txt", "block"), "line": 13}]
+        assert "block r big.txt:13" in self.near_delta(gs, repo, capsys, trees, found)
+
+    def test_a_block_ten_lines_away_is_not_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [{**finding("big.txt", "block"), "line": 22}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1"]
+
+    def test_a_block_with_no_line_is_unknown(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [finding("big.txt", "block")]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "unknown block r big.txt"]
+
+    def test_a_warn_is_printed_only_with_a_harmless_key(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        plain = {**finding("big.txt", "warn"), "line": 12}
+        assert self.near_delta(gs, repo, capsys, trees, [plain]) == ["lines: +1 -1"]
+        harmless = {**plain, "harmless": "cosmetic"}
+        assert self.near_delta(gs, repo, capsys, trees, [harmless]) == ["lines: +1 -1", "warn r big.txt:12"]
+
+    def test_an_info_on_the_changed_line_is_not_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [{**finding("big.txt", "info"), "line": 12}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1"]
+
+    def test_a_finding_in_a_file_the_delta_did_not_touch_is_not_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        found = [{**finding("a.txt", "block"), "line": 12}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1"]
+
+    def test_any_line_of_a_file_the_delta_adds_is_printed(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        added = commit_change(repo, {"new.txt": "".join(f"row {number}\n" for number in range(1, 21))})
+        found = [{**finding("./new.txt", "block"), "line": 18}]
+        assert self.near_delta(gs, repo, capsys, added, found) == ["lines: +20 -0", "block r new.txt:18"]
+
+    def test_an_added_line_that_looks_like_a_file_header_does_not_retarget_later_hunks(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 31)]
+        (repo / "a.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "thirty")
+        edited = [*body[:5], "++ plus\n", *body[5:]]
+        edited[26] = "changed\n"
+        trees = commit_change(repo, {"a.txt": "".join(edited)})
+        found = [{**finding("a.txt", "block"), "line": 27}]
+        assert "block r a.txt:27" in self.near_delta(gs, repo, capsys, trees, found)
+
+    def test_a_non_ascii_file_name_matches_its_finding(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 31)]
+        (repo / "caf\u00e9.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "cafe")
+        body[11] = "changed\n"
+        trees = commit_change(repo, {"caf\u00e9.txt": "".join(body)})
+        found = [{**finding("caf\u00e9.txt", "block"), "line": 12}]
+        assert "block r caf\u00e9.txt:12" in self.near_delta(gs, repo, capsys, trees, found)
+
+    @pytest.mark.parametrize("name", ['q"uote.txt', "tab\tx.txt", "back\\slash.txt", "caf\u00e9.txt"])
+    def test_a_name_git_quotes_matches_its_finding(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], name: str
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 31)]
+        (repo / name).write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "quoted")
+        body[11] = "changed\n"
+        trees = commit_change(repo, {name: "".join(body)})
+        found = [{**finding(name, "block"), "line": 12}]
+        assert f"block r {name}:12" in self.near_delta(gs, repo, capsys, trees, found)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("color.ui", "always"), ("diff.noprefix", "true"), ("diff.external", "/bin/true")],
+    )
+    def test_the_users_git_diff_config_changes_nothing(
+        self,
+        gs: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+        key: str,
+        value: str,
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 31)]
+        (repo / "b").mkdir()
+        (repo / "b" / "mod.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "under b")
+        body[11] = "changed\n"
+        trees = commit_change(repo, {"b/mod.txt": "".join(body)})
+        found = [{**finding("b/mod.txt", "block"), "line": 12}]
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", key)
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", value)
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "block r b/mod.txt:12"]
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("diff.interHunkContext", "50"),
+            ("diff.context", "0"),
+            ("diff.relative", "true"),
+            ("diff.algorithm", "patience"),
+        ],
+    )
+    def test_hunk_shaping_config_and_env_change_nothing(
+        self,
+        gs: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+        key: str,
+        value: str,
+    ) -> None:
+        body = [f"line {number}\n" for number in range(1, 61)]
+        (repo / "b").mkdir()
+        (repo / "b" / "mod.txt").write_text("".join(body))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "under b")
+        body[9] = "changed\n"
+        body[49] = "changed\n"
+        trees = commit_change(repo, {"b/mod.txt": "".join(body)})
+        found = [
+            {**finding("b/mod.txt", "block"), "line": 30},
+            {**finding("b/mod.txt", "block"), "line": 12},
+        ]
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", key)
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", value)
+        monkeypatch.setenv("GIT_DIFF_OPTS", "-u0")
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +2 -2", "block r b/mod.txt:12"]
+
+    def test_a_latin_1_file_in_the_delta_does_not_crash(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        lines = [f"line {number}\n".encode() for number in range(1, 31)]
+        (repo / "latin.txt").write_bytes(b"".join(lines))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "latin")
+        lines[2] = b"caf\xe9\n"
+        base = git(repo, "rev-parse", "HEAD^{tree}")
+        (repo / "latin.txt").write_bytes(b"".join(lines))
+        git(repo, "add", "-A")
+        trees = (base, git(repo, "write-tree"))
+        found = [{**finding("latin.txt", "block"), "line": 3}]
+        assert self.near_delta(gs, repo, capsys, trees, found) == ["lines: +1 -1", "block r latin.txt:3"]
+
+    def test_a_base_that_is_not_a_tree_id_exits_one_with_nothing_on_stdout(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        capsys.readouterr()
+        assert run_main(gs, repo, "near-delta", "nope", trees[1]) == EXIT_ERROR
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "BASE" in captured.err
+
+    def test_a_findings_path_that_does_not_exist_exits_one(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], trees: tuple[str, str]
+    ) -> None:
+        capsys.readouterr()
+        assert run_main(gs, repo, "near-delta", *trees, "--findings", str(repo.parent / "missing.json")) == EXIT_ERROR
+        assert capsys.readouterr().out == ""
+
+
+class TestQuotedPaths:
+    NAME = 'q"uote\ttab\u00e9.txt'
+
+    def test_decode_git_path_undoes_the_c_quoting(self, gs: ModuleType) -> None:
+        assert gs.decode_git_path('"b/q\\"uote\\ttab\\303\\251.txt"') == 'b/q"uote\ttab\u00e9.txt'
+        assert gs.decode_git_path("plain/path.txt") == "plain/path.txt"
+
+    def test_delta_names_a_quoted_file_by_its_real_name(self, gs: ModuleType, repo: Path) -> None:
+        before, after = commit_change(repo, {self.NAME: "one\n"})
+        block = write_block(repo.parent, {"verdict": "warn", "findings": [finding(self.NAME)]})
+        assert gs.delta(repo, before, after, gs.read_block(block), 40) == {"confined": True}
+
+    def test_compare_lists_a_quoted_new_file_by_its_real_name(
+        self, gs: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run_main(gs, repo, "snapshot")
+        (repo / self.NAME).write_text("x\n")
+        capsys.readouterr()
+        assert run_main(gs, repo, "compare") == EXIT_MISMATCH
+        assert json.loads(capsys.readouterr().out)["paths"] == [self.NAME]
 
 
 class TestStateIntegration:
