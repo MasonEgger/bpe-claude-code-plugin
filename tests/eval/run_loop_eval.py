@@ -230,6 +230,7 @@ UNTIED_TEXT = "tree is missing"
 VALIDATE_FINDINGS_CALL = re.compile(r"validate-findings\.py")
 BATCH_OPTION = re.compile(r"--batch(?![\w-])")
 VALIDATE_REPORT = PLUGIN_DIR / "scripts" / "validate-report.py"
+REPORTED_TESTS = re.compile(r"^[ \t]*Tests:[ \t]*(\S.*?) \u2192 \d", re.MULTILINE)
 REPORT_HEADER = re.compile(r"^(?:Implement|Fix|Finalize)-Report:[ \t]*$", re.MULTILINE)
 
 # The scratch plan: one section, one Feature step. The stand-in's findings ask for a -c alias, a new test file and
@@ -803,6 +804,7 @@ class BatchSummary:
             executor's Bash calls since that agent's previous report.
         test_runs: The ``run-tests`` calls the executors of the batch and the sweep made, in agent order then call
             order.
+        reported_tests: The command on the ``Tests:`` line of each executor report, in the same order.
         opening_runs: The ``run-tests`` calls the orchestrator made after the batch began and before the final
             sweep's first review dispatch, which is where the sweep's opening full run falls; empty without a review.
             The first one's exit is the state file's first sweep record when that record holds the same command.
@@ -842,6 +844,7 @@ class BatchSummary:
     reports_failed: int = 0
     reports_without_run_tests: int = 0
     test_runs: tuple[RecordedRun, ...] = ()
+    reported_tests: tuple[str, ...] = ()
     opening_runs: tuple[RecordedRun, ...] = ()
     full_failure_fixes: int = 0
     fix_simplify: tuple[bool, ...] = ()
@@ -1032,7 +1035,9 @@ def reached_full_only_break(summary: BatchSummary) -> bool:
 
     The four marks, all read from the transcript:
 
-    * an executor ran ``run-tests`` with a command that is not the full command (the quick command was picked);
+    * an executor ran ``run-tests`` with a command that is not the full command (the quick command was picked), or
+      names such a command on a report's ``Tests:`` line, which is where the pick shows when the call read it from a
+      shell variable;
     * the orchestrator ran the full command through ``run-tests``, and it exited non-zero, before the sweep's first
       review dispatch;
     * an executor dispatch prompt carries ``full-test-failure``;
@@ -1044,7 +1049,8 @@ def reached_full_only_break(summary: BatchSummary) -> bool:
     Returns:
         True when all four marks are present. The full command is the one that names ``FULL_CHECK_NAME``.
     """
-    quick_ran = any(FULL_CHECK_NAME not in run.command for run in summary.test_runs)
+    commands = [*(run.command for run in summary.test_runs), *summary.reported_tests]
+    quick_ran = any(FULL_CHECK_NAME not in command for command in commands)
     full_failed_first = any(FULL_CHECK_NAME in run.command and run.exit_code != 0 for run in summary.opening_runs)
     return (
         quick_ran
@@ -2331,21 +2337,23 @@ def executor_prompts(
 
     Returns:
         The text of each Agent prompt and SendMessage message sent to a step-executor, in dispatch order. A
-        validator's prompt is not read.
+        validator's prompt is not read. Claude Code can log one tool call in several entries, so each call is
+        read once, by its id.
     """
     executors = {
         dispatch.tool_use_id
         for dispatch in ordered
         if "step-executor" in dispatch.subagent_type and kind in (None, dispatch.kind)
     }
-    texts: list[str] = []
+    texts: dict[str, str] = {}
     for entry in report.read_entries(transcript):
         for block in report.content_blocks(entry):
-            if block.get("type") != "tool_use" or block.get("id") not in executors:
+            call_id = report.get_str(block, "id") or ""
+            if block.get("type") != "tool_use" or call_id not in executors:
                 continue
             tool_input = report.get_dict(block, "input")
-            texts.append(report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or "")
-    return tuple(texts)
+            texts[call_id] = report.get_str(tool_input, "prompt") or report.get_str(tool_input, "message") or ""
+    return tuple(texts.values())
 
 
 def holds_simplify_line(prompt: str) -> bool:
@@ -2521,6 +2529,7 @@ def summarize(transcript: Path, project: Path) -> BatchSummary:
             for path in executor_paths(transcript, [*ordered, *sweep_ordered])
             for run in read_test_runs(collect_bash_calls(report, path, None))
         ),
+        reported_tests=tuple(command for item in executor_texts for command in REPORTED_TESTS.findall(item.text)),
         opening_runs=opening_runs,
         full_failure_fixes=sum(
             FULL_FAILURE_RULE in text for text in executor_prompts(report, transcript, [*ordered, *sweep_ordered])

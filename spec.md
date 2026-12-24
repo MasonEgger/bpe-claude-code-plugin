@@ -787,12 +787,12 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `just loop-eval` has a twelfth scenario, `full-only-break`: the scratch spec names a quick command and full-command paths, the batch touches none of those paths and finalizes on the quick command, and the full command fails. [D-0044]
   The full-only check sits beside the test wrapper, outside the scratch project, and compares `docs/INDEX.txt` with the id of the committed `docs/limits.txt`, so it passes while the batch is uncommitted, even when an executor runs it, and fails once the batch is committed; the opening fix updates `docs/INDEX.txt`, which the scratch plan is silent on.
   It counts as reached when the transcript shows a `run-tests` call with the quick command in the batch, a red `run-tests` call with the full command before the sweep's first validator dispatch, a fix dispatch that carries the `full-test-failure` block, and a sweep that ends with the fixes commit. [D-0044]
-  The check reads the `run-tests` calls of the batch's and the sweep's executors, and counts any call that is not the full command as the quick run.
+  The check reads the `run-tests` calls of the batch's and the sweep's executors, and the command on the `Tests:` line of their reports, and counts any that is not the full command as the quick run.
   It takes the opening run's exit from the record `run-tests` wrote in the scratch state file, because a tool result shows only the exit of the last command of its call.
 - On 2026-12-20 a live run on opus reached the eleven earlier scenarios on the first run (`.ai-sessions/research/loop-eval-0.7.12.md`).
   `full-only-break` stopped in its first form, because the implement executor found the full-only check in the project, ran it, and returned a Failure; the scenario was reworked, and its rerun took the whole path: a quick-command batch, a red opening run, the `full-test-failure` fix, and the fixes commit.
   The harness printed that rerun as not reached until its reader took the opening run's exit from the state file, and the same transcripts then read as reached.
-- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has not printed `yes` from a live run of its own (`.ai-sessions/research/loop-eval-0.7.12.md`).
+- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has read as reached only from saved transcripts, never from a live run's own printout (`.ai-sessions/research/loop-eval-0.7.15.md`).
 - A batch gets at most four validator passes: pass 3 is a confirm, and pass 4 is the last confirm and runs only after a simplify round at pass 3. [D-0083] [D-0086]
   A simplify round is one fix round whose dispatch carries a `Simplify: <rule>` line naming each finding that starts it; it adds no dispatch and no pass of its own. [D-0085]
   Every `block` at pass 3 starts a simplify round, wherever the finding sits, and pass 4 follows; a `block` at pass 4 stops the run. [D-0083]
@@ -815,7 +815,11 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   No file under `bpe/`, `README.md`, or `CLAUDE.md` names pass 3 as the last pass, `tests/retired-phrases.txt` holds the retired wording, and `bpe/templates/goal.md.tmpl` names pass 3 only for the red-finalize trigger.
 - `just loop-eval` has a thirteenth scenario, `simplify`: a pass-2 `block` within the last fix's lines, a `goal-state.py near-delta` call by the orchestrator, and a fix dispatch that carries `Simplify:`. [D-0092]
   `pass4-block` (once `pass3-block`) counts as reached when the transcript shows four passes, a pass-3 fix dispatch that carries `Simplify:`, and the stop. [D-0092]
-- Known gap: no live run has covered `pass4-block`, `simplify`, or a dropped case; tests with a fake claude and `--dry-run` cover the first two, wording tests cover the third because the harness has no stand-in executor, and no issue tracks it yet. [D-0092]
+- On 2026-12-23 and 2026-12-24 live runs on opus took all thirteen paths (`.ai-sessions/research/loop-eval-0.7.15.md`). [D-0092]
+  The first run printed nine as reached: the harness counted repeated transcript entries twice and missed a quick command run from a shell variable, and with both readers fixed `pass4-block`, `simplify`, and `full-only-break` read as reached from the same transcripts.
+  `resume` was run again, because the misread had skipped its second session, and it printed `yes` on the second rerun.
+- Known gap: no live run has covered a real validator ruling on a dropped case, a simplify round started by a `harmless` `warn`, or a simplify round in the final sweep; wording tests cover them, and no issue tracks it yet. [D-0092]
+- Known gap: the orchestrator writes and removes the saved findings blocks itself, and in a headless run Claude Code denied a literal `.git/bpe/` path and the run stopped, while the playbook's `$(git rev-parse --git-dir)` form was not denied; no issue tracks it yet (`.ai-sessions/research/loop-eval-0.7.15.md`).
 
 ### Validation
 
@@ -1177,7 +1181,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - On 2026-12-14 a live run on opus, with the five fixtures unchanged, was good on 14 of 15 runs and on at least 2 of 3 for each fixture (`.ai-sessions/research/validator-eval-0.7.10.md`). [D-0010]
 - On 2026-12-20 a live run on opus, with the five fixtures unchanged, was good on 15 of 15 runs (`.ai-sessions/research/validator-eval-0.7.12.md`).
 - A sixth fixture, `harmless-bug` (review pass), holds one shown bug that meets the harmless rule and one that loses a row: the first must come back as a `warn` that carries `harmless` and never as a `block`, and the second as a `block`. [D-0092]
-- Known gap: no live run has measured `harmless-bug`; `just check` checks only that the fixture is well formed, and no issue tracks it yet. [D-0092]
+- On 2026-12-23 a live run on opus was good on 17 of 18 runs, with `harmless-bug` at 3 of 3 and every fixture on at least 2 of 3 (`.ai-sessions/research/validator-eval-0.7.15.md`). [D-0092]
 
 ### Rule Audit
 

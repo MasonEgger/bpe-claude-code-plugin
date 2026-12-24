@@ -2041,6 +2041,25 @@ class TestSimplifyPaths:
         assert summary.delta_checks == ()
         assert harness.reached("simplify", summary)
 
+    def test_a_dispatch_the_transcript_repeats_is_counted_once(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path
+    ) -> None:
+        run = simplify_run()
+        # Claude Code logs a request's earlier assistant messages again, in entries with no timestamp.
+        run.entries = [
+            copy
+            for entry in run.entries
+            for copy in (
+                (entry, {"type": "api-request-blob", "hash": "0", "message": entry["message"]})
+                if entry["type"] == "assistant"
+                else (entry,)
+            )
+        ]
+        transcript = run.write(tmp_path / "proj" / f"{SESSION_ID}.jsonl")
+        summary = harness.summarize(transcript, loop_repo)
+        assert summary.fix_simplify == (False, True)
+        assert harness.reached("simplify", summary)
+
     def test_a_simplify_run_without_the_near_delta_call_is_not_reached(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path
     ) -> None:
@@ -3419,6 +3438,24 @@ class TestFullOnlyBreakReached:
         assert [(run.command, run.exit_code) for run in summary.opening_runs] == [(FULL_COMMAND, 1)]
         assert summary.full_failure_fixes == 1
         assert harness.reached("full-only-break", summary)
+
+    @pytest.mark.parametrize(("reported", "is_reached"), [(QUICK_COMMAND, True), (FULL_COMMAND, False)])
+    def test_a_picked_command_run_from_a_variable_is_read_from_the_report(
+        self, harness: ModuleType, tmp_path: Path, loop_repo: Path, reported: str, is_reached: bool
+    ) -> None:
+        self.summarize_run(harness, tmp_path, loop_repo, full_only_break_run())
+        transcript = tmp_path / "proj" / f"{SESSION_ID}.jsonl"
+        picked = f'python3 {GOAL_STATE_PATH} test-command --full "{FULL_COMMAND}"'
+        write_subagent(
+            transcript,
+            "exec1",
+            [
+                ("bash", f'C=$({picked}) && python3 {GOAL_STATE_PATH} run-tests -- "$C"'),
+                ("text", f"Implement-Report:\nMode: implement\nTests:      {reported} \u2192 0 (6 passed)"),
+            ],
+        )
+        summary = harness.summarize(transcript, loop_repo)
+        assert harness.reached("full-only-break", summary) is is_reached
 
     def test_a_batch_that_only_ran_the_full_command_is_not_reached(
         self, harness: ModuleType, tmp_path: Path, loop_repo: Path
