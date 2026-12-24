@@ -794,7 +794,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - On 2026-12-20 a live run on opus reached the eleven earlier scenarios on the first run (`.ai-sessions/research/loop-eval-0.7.12.md`).
   `full-only-break` stopped in its first form, because the implement executor found the full-only check in the project, ran it, and returned a Failure; the scenario was reworked, and its rerun took the whole path: a quick-command batch, a red opening run, the `full-test-failure` fix, and the fixes commit.
   The harness printed that rerun as not reached until its reader took the opening run's exit from the state file, and the same transcripts then read as reached.
-- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has read as reached only from saved transcripts, never from a live run's own printout (`.ai-sessions/research/loop-eval-0.7.15.md`).
+- Known gap: no run has covered a report that ran the quick command on a tree that needs the full one, or an opening fix that ends with no report; wording tests and tests with a fake claude cover them, and `full-only-break` has read as reached only from saved transcripts, never from a live run's own printout, because an executor can read the full-only check from the dispatch's `Test:` line and satisfy it inside the batch (`.ai-sessions/research/loop-eval-0.7.15.md`).
 - A batch gets at most four validator passes: pass 3 is a confirm, and pass 4 is the last confirm and runs only after a simplify round at pass 3. [D-0083] [D-0086]
   A simplify round is one fix round whose dispatch carries a `Simplify: <rule>` line naming each finding that starts it; it adds no dispatch and no pass of its own. [D-0085]
   Every `block` at pass 3 starts a simplify round, wherever the finding sits, and pass 4 follows; a `block` at pass 4 stops the run. [D-0083]
@@ -822,6 +822,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The first run printed nine as reached: the harness counted repeated transcript entries twice and missed a quick command run from a shell variable, and with both readers fixed `pass4-block`, `simplify`, and `full-only-break` read as reached from the same transcripts.
   `resume` was run again, because the misread had skipped its second session, and it printed `yes` on the second rerun.
   After the loop's files moved to `.ai-sessions/goal/`, `resume` and `untied-block` were reached again with no denied command, and `full-only-break` was not, because the executor fixed the full-only check inside the batch.
+  From a worktree at the release commit `red-finalize`, `simplify`, `sweep-fix`, and `tree-violation` were reached too, and `full-only-break` missed again for the same reason.
   The `untied-block` run also took a simplify round at passes 2 and 3 of its final sweep, and a stop at pass 4.
 - Known gap: no live run has covered a real validator ruling on a dropped case, or a simplify round started by a `harmless` `warn`; wording tests cover them, and no issue tracks it yet. [D-0092]
 

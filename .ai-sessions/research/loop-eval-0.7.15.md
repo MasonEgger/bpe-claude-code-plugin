@@ -84,6 +84,25 @@ That sweep had a simplify round at pass 2, started by position, another at pass 
 Its last two blocks were about amounts of more than 4,300 digits: a crash at pass 3, and at pass 4 an error message with the wrong reason.
 Both defects were in the code before the branch, so one extreme input kept the sweep going for its last two passes and then stopped it.
 
+## From a Worktree at the Release Commit
+
+Five more scenarios ran on 2026-12-24 from a detached worktree at `fa333d2`, for $16.01.
+They are the ones that lean on the moved files and had not run since the move, plus `full-only-break`.
+
+| Scenario | Printed | Passes | Stop | Commits | Minutes | Cost |
+|---|---|---|---|---|---|---|
+| red-finalize | yes | 2 | none | 1 | 4.2 | $3.27 |
+| simplify | yes | 3 | none | 1 | 5.4 | $4.06 |
+| sweep-fix | yes | 1 | none | 2 | 3.9 | $3.49 |
+| tree-violation | yes | 1 | none | 1 | 3.1 | $2.60 |
+| full-only-break | no | 1 | none | 1 | 3.0 | $2.59 |
+
+No command was denied, no run made a `.git/bpe/` directory, and no commit held a file from `.ai-sessions/goal/`.
+
+`full-only-break` missed for the same reason as the run before it.
+The dispatch's `Test:` line names `full-check.sh`, so an executor can read the check and satisfy it inside the batch.
+The scenario needs a break that the executor cannot see from that line before it can be relied on.
+
 ## What No Run Has Covered
 
 - A real validator ruling on a dropped case, at a confirm or in the sweep.
