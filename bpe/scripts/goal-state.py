@@ -45,7 +45,8 @@ compare
     batch-files     a file in the snapshot tree changed or vanished.
     same            nothing changed.
 
-The state file is <git-dir>/bpe/goal-state.json; --state PATH overrides it.
+The state file is .ai-sessions/goal/goal-state.json at the repo root; --state PATH overrides it. The first write puts a
+.gitignore in that directory that ignores everything in it, so git never lists the loop's files and never cleans them.
 Writes are atomic (a temporary file, then a rename).
 
 path
@@ -162,6 +163,7 @@ EXIT_MISMATCH = 2
 EXIT_ON_DEFAULT = 3
 PROTECTED_BRANCHES = ("main", "master")
 TUPLE_KEY = "tuple"
+STATE_DIR = Path(".ai-sessions") / "goal"
 DEFAULT_BOUND = 40
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FENCE = re.compile(r"```[A-Za-z]*\n(.*?)\n```", re.DOTALL)
@@ -388,7 +390,7 @@ def state_path(repo: Path, override: Path | None) -> Path:
     """
     if override is not None:
         return override
-    return Path(git(repo, "rev-parse", "--absolute-git-dir")) / "bpe" / "goal-state.json"
+    return Path(git(repo, "rev-parse", "--show-toplevel")) / STATE_DIR / "goal-state.json"
 
 
 def load_state(path: Path) -> dict[str, Json]:
@@ -417,11 +419,16 @@ def load_state(path: Path) -> dict[str, Json]:
 def save_state(path: Path, state: Mapping[str, Json]) -> None:
     """Write the state file atomically (temporary file, then rename).
 
+    In the loop's own directory the first write also adds the .gitignore that hides the directory from git.
+
     Args:
         path: The state file.
         state: The state to store.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    ignore_file = path.parent / ".gitignore"
+    if path.parent.parts[-len(STATE_DIR.parts) :] == STATE_DIR.parts and not ignore_file.exists():
+        ignore_file.write_text("*\n")
     scratch = path.with_name(f".{path.name}.tmp")
     scratch.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
     scratch.replace(path)
@@ -1035,7 +1042,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="goal-state.py", description="Working-tree tuple and run state for /bpe:goal."
     )
-    parser.add_argument("--state", type=Path, default=None, help="state file (default: <git-dir>/bpe/goal-state.json)")
+    parser.add_argument(
+        "--state", type=Path, default=None, help="state file (default: .ai-sessions/goal/goal-state.json)"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tree", help="print a tree id for the working tree")
     commands.add_parser("base", help="print the merge base of HEAD and the default branch")

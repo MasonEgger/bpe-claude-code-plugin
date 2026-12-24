@@ -16,6 +16,7 @@ All of these live in `.ai-sessions/` at the project root:
 - `.ai-sessions/decisions.md`: the committed, append-only record of every answer the owner gave in a brainstorm or retrofit (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/decisions-pending.md`: gitignored working file that holds a session's answers until the spec is confirmed (see "Decisions File (decisions.md)" below)
 - `.ai-sessions/research/`: research notes
+- `.ai-sessions/goal/`: the goal loop's state file and saved findings blocks; `goal-state.py` creates it with its own `.gitignore`, so it is never committed and needs no line in the repo's `.gitignore`
 - `.ai-sessions/handoffs/handoff-{YYYYMMDD}-{HHMM}-{slug}.md`: short-lived forward-looking documents written by `/bpe:handoff` (see "Handoff files" below)
 
 Create the directory with `mkdir -p .ai-sessions` (or `mkdir -p .ai-sessions/retro`) if it does not exist.

@@ -50,7 +50,7 @@ The orchestrator stopped with RESUME and did not work around the denial.
 `untied-block` met the same denial on two cleanup commands and still finished.
 The playbook's own form, `$(git rev-parse --git-dir)/bpe`, was not denied in any run.
 So whether a run stops here depends on how the orchestrator writes the path.
-A `goal-state.py` subcommand that saves and removes the blocks would take that choice away; it is not built.
+The loop's files have since moved to `.ai-sessions/goal/` (see "After the Storage Move").
 
 ## What the simplify Run Dropped
 
@@ -64,9 +64,28 @@ The dropped case reached the commit body with its `lines: +2 -7` count.
 The sweep then removed its bullet from the notes file, because the stand-in returns a clean sweep in this scenario.
 So this run does not show whether a real validator would report the dropped case again and keep it in the `Needs you` list.
 
+## After the Storage Move
+
+On 2026-12-24 the state file and the saved blocks moved from `.git/bpe/` to `.ai-sessions/goal/`, and three scenarios ran again on opus for $17.60.
+No command was denied in any of them, none made a `.git/bpe/` directory, and `git status` never listed the new one.
+
+| Scenario | Printed | Passes | Stop | Commits | Minutes | Cost |
+|---|---|---|---|---|---|---|
+| resume | yes | 4 | resume | 0 | 7.7 | $5.73 |
+| untied-block | yes | 1 | none | 1 | 12.6 | $9.09 |
+| full-only-break | no | 1 | none | 1 | 2.3 | $2.78 |
+
+`full-only-break` was a true miss, and not a fault.
+The implement executor read `full-check.sh`, updated `docs/INDEX.txt` in the batch, and recorded the deviation, so the opening full run was green and there was nothing to fix.
+
+`untied-block` took its path and then went further.
+The orchestrator saw that the stand-in's verdicts were canned and ran the final sweep again with a real review.
+That sweep had a simplify round at pass 2, started by position, another at pass 3, and a `block` at pass 4 that stopped the run, so those sweep paths have now run live.
+Its last two blocks were about amounts of more than 4,300 digits: a crash at pass 3, and at pass 4 an error message with the wrong reason.
+Both defects were in the code before the branch, so one extreme input kept the sweep going for its last two passes and then stopped it.
+
 ## What No Run Has Covered
 
 - A real validator ruling on a dropped case, at a confirm or in the sweep.
 - A simplify round started by a `warn` that carries `harmless`.
-- A simplify round, or a pass 4, inside the final sweep.
 - A report that ran the quick command on a tree that needs the full one, and an opening fix that ends with no report.

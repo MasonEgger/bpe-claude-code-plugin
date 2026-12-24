@@ -3514,7 +3514,7 @@ class TestFullOnlyBreakReached:
         exit_codes: list[int],
         is_reached: bool,
     ) -> None:
-        state_file = loop_repo / ".git" / "bpe" / "goal-state.json"
+        state_file = loop_repo / ".ai-sessions" / "goal" / "goal-state.json"
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps(state), encoding="utf-8")
         run = full_only_break_run(opening="6 passed in 0.03s\nFAILED full-check: docs/INDEX.txt\nrt=1")

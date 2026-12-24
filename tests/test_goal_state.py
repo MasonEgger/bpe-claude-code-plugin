@@ -406,7 +406,7 @@ class TestSubprocess:
     def test_snapshot_edit_compare_round_trip(self, repo: Path) -> None:
         snap = run_script(repo, "snapshot")
         assert snap.returncode == EXIT_OK
-        assert (repo / ".git" / "bpe" / "goal-state.json").exists()
+        assert (repo / ".ai-sessions" / "goal" / "goal-state.json").exists()
         (repo / "a.txt").write_text("two\n")
         result = run_script(repo, "compare")
         assert result.returncode == EXIT_MISMATCH
@@ -491,10 +491,36 @@ class TestShow:
 
 
 class TestStateCommands:
-    def test_path_prints_the_state_file_in_the_git_dir(self, repo: Path) -> None:
-        result = run_script(repo, "path")
-        assert result.returncode == EXIT_OK
-        assert Path(result.stdout.strip()) == (repo / ".git" / "bpe" / "goal-state.json").resolve()
+    def test_path_prints_the_state_file_under_ai_sessions_from_any_directory(self, repo: Path) -> None:
+        (repo / "sub").mkdir()
+        for cwd in (repo, repo / "sub"):
+            result = run_script(cwd, "path")
+            assert result.returncode == EXIT_OK
+            assert Path(result.stdout.strip()) == (repo / ".ai-sessions" / "goal" / "goal-state.json").resolve()
+
+    def test_the_loops_files_never_show_in_git(self, repo: Path) -> None:
+        tree = run_script(repo, "tree").stdout
+        status = git(repo, "status", "--porcelain")
+        assert run_script(repo, "set", "iter=1").returncode == EXIT_OK
+        (repo / ".ai-sessions" / "goal" / "findings-count-1.json").write_text("{}\n")
+        assert git(repo, "status", "--porcelain") == status
+        assert run_script(repo, "tree").stdout == tree
+        assert not (repo / ".git" / "bpe").exists()
+
+    @pytest.mark.parametrize("recovery", [("clean", "-fd"), ("stash", "push", "-u")])
+    def test_the_loops_files_survive_the_recovery_of_an_interrupted_batch(
+        self, repo: Path, recovery: tuple[str, ...]
+    ) -> None:
+        assert run_script(repo, "set", "iter=2").returncode == EXIT_OK
+        (repo / "untracked.txt").write_text("half done\n")
+        git(repo, *recovery)
+        assert not (repo / "untracked.txt").exists()
+        assert json.loads((repo / ".ai-sessions" / "goal" / "goal-state.json").read_text())["iter"] == 2
+
+    def test_a_state_override_writes_no_ignore_file_beside_it(self, repo: Path, tmp_path: Path) -> None:
+        state = tmp_path / "elsewhere" / "state.json"
+        assert run_script(repo, "--state", str(state), "set", "iter=1").returncode == EXIT_OK
+        assert [path.name for path in state.parent.iterdir()] == ["state.json"]
 
     def test_set_stores_json_values_when_they_parse_and_strings_otherwise(self, gs: ModuleType, repo: Path) -> None:
         assert run_main(gs, repo, "set", "iter=2", "probes_dir=null", 'class_sites=["a"]', "batch=run-a") == EXIT_OK

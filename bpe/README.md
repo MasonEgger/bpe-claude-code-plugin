@@ -227,7 +227,7 @@ Around each validator dispatch the orchestrator runs `goal-state.py snapshot` an
 `untracked-only` (the validator added files): the findings stand and the next executor dispatch deletes the added paths first.
 `batch-files` (a file in the snapshot changed or vanished): the pass is void, a `mode=fix` dispatch restores the files, and the validator is dispatched once more.
 `repo-state` (HEAD, the real index, the stash count, or the worktree count changed), or a second violation in the same batch, stops the run.
-The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix deltas) lives in `<git-dir>/bpe/goal-state.json`, so a `/clear` or a compaction loses nothing.
+The loop's state (batch, `iter`, agent ids, probes directories, unconfirmed fix deltas) lives in `.ai-sessions/goal/goal-state.json`, in a directory that git ignores, so a `/clear` or a compaction loses nothing.
 
 In full and section runs, the final sweep follows the last todo item.
 `bpe:final-validator` reviews the whole branch diff once, even when every section declared `Tools: none`.

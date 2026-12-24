@@ -239,3 +239,9 @@ D-0001 to D-0015 were written by hand on 2026-12-12 and 2026-12-13, because the 
   Answer: Spec wrong, correct it. GET / and GET /index.html serve the page, POST /save writes the feedback, and any other path returns 404.
 - D-0110 (2026-12-22): Drift check, Rules Every Feature Follows: the rule says nothing the user owns is deleted without a shown action and a yes, and `/bpe:plan --regen` with no notes file deletes plan.md and todo.md with no question. Which side is right?
   Answer: Spec wrong, name the exception. The `--regen` flag is the consent, so with no notes file it deletes plan.md and todo.md with no question.
+- D-0111 (2026-12-24): A headless run stopped because Claude Code denied a literal `.git/bpe/` path; should it be fixed in 0.7.15, and should the loop's files move out of `.git/bpe/`?
+  Answer: "Sure, but I don't want bpe creating a bpe/ artifact in people's repos. if we need storage .ai-sessions is for that or we can rename it"
+  Then, asked where the loop's files go: Move to .ai-sessions. State and findings blocks go in `.ai-sessions/goal/`, a folder with its own one-line .gitignore, and bpe stops creating `.git/bpe/`.
+- D-0112 (2026-12-24): In a live run a simplify round removed what an earlier `block` had asked for and listed it as dropped; should such a case go to the owner instead?
+  Answer: "If you recommend it sure"
+  The recommendation was to ship 0.7.15 as it is, so the rule for dropping a case does not change.

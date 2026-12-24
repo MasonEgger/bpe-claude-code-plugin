@@ -651,3 +651,16 @@ class TestIntegration:
                     f"{name}: {SAMPLES.get(name, 'sample')}" if separator and line not in HEADERS_SET else line
                 )
             assert validate(repo, "\n".join(filled) + "\n", "--shape-only") == EXIT_OK, template
+
+
+def test_the_default_state_file_is_the_one_goal_state_writes(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    (tmp_path / "sub").mkdir()
+    printed = subprocess.run(
+        [sys.executable, "-B", str(SCRIPTS / "goal-state.py"), "path"],
+        cwd=tmp_path / "sub",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert VR.default_state_path(tmp_path / "sub") == Path(printed.stdout.strip())

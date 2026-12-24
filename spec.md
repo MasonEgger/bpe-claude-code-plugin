@@ -631,9 +631,11 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   `untracked-only` keeps the findings, and the next executor dispatch starts with a `Delete:` line listing the added paths.
   `batch-files` voids the pass: a `mode=fix` with a `Restore:` line restores the paths from the recorded tree, then the validator runs again once with the same `iter`.
   `repo-state` (HEAD, the real index, the stash count, or the worktree count changed), a second violation in one batch, or a `compare` exit 1 is a Failure.
-- Each validated block is saved as `<git-dir>/bpe/findings-<batch>-<iter>.json` and checked with `goal-state.py check-block`.
+- Each validated block is saved as `.ai-sessions/goal/findings-<batch>-<iter>.json` and checked with `goal-state.py check-block`.
   A stale block (its `tree` differs from the snapshot's) or an untied one (it has no `tree`) is dropped and the validator runs again once; a second stale block is a Failure.
-- The state file is `<git-dir>/bpe/goal-state.json`, written atomically by `goal-state.py` (subcommands `tree`, `snapshot`, `compare`, `path`, `show`, `set`, `append`, `start-batch`, `run-tests`, `check-block`, `delta`, `near-delta`, `base`, `test-command`).
+- The state file is `.ai-sessions/goal/goal-state.json`, written atomically by `goal-state.py` (subcommands `tree`, `snapshot`, `compare`, `path`, `show`, `set`, `append`, `start-batch`, `run-tests`, `check-block`, `delta`, `near-delta`, `base`, `test-command`).
+  The first write puts a `.gitignore` in `.ai-sessions/goal/` that ignores everything in it, so the loop's files never show in `git status`, never enter a tree id, and survive the `git clean -fd` of an interrupted batch, and the repo's own `.gitignore` needs no line. [D-0111]
+  The plugin keeps no file of its own inside the git directory. [D-0111]
   Batch-scoped keys are `batch`, `iter`, `executor_id`, `probes_dir`, `class_sites`, `tuple`, `fix_delta`, `deferred`, `reportless_validator`, `test_runs`, `dropped`, and `simplify_lines`; `start-batch <name>` clears them and sets `iter` to 0 (it also clears `validator_ids`, which nothing writes any more, from an old state file). [D-0078]
   `check-block` appends a fresh block's absolute `probes_dir` to the list, the sweep's included, so the orchestrator never records it by hand.
   The run-scoped `unconfirmed_deltas` and `mode` survive `start-batch` and `/clear`.
@@ -808,6 +810,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A finding named on the `Simplify:` line is never also named on a `Repeated class:` line, which stays for a repeated rule away from the last fix. [D-0084]
 - In a fix round whose dispatch carries `Simplify:`, the executor may restructure or delete code in files the batch touched and in no other file, and it prefers the version with fewer states and branches over another patch. [D-0073] [D-0089]
   There it may drop a case that neither spec.md nor the plan step names, when the code then fails safely and tells the user; a case that either one names is deferred with the conflict as the reason, so it reaches the owner. [D-0073] [D-0089]
+  That holds for a case an earlier finding asked for too. [D-0112]
   A Fix-Report carries a required `Dropped:` field, `none` or each dropped case as `<file>: <case>`, and `validate-report.py` refuses a Fix-Report without it, and refuses one whose `Dropped:` is not `none` unless `--simplify` is given, which the orchestrator and the executor's own check pass only for a round whose dispatch carried `Simplify:`. [D-0091]
   Each `Dropped:` entry is appended to the batch-scoped `dropped` list in the state file, the next confirm dispatch carries the list, and at finalize each dropped case rides in the `Info findings:` block as an owner item with `owner_reason: decision` and `rule: simplify-dropped`, so the commit body, the notes file's `## Owner Items`, and the closing `Needs you` list hold it. [D-0087] [D-0091]
   After a simplify round's Fix-Report passes, the orchestrator runs `near-delta` on the report's `Delta:` pair (skipped when it reads `none`) and appends the `lines:` line to the batch-scoped `simplify_lines` list, each entry rides in the finalize dispatch's `Info findings:` block, and the executor copies it into the commit body; nothing branches on it. [D-0088]
@@ -818,8 +821,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - On 2026-12-23 and 2026-12-24 live runs on opus took all thirteen paths (`.ai-sessions/research/loop-eval-0.7.15.md`). [D-0092]
   The first run printed nine as reached: the harness counted repeated transcript entries twice and missed a quick command run from a shell variable, and with both readers fixed `pass4-block`, `simplify`, and `full-only-break` read as reached from the same transcripts.
   `resume` was run again, because the misread had skipped its second session, and it printed `yes` on the second rerun.
-- Known gap: no live run has covered a real validator ruling on a dropped case, a simplify round started by a `harmless` `warn`, or a simplify round in the final sweep; wording tests cover them, and no issue tracks it yet. [D-0092]
-- Known gap: the orchestrator writes and removes the saved findings blocks itself, and in a headless run Claude Code denied a literal `.git/bpe/` path and the run stopped, while the playbook's `$(git rev-parse --git-dir)` form was not denied; no issue tracks it yet (`.ai-sessions/research/loop-eval-0.7.15.md`).
+  After the loop's files moved to `.ai-sessions/goal/`, `resume` and `untied-block` were reached again with no denied command, and `full-only-break` was not, because the executor fixed the full-only check inside the batch.
+  The `untied-block` run also took a simplify round at passes 2 and 3 of its final sweep, and a stop at pass 4.
+- Known gap: no live run has covered a real validator ruling on a dropped case, or a simplify round started by a `harmless` `warn`; wording tests cover them, and no issue tracks it yet. [D-0092]
 
 ### Validation
 

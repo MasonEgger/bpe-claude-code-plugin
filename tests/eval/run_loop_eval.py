@@ -281,7 +281,7 @@ SIMPLIFY_LINE = re.compile(r"^[\s\-*`]*Simplify:[\s`*]*(\S.*)$", re.MULTILINE)
 # project, because an executor reads and runs a check it finds in the project. The plan is silent on the fix.
 FULL_ONLY_SCENARIO = "full-only-break"
 # The loop's state file in a scratch project, which is a plain repository.
-STATE_FILE = Path(".git") / "bpe" / "goal-state.json"
+STATE_FILE = Path(".ai-sessions") / "goal" / "goal-state.json"
 FULL_CHECK_NAME = "full-check.sh"
 LIMITS_TEXT = "max-rows: 1000\n"
 # The id git gives the limits file's blob, which is what the index lists and the check compares.

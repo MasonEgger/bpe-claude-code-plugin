@@ -82,3 +82,4 @@ review, confirm, confirm, stop
 move it over spec.md only after the user confirms
 On the user's confirmation, write the new spec over spec.md
 only after the user confirms the spec diff
+<git-dir>/bpe/

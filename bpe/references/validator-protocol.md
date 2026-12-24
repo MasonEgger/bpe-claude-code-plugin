@@ -158,7 +158,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    `batch-files`: the pass is void; send mode=fix with a `Restore:` line carrying the paths and the recorded tree id and no findings block, and the executor runs `git restore --source=<recorded tree> --worktree -- <paths>`.
    Then dispatch the validator again once, with the same iter; its block replaces the voided pass's block.
    `repo-state`, or a second violation in the same batch: Failure, echo the listed paths, echo RESUME, STOP.
-   Saved block: write the validated canonical block to `$(git rev-parse --git-dir)/bpe/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
+   Saved block: write the validated canonical block to `.ai-sessions/goal/findings-<batch>-<iter>.json` (`<batch>` is `sweep` in the final sweep), then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py check-block <that file>`.
    Exit 2 (stale, the block's `tree` is not the snapshot's; or untied, the block has no `tree`) means the block is dropped (a validator's block only; the synthesized `finalize-test-failure` block is saved without this check), and the next turn dispatches that validator again with the same `iter`; the second stale or untied block of the pass is a Failure (exit-4 blocks count too, as above): echo the check output, echo RESUME, STOP.
    The rerun after a dropped block takes no new snapshot either, for the same reason.
    `check-block` records the block's `probes_dir`; later passes read the saved block and the state, not the transcript.
@@ -201,7 +201,7 @@ goal.md carries only the condition, the read instruction, and the hard rules, so
    d. Every step of the batch has a `TodoDelta:` line and is checked off in todo.md.
       A `Step: sweep` finalize skips this check (see "Final Sweep").
    Any check fails => echo "BPE rule violation: <details>", echo RESUME, STOP.
-   All checks pass => remove the batch's probes directories (every path in `probes_dir`) and its saved findings files (`$(git rev-parse --git-dir)/bpe/findings-<batch>-*.json`); they sit outside the working tree, so this needs no git command.
+   All checks pass => remove the batch's probes directories (every path in `probes_dir`) and its saved findings files (`.ai-sessions/goal/findings-<batch>-*.json`); git ignores both, so this needs no git command.
 7b. Finalize Failure with test output before pass 3, that is `iter` 0, 1, or 2 (`iter` 0 is a `Tools: none` batch, where no validator ran; a continuation `Failure: context exhausted` is not this case; it takes the step 4 cold fallback): build a finalize-test-failure block that takes pass number iter+1, or 3 in a `Tools: none` batch (see "Finalize-red recovery"), run `goal-state.py set iter=<n+1>` first, then validate it (without `--batch`), save it without `check-block` (it names no tree and no validator made it) to the file named by that new `iter`, dispatch mode=fix, resume.
    The order is set, save, dispatch, so the state's `iter`, the file name, and the block's pass number agree on any resume.
    A `Tools: none` batch takes one fix round and no confirm: set `iter=3` instead of `<n+1>` (so a second red finalize stops), which is also the pass number the synthesized block takes, then finalize with `Last verdict: none` (step 6).
@@ -258,7 +258,7 @@ On long arcs or tight credits, a checkpoint at a commit boundary loses nothing, 
 - Mark todo.md `[x]` for any step you completed manually.
 - Commit manual work and any plan.md or plugin-file edits first, or discard them on purpose: a fresh `/goal @goal.md` treats any dirty tree as an interrupted batch and resets it.
 - Re-run: `/goal @goal.md` (picks up from first `- [ ]`).
-- The loop's state lives in the state file, `$(git rev-parse --git-dir)/bpe/goal-state.json` (`goal-state.py path` prints it); `/goal @goal.md` resumes from it.
+- The loop's state lives in the state file, `.ai-sessions/goal/goal-state.json` (`goal-state.py path` prints it); `/goal @goal.md` resumes from it.
   A clean tree starts the batch over with `start-batch`, and a dirty tree is read against the state before any reset (Per Turn step 2).
 - A stop is ended by the user: `/goal clear`, or an instruction to continue.
   In a headless run (`claude -p`) nobody ends the stop, and Claude Code ends the turn itself after 9 consecutive stop-hook blocks (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` raises the cap).
@@ -306,7 +306,7 @@ Recovery, run by the orchestrator at the start of the next turn, before anything
    A `/goal @goal.md` re-run skips pre-flight, so the user-facing rule is commit first or discard on purpose; in a fresh context any uncommitted work is taken to belong to the interrupted batch.
    The batch's base commit is HEAD until finalize, so the reset drops the whole batch.
    Uncheck the batch's steps in `todo.md` (a sweep has none to uncheck).
-2. Remove every path in `probes_dir` and the saved findings files `$(git rev-parse --git-dir)/bpe/findings-<name>-*.json` (both sit outside the working tree, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, `class_sites`, `fix_delta`, `deferred`, `dropped`, `simplify_lines`, and `reportless_validator` go, and `unconfirmed_deltas` stays.
+2. Remove every path in `probes_dir` and the saved findings files `.ai-sessions/goal/findings-<name>-*.json` (git ignores both, and the reset above leaves them, so this needs no git command; a saved block from before the reset describes a tree that no longer exists), then reset the per-batch state with `goal-state.py start-batch <name>` (`sweep` for the final sweep), because `start-batch` clears the list: `iter`, the agent ids, `probes_dir`, `class_sites`, `fix_delta`, `deferred`, `dropped`, `simplify_lines`, and `reportless_validator` go, and `unconfirmed_deltas` stays.
 3. Redo the current batch from `mode=implement`, regardless of how far the state machine had progressed; the final sweep reruns from iteration 1 instead.
    Every redone executor dispatch carries the `Test:` line, the full command, like any other (Per Turn step 4).
    Validator findings from before the interruption are stale; do not carry them forward.
@@ -637,7 +637,7 @@ The list is built from the run's owner items, each item once.
 
 - Full and section modes: the `info` findings of the final sweep's passes.
   Pass 1 re-reports every recorded owner item that still holds, and a later pass may add one.
-  The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks of the validator's passes (`findings-sweep-0.json`, the opening `full-test-failure` block, holds no `info` finding and is not read) in `$(git rev-parse --git-dir)/bpe/` before the sweep-over cleanup removes them, so it builds the list first.
+  The orchestrator reads them from the saved `findings-sweep-<iter>.json` blocks of the validator's passes (`findings-sweep-0.json`, the opening `full-test-failure` block, holds no `info` finding and is not read) in `.ai-sessions/goal/` before the sweep-over cleanup removes them, so it builds the list first.
   The list also takes every finding the sweep's last fix round still defers when no pass followed it (the state's `deferred`), in the owner-item shape of Per Turn step 6, because no saved block holds it.
   A dropped case is listed through its owner item: each entry of the state's `dropped` is an item with `rule: simplify-dropped`, in the shape of "### Finalize-Red and Info Findings".
   An owner item bullet the sweep dropped as no longer holding is not listed, and neither is one the sweep graded `warn`.

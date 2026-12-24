@@ -2,6 +2,7 @@
 # ABOUTME: The number notices growth; it is not a wording budget, and procedure belongs in the protocol references.
 """Tripwire for the size of the shipped agent prompts."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -401,7 +402,7 @@ def test_the_needs_you_list_survives_a_clear_in_both_modes() -> None:
     assert "`.ai-sessions/notes.md`" in section
     assert "`## Owner Items`" in section
     assert "summary" not in section
-    assert "git rev-parse --git-dir" in section
+    assert "`.ai-sessions/goal/`" in section
 
 
 def test_a_non_empty_needs_you_list_opens_with_its_name() -> None:
@@ -1265,3 +1266,17 @@ def test_review_shows_only_the_changed_spec_units_unless_all_is_given() -> None:
     assert "plan.md and todo.md are always shown whole" in text
     assert "how many units are hidden" in text
     assert "/bpe:apply-review" in text
+
+
+def test_the_loop_keeps_its_files_under_ai_sessions_and_not_in_the_git_directory() -> None:
+    plugin = REPO_ROOT / "bpe"
+    files = [path for path in plugin.rglob("*") if path.suffix in (".md", ".py", ".tmpl")]
+    old_home = re.compile(r"git-dir\)?>?/bpe|\.git/bpe|absolute-git-dir")
+    assert [str(path) for path in files if old_home.search(path.read_text(encoding="utf-8"))] == []
+    assert "`.ai-sessions/goal/findings-<batch>-<iter>.json`" in PROTOCOL_TEXT
+    assert "`.ai-sessions/goal/`: " in SESSION_MANAGEMENT_TEXT
+
+
+def test_retrofit_does_not_read_the_loops_directory_as_a_plan_archive() -> None:
+    retrofit = (SKILLS_DIR / "retrofit" / "SKILL.md").read_text(encoding="utf-8")
+    assert "(not `goal/`, `handoffs/`, `research/`, or `retro/`)" in retrofit
