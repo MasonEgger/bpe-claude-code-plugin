@@ -815,7 +815,7 @@ On exit 3 or 4 it lists every problem on stderr and prints nothing to stdout.
 }
 ```
 
-The agent returns the block inside a fenced block tagged `findings`, with nothing after it:
+The agent returns the block inside a fenced block tagged `findings`, with nothing after it, and `validate-findings.py` accepts the block with or without the fence lines:
 
 ````
 ```findings

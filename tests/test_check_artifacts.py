@@ -483,6 +483,20 @@ class TestThisRepo:
         assert printed == []
         assert exit_code == 0
 
+    def test_slice_of_this_repos_spec_is_under_half_its_size(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        spec = REPO_ROOT / "spec.md"
+        item = "0.7.16 grounded plans"
+        if f"- {item}" not in spec.read_text(encoding="utf-8"):
+            pytest.skip("the item is no longer under **Upcoming:**")
+
+        exit_code = checker.main(["--slice", item, str(spec)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert len(out) < spec.stat().st_size / 2
+
 
 CLEAN_SPEC = """# Demo
 
@@ -1496,6 +1510,147 @@ class TestHardOnlyFlag:
         printed = capsys.readouterr().out.splitlines()
         assert exit_code == 1
         assert rules_of(printed) == ["goals-status-table"]
+
+
+def slice_spec() -> str:
+    """Build a spec with an Upcoming item, a rules heading, and one entry that carries the item.
+
+    Returns:
+        The spec text.
+    """
+    spec = spec_with_upcoming(["billing"], "Planned (billing): users pay by card.", open_work="billing")
+    return spec.replace("### Login", "### Rules Every Feature Follows\n\n- Scripts print to stdout.\n\n### Login")
+
+
+class TestSlice:
+    """--slice prints the parts of spec.md a plan reads and nothing else."""
+
+    def test_prints_the_fences_the_status_table_the_rules_and_the_entry(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, slice_spec())
+
+        exit_code = checker.main(["--slice", "billing", str(spec)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        for expected in (
+            "## Invariants",
+            "## Available tooling",
+            "**Deferred:**",
+            "## Non-goals",
+            "### Feature Status",
+            "### Rules Every Feature Follows",
+            "### Login",
+            "Planned (billing): users pay by card.",
+        ):
+            assert expected in out
+
+    def test_leaves_out_the_other_sections(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, slice_spec())
+
+        checker.main(["--slice", "billing", str(spec)])
+
+        out = capsys.readouterr().out
+        for left_out in (
+            "## Starting context",
+            "## Project overview",
+            "## Component boundaries",
+            "## Success criteria",
+            "**Shipped:**",
+            "**Upcoming:**",
+        ):
+            assert left_out not in out
+
+    def test_leaves_out_an_entry_with_no_sentence_for_the_item(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        text = slice_spec().replace(
+            "| Login | shipped | billing | yes | yes |",
+            "| Login | shipped | billing | yes | yes |\n| Search | shipped | none | yes | yes |",
+        )
+        text = text.replace("## Non-goals", "### Search\n\nUsers search by name.\n\n## Non-goals")
+        spec = write_spec(tmp_path, text)
+
+        exit_code = checker.main(["--slice", "billing", str(spec)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "### Login" in out
+        assert "### Search" not in out
+
+    def test_keeps_the_order_of_the_spec(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, slice_spec())
+
+        checker.main(["--slice", "billing", str(spec)])
+
+        out = capsys.readouterr().out
+        assert out.index("## Invariants") < out.index("### Feature Status") < out.index("## Non-goals")
+
+    def test_an_empty_item_prints_the_fences_and_no_entry(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, slice_spec())
+
+        exit_code = checker.main(["--slice", "", str(spec)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "## Invariants" in out
+        assert "### Login" not in out
+
+    def test_an_item_no_entry_carries_exits_one_and_names_it(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, CLEAN_SPEC)
+
+        exit_code = checker.main(["--slice", "billing", str(spec)])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert captured.out == ""
+        assert "billing" in captured.err
+
+    def test_a_spec_that_fails_a_hard_rule_prints_its_failures_and_no_slice(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        spec = write_spec(tmp_path, NO_TABLE_SPEC)
+
+        exit_code = checker.main(["--slice", "billing", str(spec)])
+
+        printed = capsys.readouterr().out.splitlines()
+        assert exit_code == 1
+        assert rules_of(printed) == ["goals-status-table"]
+
+    def test_two_paths_or_another_filename_is_a_usage_error(self, checker: ModuleType, tmp_path: Path) -> None:
+        spec = write_spec(tmp_path, slice_spec())
+        other = tmp_path / "plan.md"
+        other.write_text("")
+
+        with pytest.raises(SystemExit) as two_paths:
+            checker.main(["--slice", "billing", str(spec), str(spec)])
+        with pytest.raises(SystemExit) as wrong_name:
+            checker.main(["--slice", "billing", str(other)])
+
+        assert two_paths.value.code == 2
+        assert wrong_name.value.code == 2
+
+    def test_a_heading_line_inside_a_code_fence_does_not_end_the_entry(
+        self, checker: ModuleType, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    ) -> None:
+        fenced = "Planned (billing): users pay by card.\n\n```text\n### Not A Heading\nafter\n```\n\nLast words."
+        spec = write_spec(tmp_path, spec_with_upcoming(["billing"], fenced, open_work="billing"))
+
+        exit_code = checker.main(["--slice", "billing", str(spec)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "### Not A Heading" in out
+        assert "Last words." in out
 
 
 class TestUpcomingItemName:

@@ -4,8 +4,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Scripts
 
-- [ ] Step 1: Print a Spec Slice With check-artifacts.py --slice
-- [ ] Step 2: Accept a Fenced Block in validate-findings.py
+- [x] Step 1: Print a Spec Slice With check-artifacts.py --slice
+- [x] Step 2: Accept a Fenced Block in validate-findings.py
 
 ## Section 2: Reader and Protocol
 

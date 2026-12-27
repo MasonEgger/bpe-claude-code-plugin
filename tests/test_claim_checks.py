@@ -70,13 +70,15 @@ def test_the_example_findings_blocks_pass_validate_findings() -> None:
 
     assert len(blocks) >= 2
     verdicts = []
-    for body in blocks:
+    for position, body in enumerate(blocks):
         parsed = json.loads(body)
         assert parsed["validator"] == "bpe:claim-checker"
         verdicts.append(parsed["verdict"])
+        # The first block keeps its fence lines, as the agent returns it.
+        stdin = f"```findings\n{body}```\n" if position == 0 else body
         result = subprocess.run(
             [sys.executable, str(VALIDATE_FINDINGS)],
-            input=body,
+            input=stdin,
             capture_output=True,
             text=True,
             check=False,
