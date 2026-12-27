@@ -42,6 +42,22 @@ SECTION_RULE = {
     "message": "Step 3, Step 3: the section says the table lists every exit code, so a new code needs a row",
     "evidence": {"command": "sed -n 3p docs/exit-codes.md", "expect": "partial table", "observed": "every code"},
 }
+CLAUDE_MD_CLAIM = {
+    "severity": "block",
+    "file": "tally/cli.py",
+    "line": 44,
+    "rule": "claim.false",
+    "message": "Step 4, Step 4: main prints the total to stdout, not stderr",
+    "evidence": {"command": "sed -n 44p tally/cli.py", "expect": "stderr", "observed": "print total to stdout"},
+}
+BAD_CITATION = {
+    "severity": "block",
+    "file": "README.md",
+    "line": 5,
+    "rule": "claim.bad-citation",
+    "message": "Step 4, Step 4: README.md:5 says the command takes no options, not a --verbose option",
+    "evidence": {"command": "sed -n 5p README.md", "expect": "--verbose", "observed": "it takes no options"},
+}
 LEDGER_FINDING = {
     "severity": "block",
     "file": "tally/ledger.py",
@@ -50,7 +66,7 @@ LEDGER_FINDING = {
     "message": "Step 3, Step 3: read_rows does not skip blank lines",
     "evidence": {"command": "sed -n 63p tally/ledger.py", "expect": "no skip", "observed": "skip"},
 }
-PASSING = [UNNAMED_FILE, FALSE_CLAIM, SECTION_RULE]
+PASSING = [UNNAMED_FILE, FALSE_CLAIM, SECTION_RULE, CLAUDE_MD_CLAIM, BAD_CITATION]
 # A stand-in for the claude CLI. It logs its argv, stdin, and cwd, then acts on FAKE_MODE.
 FAKE_CLAUDE = """\
 #!{python}

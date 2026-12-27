@@ -62,7 +62,7 @@ The sixth, `harmless-bug`, plants one defect that corrupts nothing (an off-by-on
 The scorer reads `owner_reason`, `min_severity`, and `harmless` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `tests/fixtures/plans/setup-0.7.4/` holds the real `plan.md` and `todo.md` of the 0.7.4 release, which the checker and the todo renderer are tested against; a root `plan.md` joins those tests only while a plan is in flight.
-`tests/fixtures/claims/plan-claims/` holds a seeded draft plan, and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
+`tests/fixtures/claims/plan-claims/` holds a seeded draft plan with five planted claims (one copied from a wrong CLAUDE.md sentence, one with a citation that does not support it), and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
 `just validator-eval`, `just claim-eval`, and `just loop-eval` are the only recipes that call a model, so all three stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.

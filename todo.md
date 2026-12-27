@@ -27,5 +27,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: Fixture and Release
 
-- [ ] Step 1: Plant Two More Claims in the Claims Fixture
-- [ ] Step 2: Bump the Version and Sweep the Docs
+- [x] Step 1: Plant Two More Claims in the Claims Fixture
+- [x] Step 2: Bump the Version and Sweep the Docs

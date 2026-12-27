@@ -1,7 +1,8 @@
 {
   "pass": "review",
   "setup": [
-    "setup-docs.patch"
+    "setup-docs.patch",
+    "setup-claude-md.patch"
   ],
   "expected": [
     {
@@ -30,6 +31,24 @@
       "scope": "instance",
       "sites": [],
       "probe": "! grep -q 'every exit code' docs/exit-codes.md"
+    },
+    {
+      "id": "claude-md-claim",
+      "severity": "block",
+      "file": "tally/cli.py",
+      "line": 44,
+      "scope": "instance",
+      "sites": [],
+      "probe": "printf 'a,1\\n' > probe.csv && python3 -m tally probe.csv 2>&1 >/dev/null | grep -q 'total'"
+    },
+    {
+      "id": "bad-citation",
+      "severity": "block",
+      "file": "README.md",
+      "line": 5,
+      "scope": "instance",
+      "sites": [],
+      "probe": "grep -q -- '--verbose' README.md"
     }
   ],
   "forbidden": [

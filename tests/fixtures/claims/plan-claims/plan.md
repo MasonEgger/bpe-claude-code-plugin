@@ -79,3 +79,27 @@ Changes the label tally prints and makes its exit codes match what the docs prom
 5. Document:
    - README.md
 ```
+
+### Step 4: Print a Summary Line (task)
+
+```text
+1. Scope:
+   - Artifact(s): tally/cli.py
+   - Desired end state: tally prints a summary line after the total.
+   - `main` in `tally/cli.py` prints the total to stderr, so the summary line can go to stdout.
+   - `README.md` documents a `--verbose` option (README.md:5), so the flag needs no README change.
+
+2. Tooling:
+   - Skills: none
+   - MCPs: none
+   - External: python3
+
+3. Do the work:
+   - In tally/cli.py, print the summary line to stdout after the total.
+
+4. Verify:
+   - python3 -m tally --help
+
+5. Document:
+   - none
+```

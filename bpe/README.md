@@ -271,7 +271,7 @@ Put your session into auto mode before pasting so subagent tool calls don't prom
 ## Model Tiers
 
 A model comes from a skill's or agent's frontmatter, or from the session for the five skills with no `model:` line (apply-review, brainstorm, plan, retrofit, review).
-The other nine skills pin `sonnet`, and four agents pin `opus` or `sonnet`.
+The other nine skills pin `sonnet`, and five agents pin `opus` or `sonnet`.
 `final-validator` runs on the goal session's model.
 Choose the session model with `/model` before invoking one of the five.
 The dated advice on which model to pick lives in [references/model-tiers.md](references/model-tiers.md).

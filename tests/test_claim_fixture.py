@@ -18,12 +18,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = REPO_ROOT / "tests" / "eval"
 CLAIMS_DIR = REPO_ROOT / "tests" / "fixtures" / "claims" / "plan-claims"
 CHECK_ARTIFACTS = REPO_ROOT / "bpe" / "scripts" / "check-artifacts.py"
-EXPECTED_IDS = ["unnamed-file", "false-claim", "section-rule"]
+EXPECTED_IDS = ["unnamed-file", "false-claim", "section-rule", "claude-md-claim", "bad-citation"]
 CLAIM_SENTENCES = [
     "`tally/cli.py` is the only file that holds the `total:` label, so no other file changes.",
     "`tally/__main__.py` calls `main()` and drops its return value, so the process exits 0 even when `main` returns 2.",
     "`read_rows` in `tally/ledger.py` skips blank lines, so a file of only blank lines counts as empty.",
     "Add no row to the table in `docs/exit-codes.md`, because that table lists only the codes for bad input.",
+    "`main` in `tally/cli.py` prints the total to stderr, so the summary line can go to stdout.",
+    "`README.md` documents a `--verbose` option (README.md:5), so the flag needs no README change.",
 ]
 
 
@@ -66,10 +68,10 @@ def run_probe(probe: str, repo: Path) -> int:
 
 
 class TestKey:
-    def test_the_key_has_three_expected_items_and_one_forbidden_item(self) -> None:
+    def test_the_key_has_five_expected_items_and_one_forbidden_item(self) -> None:
         key: Key = fixture_repo.load_key(CLAIMS_DIR)
         assert key["pass"] == "review"
-        assert key["setup"] == ["setup-docs.patch"]
+        assert key["setup"] == ["setup-docs.patch", "setup-claude-md.patch"]
         assert [item["id"] for item in key["expected"]] == EXPECTED_IDS
         for item in key["expected"]:
             assert item["severity"] == "block"
@@ -85,7 +87,7 @@ class TestKey:
         assert "line" not in forbidden
         assert forbidden.get("probe", "").strip()
 
-    def test_an_empty_block_misses_all_three_items_and_raises_nothing(self) -> None:
+    def test_an_empty_block_misses_all_five_items_and_raises_nothing(self) -> None:
         key: Key = fixture_repo.load_key(CLAIMS_DIR)
         result = score_findings.score({"findings": []}, key)
         assert sorted(result.missed) == sorted(EXPECTED_IDS)
@@ -107,11 +109,12 @@ class TestDraftPlan:
 
 
 class TestBuiltRepo:
-    def test_the_repo_has_two_commits_a_clean_tree_and_the_docs_file(self, tmp_path: Path) -> None:
+    def test_the_repo_has_three_commits_a_clean_tree_the_docs_file_and_the_claude_md(self, tmp_path: Path) -> None:
         repo = fixture_repo.build_base_repo(CLAIMS_DIR, tmp_path)
-        assert fixture_repo.git(repo, "rev-list", "--count", "HEAD") == "2"
+        assert fixture_repo.git(repo, "rev-list", "--count", "HEAD") == "3"
         assert fixture_repo.git(repo, "status", "--porcelain") == ""
         assert (repo / "docs" / "exit-codes.md").is_file()
+        assert "prints the total to stderr" in (repo / "CLAUDE.md").read_text(encoding="utf-8")
 
     def test_every_expected_item_points_at_a_line_that_exists(self, tmp_path: Path) -> None:
         key: Key = fixture_repo.load_key(CLAIMS_DIR)
