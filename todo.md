@@ -9,9 +9,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: Reader and Protocol
 
-- [ ] Step 1: State the Evidence Rules and the Reader Contract in the Protocol
-- [ ] Step 2: Add the Code Reader Agent
-- [ ] Step 3: Have the Checker Use Citations and Allow a Third Pass
+- [x] Step 1: State the Evidence Rules and the Reader Contract in the Protocol
+- [x] Step 2: Add the Code Reader Agent
+- [x] Step 3: Have the Checker Use Citations and Allow a Third Pass
 
 ## Section 3: Plan Skill
 

@@ -1,6 +1,7 @@
 # Claim Check Protocol
 
 The contract between the skills that check claims and `bpe:claim-checker`.
+It is also the contract for `bpe:code-reader`, which `/bpe:plan` dispatches before it drafts.
 `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` dispatch the checker; `/bpe:retrofit --resync` uses only "## Comparing a Goals Entry Against the Code".
 The findings schema stays in `validator-protocol.md` ("## Findings schema (canonical)"); this file says only how the claim checker fills it.
 
@@ -9,7 +10,9 @@ The findings schema stays in `validator-protocol.md` ("## Findings schema (canon
 1. `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` dispatch `bpe:claim-checker` cold and act on its block.
 2. `bpe:claim-checker` reads the draft or the spec, runs probes, and returns one findings block.
    It never edits a file, never commits, and never dispatches an agent.
-3. `/bpe:retrofit --resync` dispatches no checker.
+3. `bpe:code-reader` reads the code a plan section touches and writes an evidence file.
+   It never edits a repo file, never commits, and never dispatches an agent.
+4. `/bpe:retrofit --resync` dispatches no checker.
    It does the comparison itself, in its own session, by the rule under "## Comparing a Goals Entry Against the Code".
 
 ## What a Claim Is
@@ -24,6 +27,16 @@ A plan has three kinds of error:
 - A change that reaches files the step does not name.
 - An instruction that breaks a rule of the section it edits.
 
+## Evidence
+
+A plan step cites the code it states facts about.
+A sentence in a plan step that states how existing code behaves carries the `path:line` its quote came from.
+A claim that says "only", "every", "the one", "no other", or "nowhere" carries the command that proves it and its hit count.
+A claim with no quote behind it is not written as fact: it becomes the step's `Check first:` sub-step, or it is left out.
+CLAUDE.md, the spec, a list of names, and a read from earlier in the session are not evidence.
+A cited line number is where the code was when the plan was written; the symbol name stays the executor's handle, because an earlier step may move the line.
+A `Check first:` sub-step is numbered `0.` and sits above sub-step 1, with the text the plan skill gives.
+
 ## Dispatch Fields
 
 The prompt carries these fields and nothing else.
@@ -34,11 +47,47 @@ It holds none of the drafter's reasoning.
 - `Spec:` is the absolute path of spec.md (mode spec).
 - `Entries:` is a comma-separated list of Goals entry headings (mode spec).
 - `Bullets:` is the quoted Invariants and Rules Every Feature Follows bullets to check, or `none` (mode spec).
-- `Iteration:` is 1, or 2 for a confirm pass.
+- `Iteration:` is 1, or 2 or 3 for a confirm pass.
 - `Rewritten steps:` lists each rewritten step as "<section heading> / Step N" (confirm pass only).
-- `Previous findings:` is the validated block from pass 1 (confirm pass only).
+- `Previous findings:` is the validated block of the pass before (confirm pass only): in full on a cold dispatch, and on a SendMessage confirm it may read `your iteration N block`.
 
 A confirm pass exists only in mode plan.
+
+## The Code Reader
+
+`/bpe:plan` dispatches one `bpe:code-reader` per plan section, cold, before it drafts.
+The prompt carries these fields and nothing else:
+
+- `Section:` is the plan section's heading.
+- `Scope:` is the `Planned` sentences or the spec text the section builds, verbatim.
+- `Evidence file:` is an absolute path in a scratch directory outside the repo.
+- `Need:` is what to quote (a follow-up only).
+
+Procedure:
+
+- Find the code the scope touches: the functions, sections, and files it changes or leans on, their callers, and their tests.
+- Quote the lines that decide how each one behaves.
+- For each "only" or "every" the scope implies, run the search and record the command and its hit count.
+- For each name or path the section will create, run the search that shows nothing holds it today.
+
+The reader gives a quote and never a summary.
+Every line in the file is a quoted line with its `path:line`, a command with its output count and first lines, or a heading.
+
+The evidence file is Markdown with four headings in this order:
+
+- "## Quotes", grouped under `### <symbol or topic>`, one `path:line` and quoted line per bullet.
+- "## Commands".
+- "## Absent".
+- "## CLAUDE.md", which lists each sentence of a CLAUDE.md in the repo (the root file or one in a subdirectory) that a quote contradicts, with the `CLAUDE.md` line and the `path:line` that contradicts it, or `none`.
+
+The reader writes the file through Bash (a heredoc), because it has no Write or Edit tool; on a follow-up it appends.
+The evidence file, and any file a probe needs in the reader's own probes directory, are the only files it writes, both outside the repo.
+The report is two lines, `Evidence: <path>` and `Quotes: <count>`, and nothing else.
+Probes follow "## Probes" as for the checker, with no network.
+
+What the plan skill does: it runs `goal-state.py tree` once before the group of reader dispatches and once after it, and handles a differing id or a non-zero exit as "## What the Dispatching Skill Does" item 1 says.
+A reader whose evidence file is missing or empty is dispatched again once, cold, and a second failure stops the skill with nothing written.
+A follow-up goes to the same agent with SendMessage and falls back to a cold dispatch with the same fields.
 
 ## Plan Mode
 
@@ -46,13 +95,17 @@ Read the draft.
 List every claim each step makes, and verify each one with a read, a grep, or a command in a scratch copy.
 Report each false claim, and each claim that could not be verified.
 
+For a claim that carries a `path:line`, open the cited line first, and report a `claim.false` when the code there does not show what the claim says, with the cited line as `file` and `line`.
+For a claim that carries a command, run that command, compare the count, and then run a search of your own, because the drafter's pattern can miss what the drafter missed.
+A claim with no citation is searched for like any other and is never reported as `claim.unverified` for lacking one.
+
 For a step that changes a contract, grep the old wording across the repo.
 Report each file that holds it and that the step does not name.
 
 For a step that edits a section, read that section for rules it states about itself.
 Report an instruction that breaks one.
 
-On iteration 2, check every claim in the rewritten steps only.
+A confirm pass (iteration 2 or 3) checks every claim in the steps `Rewritten steps:` names, and nothing else.
 
 ## Spec Mode
 

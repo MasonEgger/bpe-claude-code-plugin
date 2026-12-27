@@ -14,13 +14,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "claim-check-protocol.md"
 VALIDATOR_PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
 AGENT_PATH = REPO_ROOT / "bpe" / "agents" / "claim-checker.md"
+READER_PATH = REPO_ROOT / "bpe" / "agents" / "code-reader.md"
 MODEL_TIERS_PATH = REPO_ROOT / "bpe" / "references" / "model-tiers.md"
 VALIDATE_FINDINGS = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
 
 EXPECTED_HEADINGS = [
     "Roles",
     "What a Claim Is",
+    "Evidence",
     "Dispatch Fields",
+    "The Code Reader",
     "Plan Mode",
     "Spec Mode",
     "Comparing a Goals Entry Against the Code",
@@ -51,7 +54,7 @@ def findings_blocks(text: str) -> list[str]:
     return FINDINGS_FENCE.findall(text)
 
 
-def test_the_protocol_has_exactly_the_eleven_sections_in_order() -> None:
+def test_the_protocol_has_exactly_the_thirteen_sections_in_order() -> None:
     headings = re.findall(r"^## (.+)$", protocol_text(), re.MULTILINE)
 
     assert headings == EXPECTED_HEADINGS
@@ -398,3 +401,139 @@ def test_the_claim_checker_agent_names_the_archive() -> None:
     text = agent_text()
 
     assert text.count("/bpe:plan --archive") >= 2
+
+
+EVIDENCE_NOT_EVIDENCE = "CLAUDE.md, the spec, a list of names, and a read from earlier in the session are not evidence."
+
+
+def test_evidence_section_states_each_citation_rule() -> None:
+    body = section(protocol_text(), "Evidence")
+
+    for needle in (
+        "`path:line`",
+        "only",
+        "every",
+        "the one",
+        "no other",
+        "nowhere",
+        "hit count",
+        "`Check first:`",
+        EVIDENCE_NOT_EVIDENCE,
+    ):
+        assert needle in body, needle
+    assert "where the code was when the plan was written" in body
+
+
+def test_the_code_reader_section_names_its_fields_files_and_report() -> None:
+    body = section(protocol_text(), "The Code Reader")
+
+    for field in ("Section:", "Scope:", "Evidence file:", "Need:"):
+        assert f"`{field}`" in body, field
+    for heading in ("## Quotes", "## Commands", "## Absent", "## CLAUDE.md"):
+        assert f'"{heading}"' in body, heading
+    for line in ("Evidence:", "Quotes:"):
+        assert f"`{line}" in body, line
+    assert "never a summary" in body
+    assert "outside the repo" in body
+
+
+def test_the_protocol_opening_and_roles_name_the_code_reader() -> None:
+    text = protocol_text()
+
+    assert "`bpe:code-reader`" in text.split("\n## ", 1)[0]
+    assert "`bpe:code-reader`" in section(text, "Roles")
+
+
+def test_the_evidence_rule_is_stated_once() -> None:
+    for path in (PLAN_SKILL_PATH, AGENT_PATH):
+        assert EVIDENCE_NOT_EVIDENCE not in path.read_text(encoding="utf-8"), path
+
+
+def reader_text() -> str:
+    """Return the code-reader agent file, failing the test when it is missing."""
+    assert READER_PATH.is_file(), f"{READER_PATH} does not exist"
+    return READER_PATH.read_text(encoding="utf-8")
+
+
+def test_the_reader_frontmatter_pins_opus_and_removes_the_edit_tools() -> None:
+    lines = reader_text().splitlines()
+
+    assert lines[0] == "---"
+    frontmatter = lines[1 : lines.index("---", 1)]
+    for line in ("name: code-reader", "model: opus", "disallowedTools: Write, Edit, NotebookEdit"):
+        assert line in frontmatter, line
+
+
+def test_the_reader_has_bash_and_no_web_tool() -> None:
+    lines = reader_text().splitlines()
+    frontmatter = lines[1 : lines.index("---", 1)]
+    tools = next(line for line in frontmatter if line.startswith("tools:"))
+
+    assert "Bash" in tools
+    assert "WebFetch" not in tools
+    assert "WebSearch" not in tools
+
+
+def test_the_reader_tree_check_is_one_before_and_one_after_the_group() -> None:
+    body = section(protocol_text(), "The Code Reader")
+
+    assert "once before the group of reader dispatches and once after it" in body
+
+
+def test_the_reader_body_points_at_the_protocol_sections() -> None:
+    text = reader_text()
+
+    assert "${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md" in text
+    assert "## The Code Reader" in text
+    assert "## Evidence" in text
+
+
+def test_the_reader_dispatches_no_agents_uses_no_network_and_never_summarizes() -> None:
+    text = reader_text()
+
+    assert "No agent dispatch" in text
+    assert "no network" in text.lower()
+    assert "never a summary" in text
+
+
+def test_the_reader_names_its_fields_and_report_lines() -> None:
+    text = reader_text()
+
+    for needle in ("`Section:`", "`Scope:`", "`Evidence file:`", "`Need:`", "`Evidence:", "`Quotes:"):
+        assert needle in text, needle
+
+
+def test_model_tiers_names_the_code_reader() -> None:
+    text = MODEL_TIERS_PATH.read_text(encoding="utf-8")
+
+    assert "`code-reader`" in section(text, "Shipped Tiers")
+    tables = re.split(r"^### ", text, flags=re.MULTILINE)[1]
+    first_cells = [line.split("|")[1].strip() for line in tables.splitlines() if line.startswith("| ")]
+    assert any("`code-reader`" in cell for cell in first_cells)
+
+
+def test_dispatch_fields_and_plan_mode_use_three_passes_and_citations() -> None:
+    text = protocol_text()
+    fields = section(text, "Dispatch Fields")
+    plan_mode = section(text, "Plan Mode")
+
+    assert "`Iteration:` is 1, or 2 or 3 for a confirm pass" in fields
+    assert "your iteration N block" in fields
+    assert "in full on a cold dispatch" in fields
+    assert "open the cited line first" in plan_mode
+    assert "`claim.false`" in plan_mode
+    assert "run that command" in plan_mode
+    assert "run a search of your own" in plan_mode
+    assert "never reported as `claim.unverified` for lacking one" in plan_mode
+    assert "iteration 2 or 3" in plan_mode
+    assert "`Rewritten steps:` names, and nothing else" in plan_mode
+
+
+def test_no_line_under_bpe_holds_the_two_pass_wording() -> None:
+    holders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "bpe").rglob("*")
+        if path.is_file() and "1, or 2 for a confirm" in path.read_text(encoding="utf-8", errors="ignore")
+    ]
+
+    assert holders == []

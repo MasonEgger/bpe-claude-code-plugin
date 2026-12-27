@@ -45,7 +45,7 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Layout Under `bpe/`
 
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
-- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan, brainstorm, and archive checks), and `cheap-research`.
+- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan, brainstorm, and archive checks), `code-reader` (the plan's reader), and `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
   `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
@@ -97,7 +97,7 @@ Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
-- `claim-check-protocol.md`: the claim kinds, the five `claim.*` rules, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
+- `claim-check-protocol.md`: the claim kinds, the five `claim.*` rules, the evidence rules for a plan step, the code reader's contract, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
 
 The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
@@ -158,7 +158,7 @@ The closing message then names `/bpe:plan --archive` as the next step.
 
 Shipped frontmatter uses family aliases only (`opus`, `sonnet`, `haiku`).
 Five skills (apply-review, brainstorm, plan, retrofit, review) ship no `model:` line and run on the session's model.
-`claim-checker` ships `opus`.
+`claim-checker` and `code-reader` ship `opus`.
 `final-validator` ships no `model:` line either, so the final sweep runs on the model of the session that runs the goal loop.
 A model comes only from a skill's or agent's frontmatter or from the session; nothing in the plugin reads a per-user model setting.
 `references/model-tiers.md` holds the shipped tiers and the dated advice on which model to choose.

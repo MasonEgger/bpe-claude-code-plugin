@@ -34,7 +34,7 @@ One line per dispatch field; detail is in the protocol's "## Dispatch Fields".
 - `Mode:` `plan` or `spec`.
 - `Draft:` the draft plan.md path (mode plan).
 - `Spec:`, `Entries:`, `Bullets:` the spec path, the entry headings, and the bullets to check (mode spec).
-- `Iteration:` 1, or 2 for a confirm pass.
+- `Iteration:` 1, or 2 or 3 for a confirm pass.
 - `Rewritten steps:` and `Previous findings:` on a confirm pass only.
 
 ## Modes
