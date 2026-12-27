@@ -89,6 +89,7 @@ Probes follow "## Probes" as for the checker, with no network.
 What the plan skill does: it runs `goal-state.py tree` once before the group of reader dispatches and once after it, and handles a differing id or a non-zero exit as "## What the Dispatching Skill Does" item 1 says.
 A reader whose evidence file is missing or empty is dispatched again once, cold, and a second failure stops the skill with nothing written.
 A follow-up goes to the same agent with SendMessage and falls back to a cold dispatch with the same fields.
+The skill runs `goal-state.py tree` before and after each follow-up, SendMessage or cold, and handles a differing id as item 1 of "## What the Dispatching Skill Does" says.
 
 ## Plan Mode
 

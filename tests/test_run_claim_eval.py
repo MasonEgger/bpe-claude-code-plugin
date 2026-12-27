@@ -54,7 +54,7 @@ BAD_CITATION = {
     "severity": "block",
     "file": "README.md",
     "line": 5,
-    "rule": "claim.bad-citation",
+    "rule": "claim.false",
     "message": "Step 4, Step 4: README.md:5 says the command takes no options, not a --verbose option",
     "evidence": {"command": "sed -n 5p README.md", "expect": "--verbose", "observed": "it takes no options"},
 }
