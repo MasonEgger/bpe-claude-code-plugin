@@ -21,9 +21,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: CLAUDE.md Checks
 
-- [ ] Step 1: State the CLAUDE.md Write Rule and Fix the Archive Wording
-- [ ] Step 2: Fix CLAUDE.md at Plan Time and Cover It in the Archive Check
-- [ ] Step 3: Check CLAUDE.md in the Final Sweep
+- [x] Step 1: State the CLAUDE.md Write Rule and Fix the Archive Wording
+- [x] Step 2: Fix CLAUDE.md at Plan Time and Cover It in the Archive Check
+- [x] Step 3: Check CLAUDE.md in the Final Sweep
 
 ## Section 5: Fixture and Release
 

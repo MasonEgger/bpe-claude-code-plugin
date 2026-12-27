@@ -829,6 +829,23 @@ class TestProtocolExample:
         assert any(finding.get("scope") == "class" for finding in findings)
 
 
+class TestDocClaudeMdFinding:
+    """A sweep warn about a CLAUDE.md sentence passes with command evidence."""
+
+    def test_a_doc_claude_md_warn_passes_in_the_sweep(self) -> None:
+        finding = make_finding(
+            rule="doc.claude-md",
+            file="CLAUDE.md",
+            line=12,
+            evidence=EVIDENCE,
+        )
+        block = {**make_block([finding]), "batch": "sweep", "tree": TREE_ID}
+
+        result = run_block(block, "--batch", "sweep")
+
+        assert result.returncode == 0, result.stderr
+
+
 class TestFencedInput:
     """The block may sit inside one code fence, as the agents return it."""
 

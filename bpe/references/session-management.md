@@ -217,6 +217,7 @@ Archive directories that earlier releases wrote keep their `accomplishment.md` a
 3. Run the fold-in, which edits `## Goals` and `**Upcoming:**` (see "Goals Section (spec.md)") and reads the notes file.
    Each sentence the item's behavior replaces is rewritten, and never left beside the new one.
 4. Run the archive check: dispatch `bpe:claim-checker` over the entries the fold-in touched, and put each mismatch to the user (see "The Archive Check" in `claim-check-protocol.md`).
+   It also covers CLAUDE.md, and each rewrite follows "## Writing CLAUDE.md".
    It runs for a plan that did not converge too, and has no flag.
 5. Write the spec as "## Writing spec.md" says, then delete plan.md, todo.md, and `.ai-sessions/notes.md`.
    Before any question, the routine refuses when one of those three has uncommitted changes, which `git status --porcelain -- plan.md todo.md .ai-sessions/notes.md` shows, because a deletion would then lose work git does not hold.
@@ -226,11 +227,11 @@ Archive directories that earlier releases wrote keep their `accomplishment.md` a
 Each deviation corrects its Goals entry.
 Each owner item becomes a `Known gap:` sentence or a `**Deferred:**` line, or is dropped by the user's call.
 The skill proposes one of the three for each owner item.
-It lists every notes entry with where it went beside the diff.
-A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the diff.
+It lists every notes entry with where it went beside the change summary.
+A plan that did not converge gets no `**Shipped:**` line and keeps its `Planned (ITEM):` prefixes, and its notes entries still go through the same spec write.
 
 **A spec with no Feature Status table.**
-The routine skips the fold-in there (see "Spec routes" under "Goals Section (spec.md)"), so no diff places the notes entries.
+The routine skips the fold-in there (see "Spec routes" under "Goals Section (spec.md)"), so nothing places the notes entries.
 The skill lists every notes entry for the user instead, and deletes `.ai-sessions/notes.md` only on an explicit yes after that list.
 Without a yes the file stays, so no entry is lost.
 
@@ -251,6 +252,16 @@ It then prints what changed (the entries touched and the counts of added and cha
 Still waiting for a yes: resync's removal of old records, resync moving an addendum section, each vendored-file refresh, and adding the legacy line.
 `/bpe:apply-review` is unchanged: it keeps its one yes and edits the artifact in place.
 A new spec with no spec.md shows no diff and runs the step as soon as the scratch check passes.
+
+## Writing CLAUDE.md
+
+The one statement of how a skill corrects a CLAUDE.md sentence that the code contradicts.
+It covers every CLAUDE.md in the repo, the root file and one in any subdirectory (`git ls-files | grep -E '(^|/)CLAUDE\.md$'`), and no file under `.claude/rules/`.
+CLAUDE.md describes the code, so the code is taken as the right side: the skill rewrites the sentence to what the quoted code shows, and changes nothing else in the file.
+It runs `git status --porcelain --ignored -- <path>` first.
+When that exits 0 and prints nothing, git holds the file, and the skill edits it with no question; otherwise it shows the change and asks one yes/no.
+It names each rewritten sentence, with the `path:line` that contradicted it, in its closing message.
+It makes the edit after its last agent dispatch, so the tree check around a dispatch never sees it.
 
 ## Decisions File (decisions.md)
 
@@ -403,7 +414,7 @@ The Archive routine's fold-in removes an item when its plan converged. `**Deferr
 - **Placement**: after `## Available tooling`, before `## Goals`.
 - **Purpose**: an index of the plans that converged, so a reader finds what each phase built without git archaeology, plus the forward roadmap when the user keeps one. `**Deferred:**` doubles as the backlog of likely future expansions and, together with `## Non-goals`, as the scope fence for every phase: work listed in either is out of scope until the user promotes it into `## Goals`. The Archive routine appends each shipped line; nothing else edits the shipped list.
 When the Archive routine's fold-in runs, it also edits `**Upcoming:**` and `## Goals` (see "Goals Section (spec.md)").
-The executor and the validator stay fenced out of `spec.md`, so the fold-in is the one post-run reconciliation, and it waits for the user's confirmation.
+The executor and the validator stay fenced out of `spec.md`, so the fold-in is the one post-run reconciliation, and it is written under "## Writing spec.md".
 
 ## Goals Section (spec.md)
 

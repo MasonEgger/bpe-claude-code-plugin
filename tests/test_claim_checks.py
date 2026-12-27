@@ -63,7 +63,14 @@ def test_the_protocol_has_exactly_the_thirteen_sections_in_order() -> None:
 def test_rules_and_severity_names_each_rule_and_the_no_warn_sentence() -> None:
     body = section(protocol_text(), "Rules and Severity")
 
-    for rule in ("claim.false", "claim.unnamed-file", "claim.section-rule", "claim.entry-drift", "claim.unverified"):
+    for rule in (
+        "claim.false",
+        "claim.unnamed-file",
+        "claim.section-rule",
+        "claim.entry-drift",
+        "claim.unverified",
+        "claim.doc-drift",
+    ):
         assert f"`{rule}`" in body, rule
     assert "The claim checker emits no `warn`." in body
 
@@ -106,6 +113,7 @@ def test_dispatch_fields_names_each_field() -> None:
         "Spec:",
         "Entries:",
         "Bullets:",
+        "Docs:",
         "Iteration:",
         "Rewritten steps:",
         "Previous findings:",
@@ -342,6 +350,7 @@ def test_the_archive_routine_dispatches_the_checker_in_spec_mode_over_the_branch
         "goal-state.py tree",
         PROTOCOL_REF,
         "The Archive Check",
+        "Docs:",
     ):
         assert needle in body, needle
 
@@ -397,6 +406,43 @@ def test_plan_archives_names_the_check_and_the_rewrite() -> None:
     assert "claim" in body.lower()
     assert "The Archive Check" in body
     assert "never left beside the new one" in body
+
+
+def test_plan_archives_places_notes_entries_beside_the_change_summary() -> None:
+    text = SESSION_MANAGEMENT_PATH.read_text(encoding="utf-8")
+    body = section(text, "Plan Archives")
+
+    assert "beside the change summary" in body
+    for old in ("beside the diff", "go through the diff", "no diff places"):
+        assert old not in body, old
+    assert "waits for the user's confirmation" not in text
+
+
+def test_the_archive_check_covers_claude_md() -> None:
+    body = section(protocol_text(), "The Archive Check")
+
+    for needle in ("`Docs:`", "`claim.doc-drift`", "Writing CLAUDE.md"):
+        assert needle in body, needle
+    assert re.search(r"when `base` exits 1,? every paragraph of each", body)
+
+
+def test_the_plan_skill_archive_routine_rewrites_claude_md_after_the_spec_write() -> None:
+    body = archive_routine_text()
+
+    assert "Docs:" in body
+    assert "Writing CLAUDE.md" in body
+    assert "after the spec write" in body
+
+
+def test_the_plan_skill_claims_pass_rewrites_claude_md_before_the_draft_moves() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    assert "Writing CLAUDE.md" in body
+    assert "after the last checker dispatch and before the draft is moved to the repo root" in body
+
+
+def test_the_checker_agent_names_docs_in_inputs() -> None:
+    assert "`Docs:`" in section(agent_text(), "Inputs")
 
 
 def test_the_claim_checker_agent_names_the_archive() -> None:

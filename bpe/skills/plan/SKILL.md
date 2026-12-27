@@ -43,8 +43,9 @@ Before step 1 and before any question, run `git status --porcelain -- plan.md to
 **The archive check.**
 It runs in step 4 after the fold-in, only when the fold-in ran (the spec has a `### Feature Status` table), and it has no flag: it runs for a converged plan and for one that did not converge, and a Planned sentence the code has built is reported as built.
 `${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md` holds the rules ("## The Archive Check"), including which entries it covers; the changed files that pick the second group of entries come from `git diff --name-only $(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py base)`.
-Run `goal-state.py tree`, then dispatch `bpe:claim-checker` with the Agent tool and the fields `Mode: spec`, `Spec: <scratch>/spec.md`, `Entries:`, `Bullets: none`, and `Iteration: 1`, and nothing else; run `goal-state.py tree` again.
+Run `goal-state.py tree`, then dispatch `bpe:claim-checker` with the Agent tool and the fields `Mode: spec`, `Spec: <scratch>/spec.md`, `Entries:`, `Bullets: none`, `Docs:`, and `Iteration: 1`, and nothing else; run `goal-state.py tree` again.
 Handle a failed or a missing block as "## What the Dispatching Skill Does" in the reference says, and put each `block` to the user as "## The Archive Check" says: on "spec wrong" the sentence is rewritten in the scratch spec, and on "code wrong" the entry gets a `Known gap:` sentence.
+A `claim.doc-drift` block is not put to the user: handle it as "## The Archive Check" says, with the CLAUDE.md edit made as "Writing CLAUDE.md" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says, after the spec write of step 4 and before the plan files are deleted, so the CLAUDE.md edits come after the spec write.
 List each `info` for the user.
 A checker that fails twice ends the routine early (see "Ending early" below).
 
@@ -374,6 +375,8 @@ The rounds are review, confirm, confirm: a plan takes three checker dispatches a
 
 After the last confirm, a claim that is still false gets its sentence corrected to what the finding's `observed` text shows, and the `Check first:` sub-step, and the claim is listed in the closing message; show the user the claim, one at a time, only when the correction changes what the step builds.
 Put each `info` from a confirm pass to the user as in pass 1.
+
+CLAUDE.md sentences: after the last checker dispatch and before the draft is moved to the repo root, rewrite each CLAUDE.md sentence a reader's "## CLAUDE.md" list names, and each `claim.false` whose false sentence the draft took from a CLAUDE.md, as "Writing CLAUDE.md" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says; the closing message names each one.
 
 Closing message: how many steps were checked, how many claims were found false and fixed, how many steps carry a `Check first:` sub-step, and how many readers were dispatched.
 plan.md records nothing about the pass beyond those sub-steps.

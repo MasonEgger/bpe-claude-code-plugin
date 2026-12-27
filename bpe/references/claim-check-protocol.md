@@ -47,6 +47,7 @@ It holds none of the drafter's reasoning.
 - `Spec:` is the absolute path of spec.md (mode spec).
 - `Entries:` is a comma-separated list of Goals entry headings (mode spec).
 - `Bullets:` is the quoted Invariants and Rules Every Feature Follows bullets to check, or `none` (mode spec).
+- `Docs:` is a comma-separated list of CLAUDE.md paths, or `none` (mode spec, the archive check only).
 - `Iteration:` is 1, or 2 or 3 for a confirm pass.
 - `Rewritten steps:` lists each rewritten step as "<section heading> / Step N" (confirm pass only).
 - `Previous findings:` is the validated block of the pass before (confirm pass only): in full on a cold dispatch, and on a SendMessage confirm it may read `your iteration N block`.
@@ -112,6 +113,7 @@ A confirm pass (iteration 2 or 3) checks every claim in the steps `Rewritten ste
 Read the named entries and bullets in the spec.
 Compare each sentence by "## Comparing a Goals Entry Against the Code".
 Report each mismatch, and each sentence that could not be verified.
+For each file `Docs:` names, compare each paragraph that names a file the branch changed, or a directory above one, against the code, and report a sentence the code contradicts.
 
 ## Comparing a Goals Entry Against the Code
 
@@ -132,6 +134,7 @@ An Invariants bullet or a Rules Every Feature Follows bullet is compared the sam
 | `claim.unnamed-file` | `block` | A file holds wording the step changes and the step does not name it. One finding per file. |
 | `claim.section-rule` | `block` | The step breaks a rule stated in the section it edits. |
 | `claim.entry-drift` | `block` | A spec sentence does not match the code (mode spec only). |
+| `claim.doc-drift` | `block` | A CLAUDE.md sentence does not match the code (mode spec, with `Docs:`). |
 | `claim.unverified` | `info` | The claim needs something the checker cannot reach (a live model, the network, a credential). The message says what. |
 
 Each `block` carries `command`, `expect`, and `observed` evidence.
@@ -242,6 +245,8 @@ It does not run on a spec with no Feature Status table, because no fold-in ran t
 **The fields.**
 `Spec:` is the scratch spec, the one the fold-in built, so the checker reads the entries as they will read once written.
 `Bullets:` is `none`.
+`Docs:` is the output of `git ls-files | grep -E '(^|/)CLAUDE\.md$'` joined with commas, or `none` when it prints nothing.
+The changed files are those of the same `git diff --name-only` the second group of entries uses; when `base` exits 1, every paragraph of each named file is compared.
 `Iteration:` is 1, and there is no confirm pass.
 
 **What the skill does with the block.**
@@ -250,6 +255,7 @@ It handles a failed or a missing block as "## What the Dispatching Skill Does" s
 - Each `block` (rule `claim.entry-drift`): one question to the user, with its evidence, asking which side is right.
   - Spec wrong: the sentence is rewritten in the scratch spec as current behavior.
   - Code wrong: the entry gets a `Known gap:` sentence that names the issue the user gives, or says that no issue tracks it yet.
+- Each `block` with rule `claim.doc-drift` is not a question: the skill rewrites the sentence as "## Writing CLAUDE.md" in `session-management.md` says, after the spec is written, and lists it.
 - Each `info` (rule `claim.unverified`): listed for the user, and it changes nothing in the spec unless the user says so.
 
 For a plan that did not converge, a `Planned (ITEM):` sentence the code has built is reported as built, as "## Comparing a Goals Entry Against the Code" already says.

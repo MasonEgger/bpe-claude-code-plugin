@@ -1035,6 +1035,29 @@ def final_sweep_section() -> str:
     return PROTOCOL_TEXT.split("\n## Final Sweep\n", 1)[1].split("\n## ", 1)[0]
 
 
+def test_the_final_sweep_does_four_tasks_and_the_fourth_checks_claude_md() -> None:
+    sweep = final_sweep_section()
+    fourth = sweep.split("\n4. ", 1)[1].split("\n\n", 1)[0]
+
+    assert "does four things beyond a per-batch review" in sweep
+    assert "the four tasks above run at pass 1 only" in sweep
+    for needle in ("CLAUDE.md", "`doc.claude-md`", "`warn`", "a file the branch changed or a directory above one"):
+        assert needle in fourth, needle
+    assert "`path:line`" in fourth
+    assert ".claude/rules/" in fourth
+    assert "never a file under `.claude/rules/`" in fourth
+
+
+def test_the_final_validator_has_a_sixth_difference_for_claude_md() -> None:
+    text = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text(encoding="utf-8")
+    sixth = text.split("\n6. ", 1)[1].split("\n\n", 1)[0]
+
+    assert "CLAUDE.md" in sixth
+    assert "task 4" in sixth
+    assert "three things beyond" not in PROTOCOL_TEXT
+    assert "three tasks above" not in PROTOCOL_TEXT
+
+
 def test_the_final_sweep_opens_with_the_full_command_before_pass_1() -> None:
     sweep = final_sweep_section()
     opening = sweep.split("before the pass-1 dispatch", 1)[1]

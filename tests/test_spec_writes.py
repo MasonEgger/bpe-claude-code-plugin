@@ -58,6 +58,25 @@ def test_the_reference_states_the_spec_write_rule_once() -> None:
     assert "/bpe:apply-review" in section
 
 
+def test_the_reference_states_the_claude_md_write_rule_once_after_the_spec_rule() -> None:
+    text = SESSION_MANAGEMENT.read_text(encoding="utf-8")
+    section = slice_from(SESSION_MANAGEMENT, "\n## Writing CLAUDE.md\n", re.compile(r"\n## "))
+
+    assert text.count("\n## Writing CLAUDE.md\n") == 1
+    assert text.index("\n## Writing spec.md\n") < text.index("\n## Writing CLAUDE.md\n")
+    assert text.index("\n## Writing CLAUDE.md\n") < text.index("\n## Decisions File (decisions.md)\n")
+    for needle in (
+        "git status --porcelain --ignored --",
+        "no question",
+        "asks one yes/no",
+        "the code is taken as the right side",
+        "every CLAUDE.md in the repo",
+    ):
+        assert needle in section, needle
+    assert ".claude/rules/" in section
+    assert "not covered" in section or "no file under `.claude/rules/`" in section
+
+
 def test_every_skill_that_writes_an_existing_spec_names_the_rule() -> None:
     for path in SPEC_WRITERS:
         assert "Writing spec.md" in path.read_text(encoding="utf-8"), path.parent.name

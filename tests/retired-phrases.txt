@@ -86,3 +86,5 @@ only after the user confirms the spec diff
 1, or 2 for a confirm
 two checker dispatches at most
 rewrite the step from the finding's evidence
+its notes entries still go through the diff
+it waits for the user's confirmation

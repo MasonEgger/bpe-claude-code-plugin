@@ -93,11 +93,11 @@ A rule that more than one skill or agent depends on lives in exactly one referen
 The same holds for the agent files: an agent file holds the role, the hard invariants, which mode does what, and the report formats it emits, and procedure lives in its protocol reference.
 Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 characters so growth is noticed, and wording is never shortened to fit it.
 
-- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the notes file, the retro, the spec.md section order, and the plan-archive routine.
+- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the notes file, the retro, the spec.md section order, the plan-archive routine, and the CLAUDE.md write rule.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
-- `claim-check-protocol.md`: the claim kinds, the five `claim.*` rules, the evidence rules for a plan step, the code reader's contract, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
+- `claim-check-protocol.md`: the claim kinds, the six `claim.*` rules, the evidence rules for a plan step, the code reader's contract, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
 
 The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
@@ -116,7 +116,7 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
-It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the write), and places each notes entry through one write (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` (it refuses first when any of the three has uncommitted changes).
+It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the write) and the CLAUDE.md paragraphs that name a changed file (it rewrites a sentence the code contradicts), and places each notes entry through one write (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` (it refuses first when any of the three has uncommitted changes).
 It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
 `.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
 `/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.
@@ -146,7 +146,7 @@ The loop is review, up to two confirms (a fourth pass only after a simplify roun
 A fix round at pass 2 or 3 is a simplify round when `goal-state.py near-delta` finds a `block` or harmless `warn` within three lines of the last fix, or at pass 3 when any `block` is open; the executor may then delete or merge code and drop an unnamed case, and the next pass always follows.
 The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `.ai-sessions/goal/goal-state.json`, in a directory whose own `.gitignore` hides it, so a `/clear` or a compaction does not lose it.
-At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, checks every bullet under `## Owner Items` in the notes file against the branch, and reads the fix deltas that finalized unconfirmed.
+At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, checks every bullet under `## Owner Items` in the notes file against the branch, reads the fix deltas that finalized unconfirmed, and checks the CLAUDE.md paragraphs that name a changed file.
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
 A sweep that ends clean with new info findings (owner items), or with bullets that no longer hold (the `Dropped bullets:` list), commits the notes file change in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `info` is owner-only and needs an `owner_reason`; a defect the run introduced, or whose fix is small, is at least a `warn` and is fixed in the pass that finds it.
