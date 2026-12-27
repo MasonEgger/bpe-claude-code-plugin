@@ -210,7 +210,9 @@ def test_plan_claims_pass_holds_the_three_kinds_sentence() -> None:
 def test_plan_claims_pass_caps_dispatches_and_has_no_skip_flag() -> None:
     text = skill_text(PLAN_SKILL_PATH)
 
-    assert "two checker dispatches at most" in section(text, "Claims Pass")
+    claims = section(text, "Claims Pass")
+    assert "three checker dispatches at most" in claims
+    assert "review, confirm, confirm" in claims
     assert "--no-check" not in text
 
 
@@ -297,7 +299,7 @@ def test_plan_confirm_pass_carries_mode_and_draft() -> None:
     body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
     confirm = next(line for line in body.splitlines() if line.startswith("Confirm:"))
 
-    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Rewritten steps:", "Previous findings:"):
+    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Iteration: 3", "Rewritten steps:", "Previous findings:"):
         assert field in confirm, field
 
 
@@ -537,3 +539,85 @@ def test_no_line_under_bpe_holds_the_two_pass_wording() -> None:
     ]
 
     assert holders == []
+
+
+def test_plan_skill_never_loads_the_whole_spec() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    what_to_plan = section(text, "What to Plan")
+
+    assert "@spec.md" not in text
+    assert "check-artifacts.py spec.md --slice" in what_to_plan
+    assert "never the whole spec" in what_to_plan
+    assert "the whole spec to" not in text
+
+
+def test_plan_finds_the_item_before_it_reads_the_slice() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "What to Plan")
+
+    assert "item's name is found before the slice is read" in body
+    assert body.index("Planned (") < body.index("--slice")
+
+
+def test_plan_builds_the_scratch_spec_from_a_copy() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    caching = text.split("### Caching results to spec.md\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "cp spec.md" in caching
+    assert "edit" in caching
+
+
+def test_tool_discovery_prints_the_project_overview_with_sed() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Tool discovery")
+
+    assert "sed -n '/^## Project overview$/,/^## /p' spec.md" in body
+
+
+def test_plan_has_code_evidence_between_batch_boundaries_and_claims_pass() -> None:
+    headings = level2_headings(skill_text(PLAN_SKILL_PATH))
+
+    assert headings.index("Batch Boundaries") < headings.index("Code Evidence") < headings.index("Claims Pass")
+
+
+def test_plan_code_evidence_names_the_reader_and_its_fields() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Code Evidence")
+
+    for needle in ("bpe:code-reader", "Section:", "Scope:", "Evidence file:", "goal-state.py tree", PROTOCOL_REF):
+        assert needle in body, needle
+    for needle in ("every section", "at once", "one section at a time", "`Need:`"):
+        assert needle in body, needle
+    assert "reads source only for a lookup of a few lines" in body
+
+
+def test_plan_code_evidence_points_at_the_protocol_without_restating_the_word_list() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Code Evidence")
+
+    assert '"## Evidence"' in body
+    assert '"only", "every", "the one", "no other"' not in body
+
+
+def test_plan_description_names_the_reader() -> None:
+    description = next(line for line in skill_text(PLAN_SKILL_PATH).splitlines() if line.startswith("description:"))
+
+    assert "reader agent" in description
+    assert "before plan.md is written" in description
+    assert "existing code" in description
+
+
+def test_plan_templates_cite_their_notes() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+
+    assert "**NOTE**: [What the existing code does, each sentence with its `path:line`; see Code Evidence]" in text
+    assert "**NOTE**: [Optional context, cited the same way]" in text
+
+
+def test_plan_claims_pass_rewrites_from_quotes_and_settles_leftovers() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    body = section(text, "Claims Pass")
+
+    assert "only after the reader has quoted the code at the finding and whatever the new approach leans on" in body
+    assert "gets its sentence corrected to what the finding's `observed` text shows" in body
+    assert "is listed in the closing message" in body
+    assert "only when the correction changes what the step builds" in body
+    assert "numbered `0.`" in body
+    assert "two checker dispatches" not in text
+    assert "rewrite the step from the finding's evidence" not in text.lower()

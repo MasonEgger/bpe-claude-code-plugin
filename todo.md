@@ -15,9 +15,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Plan Skill
 
-- [ ] Step 1: Read a Spec Slice in Place of the Whole Spec
-- [ ] Step 2: Dispatch the Readers and Draft From Evidence
-- [ ] Step 3: Rewrite From Quotes and Run Review, Confirm, Confirm
+- [x] Step 1: Read a Spec Slice in Place of the Whole Spec
+- [x] Step 2: Dispatch the Readers and Draft From Evidence
+- [x] Step 3: Rewrite From Quotes and Run Review, Confirm, Confirm
 
 ## Section 4: CLAUDE.md Checks
 

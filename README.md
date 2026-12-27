@@ -13,7 +13,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`), or to merge a change into an existing one as feature entries and Planned sentences |
 | `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code and, on one yes, removes the old session summaries, archived plan and todo copies, and tracked lesson files |
-| `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps |
+| `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps; dispatches `bpe:code-reader` per section before drafting |
 | `/bpe:execute-plan` | Implement the next unchecked step as written: RED-GREEN-REFACTOR for Feature steps, Scope/Tooling/Do/Verify/Document for Task steps; checks the diff against the spec's fences before marking it done |
 | `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format |

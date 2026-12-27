@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Transform spec.md into an implementation roadmap (plan.md + todo.md) of TDD Feature steps and non-TDD Task steps; a cold agent checks each claim a step makes about existing code before plan.md is written
+description: Transform spec.md into an implementation roadmap (plan.md + todo.md) of TDD Feature steps and non-TDD Task steps; a reader agent quotes the existing code each section touches, and a cold agent checks each claim a step makes about existing code before plan.md is written
 disable-model-invocation: true
 argument-hint: "[--archive [--regen] | --regen] [--no-discover]"
 ---
@@ -95,7 +95,7 @@ Feature step titles carry no marker.
 ```
 ### Step X: [Descriptive Title]
 
-**NOTE**: [Any important context about existing implementation]
+**NOTE**: [What the existing code does, each sentence with its `path:line`; see Code Evidence]
 
 ```text
 [Prompt for code-generation LLM with numbered instructions]:
@@ -152,7 +152,7 @@ Task step titles carry a trailing `(task)` marker; feature steps stay unmarked.
 ````
 ### Step X: [Title] (task)
 
-**NOTE**: [Optional context]
+**NOTE**: [Optional context, cited the same way]
 
 ```text
 1. Scope:
@@ -214,14 +214,19 @@ A permanent spec holds the whole project, so decide what this plan covers before
 First, when spec.md exists, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md` before reading Goals.
 On exit 1, print its lines, name `/bpe:retrofit --resync` as the fix, write no plan.md, and stop.
 
-- Goals has a `### Feature Status` table (a spec with the table is planned this way whether or not it carries the legacy line) and the user names an `**Upcoming:**` item (or `$ARGUMENTS` does): plan that item's `Planned (ITEM):` sentences, across every feature entry that carries them. Everything else in Goals is built and out of scope. Name the item in the plan header.
-- Goals has the table, Planned sentences exist, and no item is named: list the `**Upcoming:**` items that have Planned sentences and ask the user to pick one (when only one has them, take it and say so), then proceed as in the named-item case.
+The skill reads a slice of the spec.
+The item's name is found before the slice is read, from the arguments or from the script's output.
+To find the items, run `grep -n "Planned (" spec.md | grep -o "Planned ([^)]*)" | sort | uniq -c`, which lists each item with its sentence count, and read the `**Upcoming:**` list with `grep -n -A12 "^\*\*Upcoming:\*\*" spec.md`.
+Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py spec.md --slice "<item>"` and read its output; that output is the spec for this run, and the skill reads never the whole spec.
+
+- Goals has a `### Feature Status` table (a spec with the table is planned this way whether or not it carries the legacy line) and the user names an `**Upcoming:**` item (or `$ARGUMENTS` does): plan that item's `Planned (ITEM):` sentences, across every feature entry the slice shows. Everything else in Goals is built and out of scope. Name the item in the plan header.
+- Goals has the table, Planned sentences exist, and no item is named: list the `**Upcoming:**` items that have Planned sentences (from the two greps) and ask the user to pick one (when only one has them, take it and say so), then proceed as in the named-item case.
 - Goals has the table and nothing is marked `Planned`, or the named item has no Planned sentences: stop, and say that there is nothing to plan. Name the fix: run `/bpe:brainstorm` in merge mode, which adds the Planned sentences and the Upcoming item. Write no plan.md.
-- Goals has no table, because the spec is a legacy spec (it carries the legacy line) or a pre-0.7 spec (the checker passed it with `spec-pre-0.7`): plan the section or package the user names, and print one line suggesting `/bpe:retrofit --resync` to rebuild Goals into entries.
+- Goals has no table, because the spec is a legacy spec (it carries the legacy line) or a pre-0.7 spec (the checker passed it with `spec-pre-0.7`): run `--slice ""` for the fences and the tooling, find the section or package the user names with `grep -n "^## \|^### " spec.md`, and read only that line range. Print one line suggesting `/bpe:retrofit --resync` to rebuild Goals into entries.
 
 ## Honor the Spec's Fences
 
-Before drafting steps, read three parts of spec.md and treat them as constraints on the plan.
+Before drafting steps, read three parts of the spec, all in the slice, and treat them as constraints on the plan.
 They are optional in specs written before they existed; skip any that is absent.
 
 - `## Invariants`: no step may violate a listed rule (add a forbidden dependency, break a required pattern, do a thing the project must never do).
@@ -235,7 +240,7 @@ Run tool discovery before drafting the per-section Tools blocks.
 Discovery has two passes.
 
 **Pass 1: session enumeration (existing).**
-Read spec.md's `## Available tooling` section.
+Read `## Available tooling`, which is in the slice.
 `/bpe:brainstorm` populated it by enumerating the MCPs and skills present in the session.
 This list seeds the project-wide pool that the per-section Tools blocks narrow down; Pass 2 results cached under `## External tool candidates` join it.
 
@@ -245,7 +250,8 @@ Sample dispatch prompt:
 
 > Given the project domain in spec.md's Project overview, find installed marketplace skills and public plugins that could apply. Rank by relevance. Return up to 10.
 
-Inline the Project overview text (or a one-paragraph digest) in the dispatch alongside the question; the agent can Read spec.md itself, but pasting the overview saves it a round trip.
+Get the overview with `sed -n '/^## Project overview$/,/^## /p' spec.md`, a read of the spec outside the slice beside the greps in "## What to Plan", and inline that text in the dispatch alongside the question.
+Pass 2 runs only when `## External tool candidates` is empty.
 Per the agent's output contract, the return is a ranked plain-text list of at most 10 entries, one line per result as `<name> :: <one-line relevance note> :: <source URL or path>`, or the line `no relevant results` followed by one sentence naming what was searched when the search comes up empty.
 Treat returned entries as candidates, not automatic additions: fold one into a Tools block only when it plausibly applies to that section, and never invent tool names the agent did not cite.
 
@@ -259,7 +265,7 @@ Use the flag when the session pool already covers the project domain or when the
 
 After Pass 2 returns usable results, add them to spec.md under a `## External tool candidates` section, without writing spec.md directly.
 If the section is absent, create it directly after `## Available tooling`.
-Write the whole spec with the new section to `<scratch-dir>/spec.md` (a `mktemp -d` directory), run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md --decisions .ai-sessions/decisions.md` on it and fix any hard failure, and move it into place as "Writing spec.md" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says.
+Copy spec.md to `<scratch-dir>/spec.md` (a `mktemp -d` directory) with `cp spec.md <scratch-dir>/spec.md`, add the section to the copy with an edit, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py <scratch-dir>/spec.md --decisions .ai-sessions/decisions.md` on it and fix any hard failure, and move it into place as "Writing spec.md" in `${CLAUDE_PLUGIN_ROOT}/references/session-management.md` says.
 When that asked and got a no, keep the candidates for this run only and say so.
 Keep each candidate on its own line in the agent's `<name> :: <note> :: <source>` shape so provenance survives.
 On later `/bpe:plan` runs, skip Pass 2 when `## External tool candidates` is already populated and reuse the cached list.
@@ -267,7 +273,7 @@ A `no relevant results` return caches nothing: leave spec.md untouched and tell 
 
 ## Per-section Tools block
 
-Read spec.md's `## Available tooling` section (Pass 1 of Tool discovery above) before drafting plan.md.
+Use the `## Available tooling` section in the slice (Pass 1 of Tool discovery above) before drafting plan.md.
 For each plan section (top-level `##` heading in plan.md), decide which subset of the project's available skills, MCPs, and linters applies to that section's steps.
 Both consumers draw from the same block: the executor, which inherits the session's MCP tools, invokes the Skills and consults the MCPs while doing the work; the executor also runs the Linters in its self-check before each report, and the `bpe:validator` consults the Skills and MCPs for guidance AND runs the Linters in review.
 Record the decision immediately under the section heading using this exact format:
@@ -326,6 +332,18 @@ The grammar for the `**Batch:**` line lives in `references/validator-protocol.md
 - Mark a section `single` when its steps need a human check between them, or touch files a running loop depends on.
 - Batched sections declare Tools at section level only, since the batch validator judges the whole batch against one block.
 
+## Code Evidence
+
+A plan claim rests on a quote from the code, and "## Evidence" in `${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md` holds the rules; "## The Code Reader" there holds the reader's fields, its evidence file, and what to do when a reader fails.
+Outline first: from the slice, write the plan's section headings and, under each, the Planned sentences (or the spec text) it covers, to `<scratch-dir>/outline.md`.
+Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/goal-state.py tree`, then dispatch one `bpe:code-reader` for every section, all in one message so they run at once, each with `Section:`, `Scope:`, and `Evidence file: <scratch-dir>/evidence/<n>.md` and nothing else; run the tree check again when the last one returns.
+Every section gets a reader, a section that only creates new files included; the skill does not judge whether code exists.
+Pass no `model` to the Agent tool: the agent's frontmatter sets it.
+Draft one section at a time: read that section's evidence file, write that section's steps, then go to the next.
+Each claim in a step carries its evidence as "## Evidence" says, copied from the evidence file.
+When a step needs a quote the file lacks, send that section's reader a follow-up with `Need:`; the skill itself reads source only for a lookup of a few lines.
+Keep each reader's "## CLAUDE.md" list for the end of the run.
+
 ## Claims Pass
 
 The pass looks for three kinds of plan error: a false claim about existing code, a change that reaches files the step does not name, and an instruction that breaks a rule of the section it edits.
@@ -336,27 +354,28 @@ While drafting:
 
 - For each step that changes a contract, grep the old wording across the repo and name every file that holds it in that step.
 - For each step that edits a section, read that section's own rules before the step says what to add to it or leave out of it.
+- For each claim about existing code, take its evidence from the reader's file, as "## Code Evidence" says.
 
 Dispatch: with the draft at `<scratch-dir>/plan.md` and `check-artifacts.py <scratch-dir>/plan.md` at exit 0, dispatch `bpe:claim-checker` with the Agent tool.
 The prompt holds `Mode: plan`, `Draft: <absolute path>`, and `Iteration: 1`, and none of the drafter's reasoning.
 Run `goal-state.py tree` before and after the dispatch, accept the block, and handle a failed block or a missing block as "## What the Dispatching Skill Does" in the reference says.
 
-Each `block`: rewrite the step from the finding's evidence.
+Each `block` of pass 1 or 2: send that section's reader a follow-up (`Need:` the code at the finding's `file` and `line`, and whatever the corrected step will lean on), read what it appends, and then rewrite the step; a step a `block` names is rewritten only after the reader has quoted the code at the finding and whatever the new approach leans on, and a rewrite carries evidence like any drafted step.
 When the false claim traces to spec.md (a built sentence in an entry the plan builds on, or a `Planned (ITEM):` sentence that assumes something untrue about existing code), show the user the sentence and the evidence and ask once.
-On a yes, correct the spec the way "### Caching results to spec.md" writes it (the whole spec to `<scratch-dir>/spec.md`, `check-artifacts.py` with `--decisions .ai-sessions/decisions.md`, and the move as "Writing spec.md" says, each `[D-NNNN]` tag kept on its sentence), then finish the plan from the corrected text.
+On a yes, correct the spec the way "### Caching results to spec.md" writes it (a `cp` of spec.md to `<scratch-dir>/spec.md` and an edit of the copy, `check-artifacts.py` with `--decisions .ai-sessions/decisions.md`, and the move as "Writing spec.md" says, each `[D-NNNN]` tag kept on its sentence), then finish the plan from the corrected text.
 When the correction would change what the item is meant to build, and not only a fact about existing code, or the user answers no, stop, write no plan.md, and name `/bpe:brainstorm`.
 
 Each `info` (rule `claim.unverified`): put the claim to the user, one at a time.
-The user settles it, or says they cannot; then the step gets a first sub-step with this text, the claim filled in: `Check first: <claim>. Verify this against the code before any edit. If it is false, build against what the code does and record a deviation in .ai-sessions/notes.md.`
+The user settles it, or says they cannot; then the step gets a sub-step numbered `0.`, above sub-step 1, with this text, the claim filled in: `Check first: <claim>. Verify this against the code before any edit. If it is false, build against what the code does and record a deviation in .ai-sessions/notes.md.`
 
-Confirm: when pass 1 led to a rewritten step, send the same agent `Mode: plan`, `Draft: <absolute path>`, `Iteration: 2`, `Rewritten steps:`, and `Previous findings:` for one confirm pass, with the tree check around it.
-With no rewritten step there is no confirm pass.
-A plan takes two checker dispatches at most and never loops on its own.
+Confirm: when a pass led to a rewritten step, send the same agent `Mode: plan`, `Draft: <absolute path>`, `Iteration: 2` (or `Iteration: 3` after the second pass), `Rewritten steps:` (only the steps rewritten since the pass before), and `Previous findings:`, with the tree check around it.
+With no rewritten step there is no further pass.
+The rounds are review, confirm, confirm: a plan takes three checker dispatches at most and never loops on its own.
 
-After the confirm pass: show the user each claim that is still false with its evidence, one at a time; the user corrects the step, or it gets the `Check first:` sub-step.
-Put each `info` from the confirm pass to the user the same way as in pass 1.
+After the last confirm, a claim that is still false gets its sentence corrected to what the finding's `observed` text shows, and the `Check first:` sub-step, and the claim is listed in the closing message; show the user the claim, one at a time, only when the correction changes what the step builds.
+Put each `info` from a confirm pass to the user as in pass 1.
 
-Closing message: how many steps were checked, how many claims were found false and fixed, and how many steps carry a `Check first:` sub-step.
+Closing message: how many steps were checked, how many claims were found false and fixed, how many steps carry a `Check first:` sub-step, and how many readers were dispatched.
 plan.md records nothing about the pass beyond those sub-steps.
 
 ## Output Format
@@ -365,6 +384,7 @@ Draft the plan as `plan.md` inside a `mktemp -d` directory outside the repo, wit
 - A header that names the `**Upcoming:**` item the plan builds (when the spec has a Feature Status table)
 - Current Status section showing implementation progress
 - Each step as a detailed prompt with numbered sub-instructions
+- The evidence each claim carries
 - Implementation Guidelines section
 - Success Metrics section
 - The `**Tools:**` block immediately under each section heading
@@ -381,5 +401,3 @@ After the draft is moved to the repo root, render it: `python3 ${CLAUDE_PLUGIN_R
 Use `--output`, never a shell redirect onto todo.md: the shell truncates the file before the script reads the `[x]` marks it must carry over.
 The marks carry over by section heading and step title, so give every step in a section its own title; `check-artifacts.py` rejects two steps in one section with the same title.
 Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check-artifacts.py plan.md todo.md` and repair plan.md until it exits 0, re-rendering todo.md after each repair.
-
-The spec is in the file called @spec.md

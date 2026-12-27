@@ -112,7 +112,7 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 ### The Artifacts the Skills Pass Between Each Other
 
 `/bpe:brainstorm` (or `/bpe:retrofit`) writes `spec.md`, which is permanent and edited in place.
-`/bpe:plan` turns a slice of it into `plan.md` and `todo.md`: it drafts `plan.md` in a scratch directory and runs the claims pass before the file reaches the repo root.
+`/bpe:plan` reads the spec through `check-artifacts.py --slice` and never loads the whole file, then turns a slice of it into `plan.md` and `todo.md`: it first has `bpe:code-reader` quote the code each section touches, then drafts `plan.md` from those quotes in a scratch directory and runs the claims pass before the file reaches the repo root.
 Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.

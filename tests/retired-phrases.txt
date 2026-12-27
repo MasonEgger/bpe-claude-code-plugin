@@ -84,3 +84,5 @@ On the user's confirmation, write the new spec over spec.md
 only after the user confirms the spec diff
 <git-dir>/bpe/
 1, or 2 for a confirm
+two checker dispatches at most
+rewrite the step from the finding's evidence
