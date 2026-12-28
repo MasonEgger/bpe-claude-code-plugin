@@ -551,6 +551,7 @@ At pass 1 `bpe:final-validator` does four things beyond a per-batch review:
 4. It reads each CLAUDE.md in the repo (the root file and one in any subdirectory, never a file under `.claude/rules/`) and, in each, every paragraph that names a file the branch changed or a directory above one.
    A sentence the code contradicts is a `warn` with rule `doc.claude-md`, with `file` and `line` at the CLAUDE.md sentence and evidence that quotes the `path:line` that contradicts it.
    The fix is to rewrite the sentence to what the code does.
+   When the spec has a `paths:` fence and the CLAUDE.md matches no `paths:` glob, the fix would cross the fence, so the finding is an `info` with `owner_reason: decision` in place of the `warn`, and the run does not edit the file.
 
 Passes 2, 3, and 4 are confirms scoped as "## Rounds" says (pass 4 exists only after a simplify round at pass 3), and the four tasks above run at pass 1 only.
 

@@ -1048,6 +1048,14 @@ def test_the_final_sweep_does_four_tasks_and_the_fourth_checks_claude_md() -> No
     assert "never a file under `.claude/rules/`" in fourth
 
 
+def test_the_fourth_sweep_task_grades_a_claude_md_outside_the_paths_fence_as_an_owner_item() -> None:
+    fourth = final_sweep_section().split("\n4. ", 1)[1].split("\n\n", 1)[0]
+
+    assert "matches no `paths:` glob" in fourth
+    assert "`info` with `owner_reason: decision`" in fourth
+    assert "the run does not edit the file" in fourth
+
+
 def test_the_final_validator_has_a_sixth_difference_for_claude_md() -> None:
     text = (REPO_ROOT / "bpe" / "agents" / "final-validator.md").read_text(encoding="utf-8")
     sixth = text.split("\n6. ", 1)[1].split("\n\n", 1)[0]
