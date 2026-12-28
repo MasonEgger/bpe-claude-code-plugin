@@ -536,7 +536,7 @@ Per-batch review sees one batch's diff; the sweep catches what only shows across
 Step mode has no sweep, so every fix delta in step mode gets a confirm; the two rounds that have no pass after them finalize unconfirmed, as "### Pass 1, the Review" says.
 
 The sweep is an attack pass, and it follows "## Probes and the Scratch Copy" over the whole branch diff.
-At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
+At pass 1 `bpe:final-validator` does four things beyond a per-batch review:
 
 1. It tries to break each new or changed entry point with the attack list: overlapping and conflicting inputs, empty inputs that look like a real zero, malformed and hostile strings, values that should add up, and ambiguous matches.
 2. It reads the bullets under `## Owner Items` in `.ai-sessions/notes.md` (the file may not exist, and then there are none) and checks each bullet against the branch as it stands.
@@ -548,8 +548,12 @@ At pass 1 `bpe:final-validator` does three things beyond a per-batch review:
 3. It reads every `unconfirmed_deltas` entry in full with `git diff <base> <head>`, since no validator reviewed those deltas after their fix.
    An entry is skipped, and named in `notes`, when git cannot find its trees or when its delta touches no file of the branch diff (a pair left by an earlier run or another branch).
    The `Unconfirmed deltas:` field is `none` or absent when nothing is unconfirmed.
+4. It reads each CLAUDE.md in the repo (the root file and one in any subdirectory, never a file under `.claude/rules/`) and, in each, every paragraph that names a file the branch changed or a directory above one.
+   A sentence the code contradicts is a `warn` with rule `doc.claude-md`, with `file` and `line` at the CLAUDE.md sentence and evidence that quotes the `path:line` that contradicts it.
+   The fix is to rewrite the sentence to what the code does.
+   When the spec has a `paths:` fence and the CLAUDE.md matches no `paths:` glob, the fix would cross the fence, so the finding is an `info` with `owner_reason: decision` in place of the `warn`, and the run does not edit the file.
 
-Passes 2, 3, and 4 are confirms scoped as "## Rounds" says (pass 4 exists only after a simplify round at pass 3), and the three tasks above run at pass 1 only.
+Passes 2, 3, and 4 are confirms scoped as "## Rounds" says (pass 4 exists only after a simplify round at pass 3), and the four tasks above run at pass 1 only.
 
 Dispatch `bpe:final-validator` cold with these fields:
 
@@ -815,7 +819,7 @@ On exit 3 or 4 it lists every problem on stderr and prints nothing to stdout.
 }
 ```
 
-The agent returns the block inside a fenced block tagged `findings`, with nothing after it:
+The agent returns the block inside a fenced block tagged `findings`, with nothing after it, and `validate-findings.py` accepts the block with or without the fence lines:
 
 ````
 ```findings

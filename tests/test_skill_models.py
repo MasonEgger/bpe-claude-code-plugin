@@ -71,6 +71,7 @@ def test_the_final_sweep_inherits_its_model_and_the_other_agents_pin_an_alias() 
         "final-validator": [],
         "validator": ["opus"],
         "claim-checker": ["opus"],
+        "code-reader": ["opus"],
         "step-executor": ["sonnet"],
         "cheap-research": ["sonnet"],
     }

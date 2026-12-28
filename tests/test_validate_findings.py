@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
 PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
@@ -208,14 +210,6 @@ class TestTopLevelFailures:
         result = run_script("[]")
 
         assert result.returncode == 1
-
-    def test_fenced_block_exits_one(self) -> None:
-        fenced = "```findings\n" + json.dumps(make_block()) + "\n```"
-
-        result = run_script(fenced)
-
-        assert result.returncode == 1
-        assert "not valid JSON" in result.stderr
 
 
 class TestFindingFailures:
@@ -833,3 +827,57 @@ class TestProtocolExample:
         findings = json.loads(result.stdout)["findings"]
         assert any("evidence" in finding for finding in findings)
         assert any(finding.get("scope") == "class" for finding in findings)
+
+
+class TestDocClaudeMdFinding:
+    """A sweep warn about a CLAUDE.md sentence passes with command evidence."""
+
+    def test_a_doc_claude_md_warn_passes_in_the_sweep(self) -> None:
+        finding = make_finding(
+            rule="doc.claude-md",
+            file="CLAUDE.md",
+            line=12,
+            evidence=EVIDENCE,
+        )
+        block = {**make_block([finding]), "batch": "sweep", "tree": TREE_ID}
+
+        result = run_block(block, "--batch", "sweep")
+
+        assert result.returncode == 0, result.stderr
+
+
+class TestFencedInput:
+    """The block may sit inside one code fence, as the agents return it."""
+
+    @pytest.mark.parametrize("tag", ["findings", "json", ""])
+    def test_a_fenced_block_prints_the_same_canonical_json_as_a_bare_one(self, tag: str) -> None:
+        body = json.dumps(make_block())
+
+        fenced = run_script(f"```{tag}\n{body}\n```\n")
+
+        assert fenced.returncode == 0, fenced.stderr
+        assert fenced.stdout == run_script(body).stdout
+
+    def test_blank_lines_around_the_fence_are_accepted(self) -> None:
+        body = json.dumps(make_block())
+
+        result = run_script(f"\n\n```findings\n{body}\n```\n\n")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_an_opening_fence_with_no_closing_fence_is_not_valid_json(self) -> None:
+        result = run_script(f"```findings\n{json.dumps(make_block())}\n")
+
+        assert result.returncode != 0
+        assert "input is not valid JSON" in result.stderr
+
+    def test_text_after_the_closing_fence_is_refused(self) -> None:
+        result = run_script(f"```findings\n{json.dumps(make_block())}\n```\nDone.\n")
+
+        assert result.returncode != 0
+
+    def test_a_fenced_block_is_checked_against_the_batch(self) -> None:
+        result = run_script(f"```findings\n{json.dumps(make_block(tree=TREE_ID))}\n```\n", *BATCH_ARGS)
+
+        assert result.returncode == 4
+        assert "batch" in result.stderr

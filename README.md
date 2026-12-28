@@ -13,7 +13,7 @@ The `python` plugin formerly hosted here moved to a private marketplace in July 
 |---|---|
 | `/bpe:brainstorm` | Iterative Q&A to develop a project specification (`spec.md`), or to merge a change into an existing one as feature entries and Planned sentences |
 | `/bpe:retrofit` | Retrofit a BPE-compatible `spec.md` onto an existing project that lacks one, via a shortened Q&A focused on the gaps; `--resync` reconciles an existing spec to the code and, on one yes, removes the old session summaries, archived plan and todo copies, and tracked lesson files |
-| `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps |
+| `/bpe:plan` | Transform spec into an implementation roadmap (`plan.md` + `todo.md`) of TDD Feature steps and checklist Task steps; dispatches `bpe:code-reader` per section before drafting |
 | `/bpe:execute-plan` | Implement the next unchecked step as written: RED-GREEN-REFACTOR for Feature steps, Scope/Tooling/Do/Verify/Document for Task steps; checks the diff against the spec's fences before marking it done |
 | `/bpe:goal` | Wrap the loop in an autonomous `/goal` run: dispatches a fresh subagent per batch (a batch of one is a step), gates each one behind a validator that reviews the diff and may run the code but never edits the repo, commits per batch |
 | `/bpe:gh-issue` | Fetch a GitHub issue and route to brainstorm or plan based on whether it follows the issue format |
@@ -45,8 +45,9 @@ The parent session orchestrates and dispatches one subagent per batch (a batch o
 |---|---|---|
 | `bpe:step-executor` | sonnet | Executes one batch of plan steps per dispatch (a batch of one is a step) in `implement`, `fix`, or `finalize` mode |
 | `bpe:validator` | opus | QA gate between implement and finalize; checks the uncommitted diff against declared tools and the spec's fences, may run the code in a scratch copy, returns structured findings. Never edits the repo |
-| `bpe:final-validator` | the goal session's model | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass |
-| `bpe:claim-checker` | opus | Read-only check of a draft plan's claims and of the spec entries a change touches, for `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` |
+| `bpe:final-validator` | the goal session's model | The same review over the whole branch diff, once, at the end of a full or section run, as an attack pass that also checks CLAUDE.md |
+| `bpe:claim-checker` | opus | Read-only check of a draft plan's claims and of the spec entries a change touches (the archive check also compares CLAUDE.md), for `/bpe:plan`, merge-mode `/bpe:brainstorm`, and `/bpe:plan --archive` |
+| `bpe:code-reader` | opus | Quotes the existing code each plan section touches into an evidence file for `/bpe:plan` |
 | `bpe:cheap-research` | sonnet | External lookups for `/bpe:plan`, `/bpe:brainstorm`, and `/bpe:retrofit` |
 
 The validator is dispatched by the orchestrator, not invoked directly.
@@ -115,7 +116,7 @@ Remove the old one and re-add:
 - `.claude-plugin/marketplace.json`: plugin registry for Claude Code
 - `bpe/.claude-plugin/plugin.json`: BPE plugin manifest
 - `bpe/skills/<name>/SKILL.md`: BPE skills (invoked as `/bpe:<name>`)
-- `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `claim-checker` for the plan, brainstorm, and archive checks; `cheap-research` for the spec and plan skills)
+- `bpe/agents/`: subagents (`step-executor`, `validator`, and `final-validator` for `/bpe:goal`; `claim-checker` for the plan, brainstorm, and archive checks; `code-reader` for the plan's evidence; `cheap-research` for the spec and plan skills)
 - `bpe/scripts/`: bundled helper scripts (`review-server.py` for `/bpe:review`, `validate-findings.py` for the validator schema, `goal-state.py` for the loop's tree check and state file, `validate-report.py` for executor reports (checked against the test run `goal-state.py run-tests` recorded), `goal-run-report.py` for run accounting, `check-artifacts.py` and `render-artifact.py` for the spec, plan, todo, and issue formats)
 - `bpe/hooks/`: the `context-check`, `artifact-check`, and `install-check` hooks, each with a sibling `.md`
 - `bpe/references/`: plugin-bundled reference docs that skills read directly (e.g. `session-management.md`)

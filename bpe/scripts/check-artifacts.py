@@ -8,10 +8,12 @@
 
 Usage:
     check-artifacts.py [--hard-only] [--decisions PATH] PATH [PATH ...]
+    check-artifacts.py [--decisions PATH] --slice ITEM spec.md
 
 --hard-only prints only the hard failures, so a caller can tell them from warnings; the exit code does not change.
 --decisions PATH names the decisions file a spec.md is checked against; the default is
 `.ai-sessions/decisions.md` beside the spec.
+--slice ITEM prints the parts of spec.md a plan reads and nothing else (see spec_slice).
 A PATH that does not exist is the no-file case below.
 
 The artifact type comes from the filename: plan.md, todo.md, or spec.md.
@@ -198,6 +200,20 @@ LEGACY_LINE = "<!-- bpe-spec: legacy -->"
 STATUS_COLUMNS = ["Feature", "State", "Open Work", "Docs", "Code"]
 NOT_ENTRIES = frozenset({"### Feature Status", "### Rules Every Feature Follows"})
 STATUS_HEADING = "### Feature Status"
+HEADING = re.compile(r"^(#{1,6}) ")
+DEFERRED_LABEL = "**Deferred:**"
+ROADMAP_HEADING = "## Roadmap / phase log"
+# Sections a plan reads whole, besides the Deferred list, the Goals entries for its item, and the two Goals headings.
+SLICE_HEADINGS = frozenset(
+    {
+        "## Invariants",
+        TOOLING_HEADING,
+        "## External tool candidates",
+        STATUS_HEADING,
+        "### Rules Every Feature Follows",
+        "## Non-goals",
+    }
+)
 ISSUE_REFERENCE = re.compile(r"#\d+")
 DECISION_ID = re.compile(r"D-\d{4}")
 DECISION_TAG = re.compile(r"\[(D-\d{4})\]")
@@ -726,6 +742,19 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
     if goals_start is None:
         return problems
 
+    problems.extend(check_goals(path, goals_start, goals_lines_of(lines), upcoming_items(lines)))
+    return problems
+
+
+def goals_lines_of(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Collect the lines under `## Goals`.
+
+    Args:
+        lines: The spec's lines from outside_fences, with line numbers.
+
+    Returns:
+        The lines after the `## Goals` heading and before the next `## ` heading, with line numbers.
+    """
     goals_lines: list[tuple[int, str]] = []
     in_goals = False
     for line_number, line in lines:
@@ -733,9 +762,86 @@ def check_spec_rules(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
             in_goals = line == "## Goals"
         elif in_goals:
             goals_lines.append((line_number, line))
+    return goals_lines
 
-    problems.extend(check_goals(path, goals_start, goals_lines, upcoming_items(lines)))
-    return problems
+
+def spec_slice(text: str, item: str) -> str | None:
+    """Cut the parts of spec.md a plan reads for one Upcoming item.
+
+    The blocks are the Invariants, the tooling sections, the Deferred list through the end of the Roadmap, the
+    Feature Status table, the rules every feature follows, each Goals entry with a `Planned (ITEM):` sentence for
+    the item, and the Non-goals, in the order the spec holds them.
+
+    Args:
+        text: The spec's contents.
+        item: The Upcoming item name; empty selects no Goals entry.
+
+    Returns:
+        The blocks joined by one blank line, or None when the item is not empty and no entry carries it.
+    """
+    lines = list(outside_fences(text))
+    raw = text.splitlines()
+    headings = [(number, len(match[1]), line.strip()) for number, line in lines if (match := HEADING.match(line))]
+
+    def end_of(start: int, depth: int) -> int:
+        return next((number for number, other, _ in headings if number > start and other <= depth), len(raw) + 1)
+
+    spans = [(number, end_of(number, depth)) for number, depth, heading in headings if heading in SLICE_HEADINGS]
+
+    entries = [entry for entry in read_entries(goals_lines_of(lines)) if item and item in entry.markers]
+    if item and not entries:
+        return None
+    spans.extend((entry.line, end_of(entry.line, 3)) for entry in entries)
+
+    roadmap = next(((number, depth) for number, depth, heading in headings if heading == ROADMAP_HEADING), None)
+    if roadmap is not None:
+        roadmap_end = end_of(*roadmap)
+        deferred = next(
+            (number for number, line in lines if roadmap[0] < number < roadmap_end and line.startswith(DEFERRED_LABEL)),
+            None,
+        )
+        if deferred is not None:
+            spans.append((deferred, roadmap_end))
+
+    return "\n\n".join("\n".join(raw[start - 1 : end - 1]).rstrip() for start, end in sorted(spans))
+
+
+def run_slice(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Print the slice of a spec.md, or the spec's hard problems when it fails a rule.
+
+    Args:
+        args: The parsed arguments; `slice` is the item and `paths` holds the one spec.
+        parser: The argument parser, used to report a usage error.
+
+    Returns:
+        0 when the slice was printed, 1 on a hard problem or an item no entry carries.
+    """
+    if len(args.paths) != 1 or args.paths[0].name != "spec.md":
+        parser.error("--slice takes exactly one path, and it must be named spec.md")
+    path = args.paths[0]
+    text = read_utf8(path) if path.is_file() else None
+    if text is None:
+        problem = (
+            Problem(path, 1, "artifact-unreadable", UNREADABLE)
+            if path.is_file()
+            else Problem(path, 1, "artifact-missing", "file does not exist")
+        )
+        print(problem.render())
+        return 1
+
+    decisions = args.decisions if args.decisions is not None else path.parent / DEFAULT_DECISIONS
+    hard = [problem for problem in check_spec(path, text, decisions) if problem.hard]
+    if hard:
+        for problem in hard:
+            print(problem.render())
+        return 1
+
+    sliced = spec_slice(text, args.slice)
+    if sliced is None:
+        print(f"check-artifacts: no Goals entry carries a sentence planned for '{args.slice}'", file=sys.stderr)
+        return 1
+    print(sliced)
+    return 0
 
 
 def check_tooling_pair(path: Path, lines: list[tuple[int, str]]) -> list[Problem]:
@@ -1001,7 +1107,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help="decisions file for spec.md checks; default .ai-sessions/decisions.md beside the spec",
     )
+    parser.add_argument(
+        "--slice",
+        metavar="ITEM",
+        help=(
+            "print the Invariants, the tooling sections, the Deferred list, the Non-goals, the Feature Status table, "
+            "the rules every feature follows, and each Goals entry that carries a sentence planned for ITEM; "
+            "an empty ITEM prints no entry"
+        ),
+    )
     args = parser.parse_args(argv)
+    if args.slice is not None:
+        return run_slice(args, parser)
 
     problems: list[Problem] = []
     plan_cache: dict[Path, list[PlanSection]] = {}

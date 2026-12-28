@@ -46,11 +46,14 @@ The author uses it daily for work that is about half code and half non-code, and
 - The test command for a dispatch is picked by a script from the changed files, never by an agent's judgment, and a missing field, an unreadable spec, or an unrecorded mode gives the full command. [D-0036] [D-0043]
 - No shipped skill or agent collects lessons in a file: a lesson is kept only as a proposed edit to the file that acts on it, or in a goal run as an owner item. [D-0070]
 - The claim checker never edits the repo: it has no `Write` or `Edit` tool, it runs code only under the validators' probe rules, and the skill that dispatches it compares the tree id before and after each dispatch. [D-0058]
-- No `plan.md` is written to the repo root holding a claim about existing code that was neither verified against the code with evidence nor marked for the executor to check first. [D-0058]
+- The code reader never edits the repo: it has no `Write` or `Edit` tool, it writes only its evidence file in a scratch directory outside the repo, and the skill that dispatches it compares the tree id before and after the dispatch. [D-0133]
+- No `plan.md` is written to the repo root holding a claim about existing code that carries neither evidence from the code (a `path:line`, or a command and its hit count) nor a `Check first:` sub-step for the executor; CLAUDE.md, the spec, and a list of names are not evidence. [D-0058] [D-0133]
+- `/bpe:plan` never loads the whole `spec.md`: it reads the slice a script prints. [D-0133]
 - A simplify round never drops a case that `spec.md` or the plan step names; that case goes to the owner. [D-0089]
 - A simplify round changes only files the batch touched. [D-0089]
 - Every simplify round is followed by a validator pass before its commit. [D-0086] [D-0089]
 - A skill overwrites `spec.md` without a question only when git holds the version it replaces. [D-0107]
+- A skill rewrites a CLAUDE.md sentence without a question only when git holds the file. [D-0133]
 - Python: per the python:python skill
 - Committed prose: no em-dash or en-dash characters, straight quotes, one sentence per line, and Title Case headings.
 
@@ -74,7 +77,7 @@ Tools the `bpe:validator` agent should consult when reviewing diffs in `/bpe:goa
 **Full command paths:** bpe/scripts/**, bpe/hooks/**, tests/eval/**, justfile, pyproject.toml
 
 **Notes:** Most of the plugin is Markdown contracts, so the review that matters is whether a changed rule still agrees with every file that restates it; stale claims in frontmatter descriptions and intro sentences are the most common finding in this repo.
-Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057] [D-0069] [D-0093]
+Sections that change Python declare `uv run ruff check .` and `uv run ruff format --check .` as linters. [D-0011] [D-0030] [D-0042] [D-0057] [D-0069] [D-0093] [D-0132]
 The test command for a goal run here is `just check`, recorded above with the quick command and the paths that need the full one. [D-0040]
 A batch that changes only a test file or a fixture outside `tests/eval/` runs the quick command, and a break that shows on one Python version alone is caught by the final sweep's opening run. [D-0068]
 A `/bpe:goal` from 0.7.11 or earlier reads the manifest first and picks `pytest -q`, which is not on PATH in this repo and skips lint, format, and type checks, so there the `Test:` line of goal.md is corrected by hand.
@@ -110,6 +113,7 @@ Cached by `/bpe:plan` Pass 2 (`bpe:cheap-research`, 2026-11-22).
 - checked-plans-0.7.13: a cold `bpe:claim-checker` agent that checks a draft plan's claims about existing code before `plan.md` is written and the Goals entries a merge-mode brainstorm touches before its Q&A, the claim check protocol as the one home for the comparison of a Goals entry against the code, the `Check first:` sub-step for a claim nobody could verify, and the seeded claim eval; implements #87; converged, 9 of 9
 - retire-lessons-0.7.14: the lessons command and the frozen `lessons.md` format are gone, this repo's file is deleted, `/bpe:retrofit --resync` removes tracked `lessons.md` and `lessons-pruned.md` with the other old records and leaves an untracked one alone, and a lesson is still kept as a proposed edit; implements #89; converged, 4 of 4
 - simpler-fixes-0.7.15: a simplify round when a `block` or a harmless shown bug sits within three lines of the last fix, a simplify round and a pass 4 for any `block` at pass 3, a `warn` grade for a harmless shown bug, `goal-state.py near-delta`, the `Dropped:` field, a claim check of the folded entries at archive time, a spec write with no diff confirm when git holds the old version, a changed-units `/bpe:review spec`, the `harmless-bug` fixture, and the `simplify` and `pass4-block` loop scenarios; implements #83; converged, 13 of 13 [D-0073] [D-0092] [D-0094] [D-0102]
+- grounded-plans-0.7.16: a read-only `bpe:code-reader` agent that quotes the existing code each plan section touches into an evidence file before `/bpe:plan` drafts, a `path:line` or a command and its count on each plan claim, a claim checker that opens the cited line first, review-confirm-confirm rounds in the claims pass, `check-artifacts.py --slice` in place of loading the whole spec, CLAUDE.md checked against the code at plan time and in the final sweep and the archive check, a `validate-findings.py` that accepts a fenced block, and two more planted claims in the claims fixture; implements #95; converged, 13 of 13 [D-0113] [D-0125]
 
 **Upcoming:**
 - none
@@ -168,6 +172,14 @@ The backlog is the `**Deferred:**` list below and issue #74.
 - Matching "same cause" by anything other than position in the last fix delta: position caught both blockers of the 2026-12-17 run; revisit if a caused finding lands more than three lines from the change. [D-0090]
 - An eval that scores how good a simplify suggestion is: revisit once live runs have simplify rounds to read. [D-0090]
 - Changed-only review for `plan.md`: a plan is read whole before a run; revisit if plan reviews get long. [D-0108]
+- One claim checker per plan section: the one pass over a 33-step plan missed nothing that a hand check found; revisit if a pass misses a false claim on a large plan. [D-0134]
+- A seeded eval for the code reader: its measure is the claim checker's pass 1 block count on real plans; revisit if that count stays high. [D-0134]
+- The code reader in `/bpe:brainstorm`, `/bpe:retrofit`, or `/bpe:execute-plan`: the measured errors were in plan drafts; revisit if one of those writes from code it did not read. [D-0134]
+- The per-batch validator checking CLAUDE.md: the final sweep covers the whole branch once; revisit if a wrong CLAUDE.md sentence misleads a later batch of the same run. [D-0134]
+- CLAUDE.md checks that also cover `.claude/rules/` files: those files hold style rules more than statements about code; revisit if one is shown to drift. [D-0134]
+- A CLAUDE.md step that `/bpe:plan` adds to every plan: the sweep and the archive check catch what a run left stale; revisit if they keep finding the same kind of miss. [D-0134]
+- Checking a claim about existing code inside a new `Planned` sentence at brainstorm time: the plan's reader meets it first; revisit if a false premise in a Planned sentence reaches a plan. [D-0134]
+- The spec slice for skills other than `/bpe:plan`: the other skills edit the spec and need it whole; revisit if one runs short of context on a large spec. [D-0134]
 
 ## Goals
 
@@ -188,7 +200,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 | Interactive Execution | Released | none | `bpe/README.md` | `bpe/skills/execute-plan/SKILL.md` |
 | Goal Loop | Released | none | `bpe/references/validator-protocol.md`, `bpe/references/step-executor-protocol.md` | `bpe/skills/goal/SKILL.md`, `bpe/agents/step-executor.md`, `bpe/scripts/goal-state.py`, `bpe/scripts/validate-report.py`, `bpe/templates/goal.md.tmpl`, `tests/eval/run_loop_eval.py` |
 | Validation | Released | none | `bpe/references/validator-protocol.md` | `bpe/agents/validator.md`, `bpe/agents/final-validator.md`, `bpe/scripts/validate-findings.py` |
-| Claim Checks | Released | none | `bpe/references/claim-check-protocol.md`, `tests/fixtures/claims/README.md` | `bpe/agents/claim-checker.md`, `tests/eval/run_claim_eval.py`, `tests/fixtures/claims/` |
+| Claim Checks | Released | none | `bpe/references/claim-check-protocol.md`, `tests/fixtures/claims/README.md` | `bpe/agents/claim-checker.md`, `bpe/agents/code-reader.md`, `tests/eval/run_claim_eval.py`, `tests/fixtures/claims/` |
 | Artifact Gate Hooks | Released | none | `bpe/hooks/artifact-check.md` | `bpe/hooks/artifact-check.py`, `bpe/hooks/hooks.json` |
 | Stale Install Warning | Released | none | `bpe/hooks/install-check.md` | `bpe/hooks/install-check.py`, `bpe/hooks/hooks.json` |
 | Context Checkpoint | Released | none | `bpe/hooks/context-check.md` | `bpe/hooks/context-check.py`, `bpe/hooks/hooks.json` |
@@ -207,6 +219,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - A skill that changes something the user owns (an artifact, `.gitignore`, a GitHub issue, a handoff, `lessons.md`) shows what it will do and acts only on an explicit yes; nothing is moved, deleted, or dropped silently.
   The one exception is a skill's own working-file line in `.gitignore` (`commit-msg.md`, `.ai-sessions/retro/`, `.ai-sessions/decisions-pending.md`, and the vendoring settings file): `commit-message`, `session-summary`, `brainstorm`, and `retrofit` add it when it is missing and say so, with no question. [D-0065]
   A second exception is `/bpe:plan --regen` with no notes file: the flag is the consent, and it deletes `plan.md` and `todo.md` with no question. [D-0110]
+  A third is `/bpe:plan --archive`: the flag is the consent, the routine deletes `plan.md`, `todo.md`, and the notes file only after the spec is written, and it refuses first when any of the three has uncommitted changes. [D-0119]
+  A fourth is the write of a checked `spec.md` when git holds the version being replaced, which the next bullet states. [D-0118]
 - An edit to an existing `spec.md` is written as `spec.md` in a scratch directory, checked with `check-artifacts.py`, and moved into place with no question when git holds the version being replaced; otherwise it is shown as `diff -u` and moved only after the user confirms (the Spec Authoring entry holds the rule).
   `/bpe:apply-review` is outside that path: it asks once before editing, edits `spec.md` in place, and runs `check-artifacts.py` on it afterwards, because the review file already holds each change the user approved. [D-0099]
 - Scratch files and JSON inputs go to a `mktemp` path outside the repo, so they never show as untracked files.
@@ -333,7 +347,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Resync offers the two lines only when the spec has neither.
 
 - Merge-mode `/bpe:brainstorm`, on a spec with a Feature Status table, runs a drift check before the Q&A: it names the Goals entries the idea touches, shows the user that list to correct, and dispatches `bpe:claim-checker` in `mode=spec` on those entries plus each `## Invariants` bullet and each `### Rules Every Feature Follows` bullet the change leans on. [D-0048] [D-0052]
-  The drift check has no flag and is never skipped on such a spec, and it does not run on a spec with no table. [D-0056] [D-0060]
+  The drift check has no flag and is never skipped on such a spec, and it does not run on a spec with no table. [D-0056] [D-0060] [D-0114]
   An entry the Q&A pulls in later is checked by one more dispatch before the spec is written, and the rest of the spec is left to `/bpe:retrofit --resync`. [D-0048]
 - Each mismatch the checker reports is put to the user before the Q&A, one at a time, with its evidence (the file and line, or the command and what it printed), and the user says which side is right. [D-0049]
   When the spec is wrong, the entry is corrected in the run's diff as current behavior, with no `Planned` prefix. [D-0049]
@@ -399,8 +413,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - The routine appends `- <slug>: <one-line summary>` to `**Shipped:**`, replacing `- none yet`, only when every top-level todo item is checked.
   Otherwise it writes nothing to the spec and reports "Not added to Shipped: <N> of <M> items checked."
   A spec with no `## Roadmap / phase log` is skipped with a message, and the section is not added.
-- The fold-in runs only for a converged plan on a spec whose Goals has the table.
-  It removes the item's `Planned (ITEM):` prefixes, corrects the entries to what was built, updates the Feature Status row, removes the item from `**Upcoming:**`, and updates any `Known gap:` the item covered.
+- The fold-in runs for any plan on a spec whose Goals has the table. [D-0115]
+  For a converged plan it removes the item's `Planned (ITEM):` prefixes, corrects the entries to what was built, updates the Feature Status row, removes the item from `**Upcoming:**`, and updates any `Known gap:` the item covered.
   It writes the spec under the write rule of Spec Authoring; on a declined diff of a spec with uncommitted changes it tells the user Goals still carries the Planned sentences.
 - Known gap: a step's RED phase lists test scenarios the plan writer chooses, and nothing ties them to a checked list of acceptance cases taken from the spec, tracked in #68 (deferred).
 - `plan` carries no `model:` line and runs on the session's model.
@@ -427,16 +441,30 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - The pass names three kinds of plan error: a false claim about existing code, a change that reaches files the step does not name, and an instruction that breaks a rule of the section it edits. [D-0046]
 - While drafting, the skill greps the old wording of each contract a step changes and names every file that holds it in that step, and it reads a section's own rules before a step says what to add to that section or leave out of it. [D-0060]
 - The skill then dispatches `bpe:claim-checker` in `mode=plan`, cold, with the path of the scratch draft and none of the drafter's reasoning. [D-0051]
-- The rounds are review, one confirm, then the user: pass 1 checks every step, the skill rewrites each step a `block` names, and it sends the same agent only the rewritten steps for one confirm pass, so a plan takes two checker dispatches at most and never loops on its own. [D-0055]
-  The confirm dispatch carries `Mode: plan` and `Draft:` again beside `Iteration: 2`, `Rewritten steps:`, and `Previous findings:`, so a cold fallback can run from it.
-  A claim that is still false after the confirm pass is shown to the user with its evidence, one at a time, before `plan.md` is written, and the user corrects the step or it gets the check-first sub-step. [D-0055]
-- A claim the checker could not verify is put to the user, one at a time, before `plan.md` is written; the user settles it, or says they cannot, and then the step gets a first sub-step that reads `Check first: <claim>`. [D-0047] [D-0060]
+- A claim the checker could not verify is put to the user, one at a time, before `plan.md` is written; the user settles it, or says they cannot, and then the step gets a sub-step numbered `0.` that reads `Check first: <claim>`. [D-0047] [D-0060]
   A `Check first:` sub-step tells the executor to verify the claim before any edit, to build against what the code does when the claim is false, and to record a deviation in the notes file. [D-0047] [D-0060]
 - When a false claim traces to `spec.md` (a built sentence in an entry the plan builds on, or a `Planned (ITEM):` sentence that assumes something untrue about existing code), the skill shows the user the sentence and the evidence, and on a yes corrects the spec under the write rule of Spec Authoring and finishes the plan from the corrected text. [D-0050]
   A correction that would change what the item is meant to build, and not only a fact about existing code, stops the skill, writes no `plan.md`, and names `/bpe:brainstorm`. [D-0050]
   A no to the correction stops the skill the same way, because it says the code may be the wrong side.
 - After the pass the draft is moved to the repo root, and `todo.md` is rendered and both files are checked as before.
   The closing message says how many steps were checked, how many claims were found false and fixed, and how many steps carry a `Check first:` sub-step; `plan.md` records nothing about the pass beyond those sub-steps.
+- `/bpe:plan` reads the output of `check-artifacts.py spec.md --slice "<item>"` in place of the whole spec, and the skill file holds no `@spec.md` load. [D-0123]
+  On a spec with no Feature Status table it calls `--slice ""` and reads the section or package the user names by line range.
+  Tool discovery Pass 2 reads the Project overview with one `sed` range, because the slice leaves that section out.
+- Before drafting, the skill outlines the plan's sections from the slice (a heading and the Planned sentences each section covers) and dispatches one `bpe:code-reader` per section, all at once, with one `goal-state.py tree` before the group and one after. [D-0121] [D-0127]
+  Every section gets a reader, a section that only creates new files included. [D-0131]
+  Each reader writes its quotes to an evidence file in the plan's scratch directory and returns the path and a count, and the skill reads one section's evidence file, drafts that section, and then moves to the next. [D-0126]
+  A reader that fails, or returns no evidence file, is dispatched again once, and a second failure stops the skill with nothing written. [D-0135]
+- A sentence in a step that states how existing code behaves carries the `path:line` its quote came from; a claim that says "only", "every", "the one", "no other", or "nowhere" carries the command that proves it and its hit count; and a claim with no quote behind it becomes a `Check first:` sub-step or is left out. [D-0133]
+  CLAUDE.md, the spec, a list of names, and a read from earlier in the session are not evidence. [D-0133]
+  A cited line number is where the code was when the plan was written, and the symbol name stays the executor's handle.
+- When drafting or a rewrite needs a quote the evidence file lacks, the skill sends that section's reader a follow-up (SendMessage, or a cold dispatch on a SendMessage error), the reader appends to the evidence file, and the skill itself reads source only for a lookup of a few lines. [D-0128]
+  A step a `block` names is rewritten only from quotes of the code at the finding and of whatever the new approach leans on, and the rewrite carries evidence like any drafted step. [D-0128]
+- The rounds are review, confirm, confirm: a plan takes three checker dispatches at most, each confirm covers only the steps rewritten since the pass before it, and the checker stays one agent per pass. [D-0120]
+  The confirm dispatch carries `Mode: plan` and `Draft:` again beside `Iteration: 2` or `Iteration: 3`, `Rewritten steps:`, and `Previous findings:`, so a cold fallback can run from it.
+  A claim still false after the last confirm gets the corrected sentence from the finding's evidence and a `Check first:` sub-step and is listed in the closing message, and the user is asked only when the correction changes what the step builds. [D-0120]
+- A `Check first:` sub-step is written as `0.` above sub-step 1, so the template's numbered sub-steps keep their numbers. [D-0135]
+- When a reader's quote or a checker's finding contradicts a sentence in a CLAUDE.md (the root file or one in a subdirectory), `/bpe:plan` rewrites the sentence to what the code does, with no question when git holds the file and after one yes/no on the shown change when it does not, and names each rewritten sentence with its evidence in the closing message. [D-0124] [D-0129] [D-0130]
 - After the fold-in is built in the scratch spec and before the spec is written, `/bpe:plan --archive` dispatches `bpe:claim-checker` in `mode=spec` on the scratch spec, for a converged plan and for one that did not converge, and no flag skips it. [D-0094] [D-0098] [D-0100]
   The entries it names are those that held the item's `Planned (ITEM):` sentences or took a deviation, plus each entry whose Feature Status row names, in its Docs or Code cell, a file the branch changed or a directory above one; the changed files are those of `git diff --name-only` against `goal-state.py base`, and with no base only the first group is checked. [D-0096] [D-0100]
   Each mismatch is put to the user as one question with its evidence: on "spec wrong" the sentence is rewritten in the scratch spec, on "code wrong" the entry gets a `Known gap:` sentence, and nothing is rewritten without its own yes; each sentence the checker could not verify is listed. [D-0097]
@@ -445,6 +473,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   The fold-in rewrites each sentence the item's behavior replaces, and never leaves the old sentence beside the new one. [D-0100]
   Wording tests cover the archive check, and no eval measures it. [D-0100]
 - The archive shows no diff to confirm: after its questions it writes the spec, deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md`, and recommends `/bpe:review spec`. [D-0103]
+- The archive check also covers CLAUDE.md: the checker compares the paragraphs of each CLAUDE.md that name a file the branch changed or a directory above one, and the skill rewrites each sentence the code contradicts under the same rule as the plan-time fix and lists it. [D-0124] [D-0130]
+  When `goal-state.py base` exits 1, every paragraph of each CLAUDE.md is compared.
+- `session-management.md` says, under Plan Archives and in its Roadmap section, that the notes entries are listed beside the change summary and go through the spec write, and no sentence there says the fold-in waits for a confirmation. [D-0116]
   It refuses before any question when `plan.md`, `todo.md`, or the notes file has uncommitted changes, because git could not bring those back, and a `spec.md` with uncommitted changes still gets the diff and one yes/no. [D-0103] [D-0104]
 
 ### Artifact Checks and Rendering
@@ -510,11 +541,14 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   Lines before the first entry are free prose, and the checker never reads the pending file.
   A tag is `[D-NNNN]` outside a code fence and outside an inline code span, anywhere in the spec.
   With no decisions file all three are silent, so a spec that has none is untouched.
-  A skill that checks a scratch copy of the spec passes `--decisions` with the repo's file, after the spec path, and the `artifact-check` hook's run reads the default path.
+  A skill that checks a scratch copy of the spec passes `--decisions` after the spec path, with the repo's file or, when the run appends entries (brainstorm, retrofit, and the archive fold-in), with a scratch copy of it that holds them; the `artifact-check` hook's run reads the default path. [D-0117]
   This repo's `spec.md` passes with its decision ids, and a test asserts that it fails with `decision-uncited` when one tag is removed. [D-0009]
 
 - `render-artifact.py` has no `accomplishment` kind, and `bpe/templates/` has no accomplishment template; the kinds are `todo`, `goal`, and `issue`. [D-0026] [D-0031]
   The removed kind exits 2 as a usage error.
+- `check-artifacts.py spec.md --slice "<item>"` prints `## Invariants`, `## Available tooling`, `## External tool candidates`, the `**Deferred:**` list, `## Non-goals`, the Feature Status table, `### Rules Every Feature Follows`, and each Goals entry that carries a sentence planned for that item, and nothing else. [D-0123] [D-0135]
+  It exits 1 and prints only the failure lines when the spec fails a hard check, and exits 1 when no entry carries a sentence planned for the named item.
+  With `--slice ""` it prints the same sections and no Goals entry.
 
 - `tooling-quick-pair` is a hard rule on a strict spec and a warning on a legacy one: it fires at a `**Quick command:**` line with no `**Full command paths:**` line, at a `**Full command paths:**` line with no `**Quick command:**` line, and at either line whose value is empty. [D-0035] [D-0045]
   The checker reads the two lines only under `## Available tooling` and outside a code fence, and a spec with neither line gets nothing from the rule.
@@ -931,6 +965,9 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   On a finding that sits in the last fix's lines, the validator names the cause and says what could be deleted or merged so that it cannot happen, and suggests a patch only when nothing can. [D-0073]
   A confirm dispatch carries `Dropped:` when the state's `dropped` is set, and the validator reports a dropped case as a `block` under `rule: simplify.dropped-case` when spec.md or the plan step names it, or when the code does not fail safely and tell the user; a drop that holds draws no finding. [D-0091]
   The final sweep gets a pass 4 under the Goal Loop's rule: a `block` at its pass 3 gets a cold fix with `Simplify:` and then pass 4, and a `block` at pass 4 stops the run. [D-0091]
+- `validate-findings.py` accepts a block wrapped in one code fence: when the first non-blank line of its input starts with three backticks, it drops that line and the closing fence line before it parses. [D-0135]
+- `bpe:final-validator` reads the paragraphs of each CLAUDE.md that name a file the branch changed or a directory above one, and reports a sentence the code contradicts as a `warn` with rule `doc.claude-md` and evidence, so the sweep's fix pass corrects it. [D-0124] [D-0129] [D-0130]
+  When the spec has a `paths:` fence and the CLAUDE.md matches no `paths:` glob, the finding is an `info` with owner reason `decision`, and the run does not edit the file.
 
 ### Claim Checks
 
@@ -940,20 +977,30 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - In `mode=spec` the agent gets the spec's path and the names of the entries and bullets to check, and compares each against the code, the docs, and the changelog: an entry's surface, contract, options, and decided rules, each `Planned (ITEM):` sentence against whether the code has since built it, and each `Known gap:` against whether the gap is still open. [D-0052]
 - The report is the findings block of `validator-protocol.md` with no schema change: `validator` is `bpe:claim-checker`, `iter` is the pass number, and the block needs no `tree` or `batch`. [D-0054]
   The dispatching skill accepts it only when `validate-findings.py`, run with no `--batch`, exits 0. [D-0054]
-- A false claim is a `block` with `command`, `expect`, and `observed` evidence and one of four rules: `claim.false` (existing code does not behave as the step says), `claim.unnamed-file` (a file holds wording the step changes and the step does not name it), `claim.section-rule` (the step breaks a rule stated in the section it edits), and `claim.entry-drift` (a spec sentence does not match the code, in `mode=spec`). [D-0054] [D-0060]
+- A false claim is a `block` with `command`, `expect`, and `observed` evidence and one of five rules: `claim.false` (existing code does not behave as the step says), `claim.unnamed-file` (a file holds wording the step changes and the step does not name it), `claim.section-rule` (the step breaks a rule stated in the section it edits), `claim.entry-drift` (a spec sentence does not match the code, in `mode=spec`), and `claim.doc-drift` (a CLAUDE.md sentence does not match the code, in the archive check). [D-0054] [D-0060]
   A claim the agent could not verify is an `info` with rule `claim.unverified` and owner reason `environment`, and the agent emits no `warn`. [D-0054] [D-0060]
   `validator-protocol.md` names that second use of `environment` under its severity guidance, and the validators' severity guidance does not grade a claim checker's findings.
   `file` and `line` point at the code that disproves the claim, and `message` names the step (its section and number) or the entry. [D-0054]
 - The agent follows "Probes and the Scratch Copy" in `validator-protocol.md`, and the dispatching skill runs `goal-state.py tree` before and after each dispatch; when the two ids differ, the skill stops, shows `git status`, and writes nothing. [D-0058]
   When `goal-state.py tree` exits non-zero before a dispatch (not a git repository), the skill stops, quotes the stderr line, names `git init`, dispatches nothing, and writes nothing.
 - A block that `validate-findings.py` rejects is sent back to the agent once, and a checker that ends with no block is dispatched again once; a second failure of either kind stops the skill with nothing written and tells the user.
-- `bpe/README.md` lists the agent and its three checks (the plan check, the brainstorm drift check, and the archive check), and `bpe/references/model-tiers.md` lists it with the agents that ship `opus`.
-- Development only: `just claim-eval [runs] [model]` (defaults 3 and `opus`) runs `tests/eval/run_claim_eval.py`, which builds a scratch repo from the seeded `tally` base with `fixture_repo.build_base_repo`, commits the fixture's setup patch (a `docs/exit-codes.md` whose section states its own rule), places the fixture's draft `plan.md` in it, runs the repo copy of the agent in `mode=plan` with `claude -p --plugin-dir ./bpe --model <name> --agent bpe:claim-checker`, schema-checks the block, scores it with `score_findings.py`, and checks that the tree is untouched. [D-0059]
-  The one fixture, `tests/fixtures/claims/plan-claims/`, holds a draft `plan.md` with one planted claim of each of the three plan kinds and at least one true claim, and a `key.json` that expects a `block` for each planted claim and forbids any finding on the true one. [D-0059]
+- `bpe/README.md` lists the claim checker and its three checks (the plan check, the brainstorm drift check, and the archive check), and `bpe/references/model-tiers.md` lists it with the agents that ship `opus`.
+- Development only: `just claim-eval [runs] [model]` (defaults 3 and `opus`) runs `tests/eval/run_claim_eval.py`, which builds a scratch repo from the seeded `tally` base with `fixture_repo.build_base_repo`, commits the fixture's two setup patches (`setup-docs.patch`, a `docs/exit-codes.md` whose section states its own rule, and `setup-claude-md.patch`, a CLAUDE.md that holds the wrong sentence), places the fixture's draft `plan.md` in it, runs the repo copy of the agent in `mode=plan` with `claude -p --plugin-dir ./bpe --model <name> --agent bpe:claim-checker`, schema-checks the block, scores it with `score_findings.py`, and checks that the tree is untouched. [D-0059]
+  The one fixture, `tests/fixtures/claims/plan-claims/`, holds a draft `plan.md` with five planted claims (one of each of the three plan kinds, one copied from a wrong sentence in the scratch repo's CLAUDE.md, and one whose citation does not support it) and at least one true claim, and a `key.json` that expects a `block` for each planted claim and forbids any finding on the true one. [D-0059]
   The eval exits 2 when `--model` names a Fable model or `claude --help` lists no `--agent` option, costs tokens, and stays out of `just check`, which runs only the harness tests with a fake claude and `--dry-run`. [D-0059]
   The release target is at least 2 good runs of 3.
-  On 2026-12-21 a live run on opus was good on 3 of 3 runs, with every finding within 3 lines of its key line (`.ai-sessions/research/claim-eval-0.7.13.md`).
+  On 2026-12-27 a live run on opus was good on 3 of 3 runs, with all five planted claims matched on every run (`.ai-sessions/research/claim-eval-0.7.16.md`).
 - `/bpe:plan --archive` is a third dispatcher: it runs the agent in `mode=spec` on the scratch spec after the fold-in, and `claim-check-protocol.md` holds what it does with the block, beside the rules for the other two. [D-0095] [D-0100]
+- `bpe:code-reader` (`bpe/agents/code-reader.md`) is a read-only agent that `/bpe:plan` dispatches cold, one per plan section; it ships `model: opus`, `tools: Bash, Read, Grep, Glob`, and `disallowedTools: Write, Edit, NotebookEdit`, so it has Bash and no web tool, and it dispatches no agents. [D-0122]
+  Its dispatch names the section, that section's Planned sentences, and the path of the evidence file to write, and its procedure and the evidence format live in `claim-check-protocol.md`. [D-0135]
+  It returns quoted lines with `path:line` and command output with hit counts, never a summary of what code does, and for a name or path the section will create it shows that nothing holds that name today. [D-0121] [D-0131]
+  It writes its evidence file through Bash, and under the probe rules files in its own probes directory, both outside the repo, and its report is the file's path and the count of quotes. [D-0126]
+  The skill runs `goal-state.py tree` before and after each `Need:` follow-up as well as around the first group of dispatches.
+  It lists, under a heading of its own in the evidence file, each CLAUDE.md sentence its quotes contradict. [D-0124]
+- In `mode=plan` the checker opens a cited line first, and a citation that does not show what the claim says is a `claim.false`; for a claim that carries a command it runs that command and then its own search; and a claim with no citation is searched for as before and is not reported as `claim.unverified`. [D-0133]
+  `Iteration:` is 1, 2, or 3, and on a confirm sent with SendMessage `Previous findings:` may point at the agent's own earlier block, while a cold fallback carries the block in full. [D-0120] [D-0135]
+- In the archive check the dispatch carries a `Docs:` field that names each CLAUDE.md, and a CLAUDE.md sentence the code contradicts is a `block` with rule `claim.doc-drift`. [D-0124] [D-0135]
+- `bpe/README.md` and `bpe/references/model-tiers.md` list `bpe:code-reader`.
 
 ### Artifact Gate Hooks
 
@@ -1144,7 +1191,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - A model comes only from a skill's or agent's frontmatter, or from the session for a skill or agent with no `model:` line; nothing in the plugin reads a per-user model setting, and there are no model profiles, no `bpe.local.md`, and no profile hook.
 - Skills on the session's model (no `model:` line): `apply-review`, `brainstorm`, `plan`, `retrofit`, and `review`.
   Skills pinned to `sonnet`: `commit-message`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `new-issue`, `session-summary`, and `wtf-wid`, so a mechanical turn does not run on the session's stronger model.
-- Agents: `validator` ships `opus`; `step-executor` and `cheap-research` ship `sonnet`; `final-validator` carries no `model:` line, so the final sweep runs on the model of the session that runs the goal loop, and a loop eval's sweep runs on the eval's `--model`.
+- Agents: `validator`, `claim-checker`, and `code-reader` ship `opus`; `step-executor` and `cheap-research` ship `sonnet`; `final-validator` carries no `model:` line, so the final sweep runs on the model of the session that runs the goal loop, and a loop eval's sweep runs on the eval's `--model`.
   A default subagent model set in Claude Code's own settings overrides that inheritance.
 - `bpe/references/model-tiers.md` holds the shipped tiers and the dated Recommended Tier Map as a table, as advice for choosing a session model with `/model`; `tests/test_skill_models.py` keeps the lists above and the frontmatter in step.
 - `disable-model-invocation: true` is set on `apply-review`, `brainstorm`, `execute-plan`, `gh-issue`, `goal`, `handoff`, `init`, `new-issue`, `plan`, and `retrofit`; only `commit-message`, `review`, `session-summary`, and `wtf-wid` can be started by the model.
@@ -1152,6 +1199,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - `/bpe:init` reads the spec's line before the manifest, never changes an existing line, and does not offer the two quick lines. [D-0039]
 - Nine skills pin `sonnet` and five run on the session's model, and `bpe/references/model-tiers.md` and `tests/test_skill_models.py` hold the same two lists. [D-0072]
 - `claim-checker` joins `validator` as an agent that ships `opus`, and `tests/test_skill_models.py` holds it with the others. [D-0053]
+- `code-reader` ships `opus` beside `validator` and `claim-checker`, and `tests/test_skill_models.py` holds it with them. [D-0122]
 
 ### Validator Eval
 
@@ -1228,6 +1276,8 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
 - A line-count gate on a simplify round: a simpler design can be longer, so the count is reported and never decides. [D-0090]
 - Simplifying code the batch did not touch: a large pre-existing defect is an owner item. [D-0090]
 - A setting that brings the spec diff confirm back: `/bpe:review spec` is the review, and git holds the old version. [D-0108]
+- A `check-artifacts.py` rule that judges the citation form of a plan claim: a script cannot tell a claim from a new name, and the cold checker reads each citation. [D-0134]
+- A fact sheet written by the brainstorm's drift check for the plan to read: it is one more document standing in for the code. [D-0134]
 
 ## Component boundaries
 
@@ -1235,7 +1285,7 @@ The decisions behind each release are in `.ai-sessions/decisions.md` from 0.7.10
   A skill reads the user's arguments and the repo, and writes artifacts or dispatches agents.
   It owns its own procedure and points at references for every shared rule.
 - **Agents** (`bpe/agents/`): the subagents the goal loop and the discovery passes dispatch.
-  `step-executor` is the only agent that edits the tree and commits; `validator` and `final-validator` read the tree and return a findings block; `claim-checker` reads a draft plan or named spec entries against the tree and returns a findings block; `cheap-research` reads the web and returns a list.
+  `step-executor` is the only agent that edits the tree and commits; `validator` and `final-validator` read the tree and return a findings block; `claim-checker` reads a draft plan or named spec entries against the tree and returns a findings block; `code-reader` reads the code a plan section touches and writes quotes to an evidence file outside the repo; `cheap-research` reads the web and returns a list.
   Input is a dispatch prompt; output is one report block the orchestrator parses.
 - **References** (`bpe/references/`): the contracts skills and agents read at run time through the plugin root.
   `session-management.md` owns every format under `.ai-sessions/` and the layout of spec.md; `validator-protocol.md` owns the findings schema and the Orchestrator Playbook; `step-executor-protocol.md` owns the executor's modes and reports; `claim-check-protocol.md` owns what a claim is, the claim rules, the comparison of a Goals entry against the code, and what a skill does with the checker's block; `issue-format.md` owns the issue sections; `model-tiers.md` owns the shipped tiers and the dated tier map.

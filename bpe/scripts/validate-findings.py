@@ -5,7 +5,7 @@
 """Validate a bpe:validator findings JSON block against the canonical schema.
 
 Usage:
-    validate-findings.py            # read JSON from stdin
+    validate-findings.py            # read JSON from stdin; it may sit inside one code fence
     validate-findings.py FILE       # read JSON from FILE
     validate-findings.py -          # read JSON from stdin (explicit)
     validate-findings.py --batch NAME [FILE | -]
@@ -496,6 +496,22 @@ def parse_args(argv: list[str]) -> tuple[str, str | None]:
     return source or "-", batch
 
 
+def strip_fence(raw: str) -> str:
+    """Remove one code fence that wraps the whole input.
+
+    Args:
+        raw: The input text.
+
+    Returns:
+        The lines between the fences when the first non-blank line starts with three backticks and the last
+        non-blank line is a run of three or more backticks alone; otherwise the input unchanged.
+    """
+    lines = raw.strip().splitlines()
+    if len(lines) >= 2 and lines[0].startswith("```") and re.fullmatch(r"`{3,}", lines[-1].strip()):
+        return "\n".join(lines[1:-1])
+    return raw
+
+
 def main() -> None:
     source, batch = parse_args(sys.argv[1:])
     try:
@@ -503,7 +519,7 @@ def main() -> None:
     except OSError as e:
         fail(f"cannot read {source!r}: {e}")
     try:
-        data = json.loads(raw)
+        data = json.loads(strip_fence(raw))
     except json.JSONDecodeError as e:
         fail(f"input is not valid JSON: {e}")
     data = check_top(data)

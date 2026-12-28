@@ -14,13 +14,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "claim-check-protocol.md"
 VALIDATOR_PROTOCOL_PATH = REPO_ROOT / "bpe" / "references" / "validator-protocol.md"
 AGENT_PATH = REPO_ROOT / "bpe" / "agents" / "claim-checker.md"
+READER_PATH = REPO_ROOT / "bpe" / "agents" / "code-reader.md"
 MODEL_TIERS_PATH = REPO_ROOT / "bpe" / "references" / "model-tiers.md"
 VALIDATE_FINDINGS = REPO_ROOT / "bpe" / "scripts" / "validate-findings.py"
 
 EXPECTED_HEADINGS = [
     "Roles",
     "What a Claim Is",
+    "Evidence",
     "Dispatch Fields",
+    "The Code Reader",
     "Plan Mode",
     "Spec Mode",
     "Comparing a Goals Entry Against the Code",
@@ -51,7 +54,7 @@ def findings_blocks(text: str) -> list[str]:
     return FINDINGS_FENCE.findall(text)
 
 
-def test_the_protocol_has_exactly_the_eleven_sections_in_order() -> None:
+def test_the_protocol_has_exactly_the_thirteen_sections_in_order() -> None:
     headings = re.findall(r"^## (.+)$", protocol_text(), re.MULTILINE)
 
     assert headings == EXPECTED_HEADINGS
@@ -60,7 +63,14 @@ def test_the_protocol_has_exactly_the_eleven_sections_in_order() -> None:
 def test_rules_and_severity_names_each_rule_and_the_no_warn_sentence() -> None:
     body = section(protocol_text(), "Rules and Severity")
 
-    for rule in ("claim.false", "claim.unnamed-file", "claim.section-rule", "claim.entry-drift", "claim.unverified"):
+    for rule in (
+        "claim.false",
+        "claim.unnamed-file",
+        "claim.section-rule",
+        "claim.entry-drift",
+        "claim.unverified",
+        "claim.doc-drift",
+    ):
         assert f"`{rule}`" in body, rule
     assert "The claim checker emits no `warn`." in body
 
@@ -70,13 +80,15 @@ def test_the_example_findings_blocks_pass_validate_findings() -> None:
 
     assert len(blocks) >= 2
     verdicts = []
-    for body in blocks:
+    for position, body in enumerate(blocks):
         parsed = json.loads(body)
         assert parsed["validator"] == "bpe:claim-checker"
         verdicts.append(parsed["verdict"])
+        # The first block keeps its fence lines, as the agent returns it.
+        stdin = f"```findings\n{body}```\n" if position == 0 else body
         result = subprocess.run(
             [sys.executable, str(VALIDATE_FINDINGS)],
-            input=body,
+            input=stdin,
             capture_output=True,
             text=True,
             check=False,
@@ -101,6 +113,7 @@ def test_dispatch_fields_names_each_field() -> None:
         "Spec:",
         "Entries:",
         "Bullets:",
+        "Docs:",
         "Iteration:",
         "Rewritten steps:",
         "Previous findings:",
@@ -205,7 +218,9 @@ def test_plan_claims_pass_holds_the_three_kinds_sentence() -> None:
 def test_plan_claims_pass_caps_dispatches_and_has_no_skip_flag() -> None:
     text = skill_text(PLAN_SKILL_PATH)
 
-    assert "two checker dispatches at most" in section(text, "Claims Pass")
+    claims = section(text, "Claims Pass")
+    assert "three checker dispatches at most" in claims
+    assert "review, confirm, confirm" in claims
     assert "--no-check" not in text
 
 
@@ -292,7 +307,7 @@ def test_plan_confirm_pass_carries_mode_and_draft() -> None:
     body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
     confirm = next(line for line in body.splitlines() if line.startswith("Confirm:"))
 
-    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Rewritten steps:", "Previous findings:"):
+    for field in ("Mode: plan", "Draft:", "Iteration: 2", "Iteration: 3", "Rewritten steps:", "Previous findings:"):
         assert field in confirm, field
 
 
@@ -335,6 +350,7 @@ def test_the_archive_routine_dispatches_the_checker_in_spec_mode_over_the_branch
         "goal-state.py tree",
         PROTOCOL_REF,
         "The Archive Check",
+        "Docs:",
     ):
         assert needle in body, needle
 
@@ -392,7 +408,262 @@ def test_plan_archives_names_the_check_and_the_rewrite() -> None:
     assert "never left beside the new one" in body
 
 
+def test_plan_archives_places_notes_entries_beside_the_change_summary() -> None:
+    text = SESSION_MANAGEMENT_PATH.read_text(encoding="utf-8")
+    body = section(text, "Plan Archives")
+
+    assert "beside the change summary" in body
+    for old in ("beside the diff", "go through the diff", "no diff places"):
+        assert old not in body, old
+    assert "waits for the user's confirmation" not in text
+
+
+def test_the_archive_check_covers_claude_md() -> None:
+    body = section(protocol_text(), "The Archive Check")
+
+    for needle in ("`Docs:`", "`claim.doc-drift`", "Writing CLAUDE.md"):
+        assert needle in body, needle
+    assert re.search(r"when `base` exits 1,? every paragraph of each", body)
+
+
+def test_the_plan_skill_archive_routine_rewrites_claude_md_after_the_spec_write() -> None:
+    body = archive_routine_text()
+
+    assert "Docs:" in body
+    assert "Writing CLAUDE.md" in body
+    assert "after the spec write" in body
+
+
+def test_the_plan_skill_claims_pass_rewrites_claude_md_before_the_draft_moves() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Claims Pass")
+
+    assert "Writing CLAUDE.md" in body
+    assert "after the last checker dispatch and before the draft is moved to the repo root" in body
+
+
+def test_the_checker_agent_names_docs_in_inputs() -> None:
+    assert "`Docs:`" in section(agent_text(), "Inputs")
+
+
 def test_the_claim_checker_agent_names_the_archive() -> None:
     text = agent_text()
 
     assert text.count("/bpe:plan --archive") >= 2
+
+
+EVIDENCE_NOT_EVIDENCE = "CLAUDE.md, the spec, a list of names, and a read from earlier in the session are not evidence."
+
+
+def test_evidence_section_states_each_citation_rule() -> None:
+    body = section(protocol_text(), "Evidence")
+
+    for needle in (
+        "`path:line`",
+        "only",
+        "every",
+        "the one",
+        "no other",
+        "nowhere",
+        "hit count",
+        "`Check first:`",
+        EVIDENCE_NOT_EVIDENCE,
+    ):
+        assert needle in body, needle
+    assert "where the code was when the plan was written" in body
+
+
+def test_the_code_reader_section_names_its_fields_files_and_report() -> None:
+    body = section(protocol_text(), "The Code Reader")
+
+    for field in ("Section:", "Scope:", "Evidence file:", "Need:"):
+        assert f"`{field}`" in body, field
+    for heading in ("## Quotes", "## Commands", "## Absent", "## CLAUDE.md"):
+        assert f'"{heading}"' in body, heading
+    for line in ("Evidence:", "Quotes:"):
+        assert f"`{line}" in body, line
+    assert "never a summary" in body
+    assert "outside the repo" in body
+
+
+def test_the_protocol_opening_and_roles_name_the_code_reader() -> None:
+    text = protocol_text()
+
+    assert "`bpe:code-reader`" in text.split("\n## ", 1)[0]
+    assert "`bpe:code-reader`" in section(text, "Roles")
+
+
+def test_the_evidence_rule_is_stated_once() -> None:
+    for path in (PLAN_SKILL_PATH, AGENT_PATH):
+        assert EVIDENCE_NOT_EVIDENCE not in path.read_text(encoding="utf-8"), path
+
+
+def reader_text() -> str:
+    """Return the code-reader agent file, failing the test when it is missing."""
+    assert READER_PATH.is_file(), f"{READER_PATH} does not exist"
+    return READER_PATH.read_text(encoding="utf-8")
+
+
+def test_the_reader_frontmatter_pins_opus_and_removes_the_edit_tools() -> None:
+    lines = reader_text().splitlines()
+
+    assert lines[0] == "---"
+    frontmatter = lines[1 : lines.index("---", 1)]
+    for line in ("name: code-reader", "model: opus", "disallowedTools: Write, Edit, NotebookEdit"):
+        assert line in frontmatter, line
+
+
+def test_the_reader_has_bash_and_no_web_tool() -> None:
+    lines = reader_text().splitlines()
+    frontmatter = lines[1 : lines.index("---", 1)]
+    tools = next(line for line in frontmatter if line.startswith("tools:"))
+
+    assert "Bash" in tools
+    assert "WebFetch" not in tools
+    assert "WebSearch" not in tools
+
+
+def test_the_reader_tree_check_is_one_before_and_one_after_the_group() -> None:
+    body = section(protocol_text(), "The Code Reader")
+
+    assert "once before the group of reader dispatches and once after it" in body
+
+
+def test_the_reader_body_points_at_the_protocol_sections() -> None:
+    text = reader_text()
+
+    assert "${CLAUDE_PLUGIN_ROOT}/references/claim-check-protocol.md" in text
+    assert "## The Code Reader" in text
+    assert "## Evidence" in text
+
+
+def test_the_reader_dispatches_no_agents_uses_no_network_and_never_summarizes() -> None:
+    text = reader_text()
+
+    assert "No agent dispatch" in text
+    assert "no network" in text.lower()
+    assert "never a summary" in text
+
+
+def test_the_reader_names_its_fields_and_report_lines() -> None:
+    text = reader_text()
+
+    for needle in ("`Section:`", "`Scope:`", "`Evidence file:`", "`Need:`", "`Evidence:", "`Quotes:"):
+        assert needle in text, needle
+
+
+def test_model_tiers_names_the_code_reader() -> None:
+    text = MODEL_TIERS_PATH.read_text(encoding="utf-8")
+
+    assert "`code-reader`" in section(text, "Shipped Tiers")
+    tables = re.split(r"^### ", text, flags=re.MULTILINE)[1]
+    first_cells = [line.split("|")[1].strip() for line in tables.splitlines() if line.startswith("| ")]
+    assert any("`code-reader`" in cell for cell in first_cells)
+
+
+def test_dispatch_fields_and_plan_mode_use_three_passes_and_citations() -> None:
+    text = protocol_text()
+    fields = section(text, "Dispatch Fields")
+    plan_mode = section(text, "Plan Mode")
+
+    assert "`Iteration:` is 1, or 2 or 3 for a confirm pass" in fields
+    assert "your iteration N block" in fields
+    assert "in full on a cold dispatch" in fields
+    assert "open the cited line first" in plan_mode
+    assert "`claim.false`" in plan_mode
+    assert "run that command" in plan_mode
+    assert "run a search of your own" in plan_mode
+    assert "never reported as `claim.unverified` for lacking one" in plan_mode
+    assert "iteration 2 or 3" in plan_mode
+    assert "`Rewritten steps:` names, and nothing else" in plan_mode
+
+
+def test_no_line_under_bpe_holds_the_two_pass_wording() -> None:
+    holders = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "bpe").rglob("*")
+        if path.is_file() and "1, or 2 for a confirm" in path.read_text(encoding="utf-8", errors="ignore")
+    ]
+
+    assert holders == []
+
+
+def test_plan_skill_never_loads_the_whole_spec() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    what_to_plan = section(text, "What to Plan")
+
+    assert "@spec.md" not in text
+    assert "check-artifacts.py spec.md --slice" in what_to_plan
+    assert "never the whole spec" in what_to_plan
+    assert "the whole spec to" not in text
+
+
+def test_plan_finds_the_item_before_it_reads_the_slice() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "What to Plan")
+
+    assert "item's name is found before the slice is read" in body
+    assert body.index("Planned (") < body.index("--slice")
+
+
+def test_plan_builds_the_scratch_spec_from_a_copy() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    caching = text.split("### Caching results to spec.md\n", 1)[1].split("\n## ", 1)[0]
+
+    assert "cp spec.md" in caching
+    assert "edit" in caching
+
+
+def test_tool_discovery_prints_the_project_overview_with_sed() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Tool discovery")
+
+    assert "sed -n '/^## Project overview$/,/^## /p' spec.md" in body
+
+
+def test_plan_has_code_evidence_between_batch_boundaries_and_claims_pass() -> None:
+    headings = level2_headings(skill_text(PLAN_SKILL_PATH))
+
+    assert headings.index("Batch Boundaries") < headings.index("Code Evidence") < headings.index("Claims Pass")
+
+
+def test_plan_code_evidence_names_the_reader_and_its_fields() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Code Evidence")
+
+    for needle in ("bpe:code-reader", "Section:", "Scope:", "Evidence file:", "goal-state.py tree", PROTOCOL_REF):
+        assert needle in body, needle
+    for needle in ("every section", "at once", "one section at a time", "`Need:`"):
+        assert needle in body, needle
+    assert "reads source only for a lookup of a few lines" in body
+
+
+def test_plan_code_evidence_points_at_the_protocol_without_restating_the_word_list() -> None:
+    body = section(skill_text(PLAN_SKILL_PATH), "Code Evidence")
+
+    assert '"## Evidence"' in body
+    assert '"only", "every", "the one", "no other"' not in body
+
+
+def test_plan_description_names_the_reader() -> None:
+    description = next(line for line in skill_text(PLAN_SKILL_PATH).splitlines() if line.startswith("description:"))
+
+    assert "reader agent" in description
+    assert "before plan.md is written" in description
+    assert "existing code" in description
+
+
+def test_plan_templates_cite_their_notes() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+
+    assert "**NOTE**: [What the existing code does, each sentence with its `path:line`; see Code Evidence]" in text
+    assert "**NOTE**: [Optional context, cited the same way]" in text
+
+
+def test_plan_claims_pass_rewrites_from_quotes_and_settles_leftovers() -> None:
+    text = skill_text(PLAN_SKILL_PATH)
+    body = section(text, "Claims Pass")
+
+    assert "only after the reader has quoted the code at the finding and whatever the new approach leans on" in body
+    assert "gets its sentence corrected to what the finding's `observed` text shows" in body
+    assert "is listed in the closing message" in body
+    assert "only when the correction changes what the step builds" in body
+    assert "numbered `0.`" in body
+    assert "two checker dispatches" not in text
+    assert "rewrite the step from the finding's evidence" not in text.lower()

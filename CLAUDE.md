@@ -45,11 +45,11 @@ Edit files under `bpe/` from a session that loads the installed copy (`claude pl
 ### Layout Under `bpe/`
 
 - `skills/<name>/SKILL.md`: one per slash command (`/bpe:brainstorm`, `/bpe:plan`, `/bpe:execute-plan`, `/bpe:goal`, `/bpe:init`, `/bpe:new-issue`, and the rest).
-- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan, brainstorm, and archive checks), and `cheap-research`.
+- `agents/`: the subagents `/bpe:goal` dispatches (`step-executor`, `validator`, `final-validator`), `claim-checker` (the plan, brainstorm, and archive checks), `code-reader` (the plan's reader), and `cheap-research`.
 - `references/`: the contracts that skills and agents read at run time through `${CLAUDE_PLUGIN_ROOT}/references/...`.
 - `hooks/`: `hooks.json` wires three Python hooks: `context-check` (`PostToolUse` on `Agent|SendMessage`), `artifact-check` (`PostToolUse` on `Write|Edit`, and `Stop`), and `install-check` (`SessionStart`, which warns when the marketplace checkout holds a newer plugin version than the installed copy); each has a sibling `.md` that documents its behavior.
   `install-check` makes no network call, cannot fire under `--plugin-dir`, and cannot warn from an installed copy older than 0.7.10 (see `hooks/install-check.md`).
-- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, `near-delta` (which findings sit within three lines of a fix delta), `test-command`, which prints the quick or the full test command for the current changes and only reads, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook), `render-artifact.py` (renders `todo.md`, `goal.md`, and issue bodies; the `accomplishment` kind is gone).
+- `scripts/`: `review-server.py` (serves the `/bpe:review` page), `validate-findings.py` (schema check for validator output), `goal-run-report.py` (token and dispatch accounting for a goal run), `goal-state.py` (the working-tree tuple, the loop's state file and the branch `show` reports, the merge base with the default branch, the confined-delta check, `near-delta` (which findings sit within three lines of a fix delta), `test-command`, which prints the quick or the full test command for the current changes and only reads, and `run-tests`, which runs one quoted test command and records its command, exit code, and tree id in `test_runs`), `validate-report.py` (checks an executor report against the protocol tables and the recorded test run), `check-artifacts.py` (structure check for `spec.md`, `plan.md`, and `todo.md`, with `--hard-only` for the hook and `--slice ITEM` to print the part of spec.md a plan reads), `render-artifact.py` (renders `todo.md`, `goal.md`, and issue bodies; the `accomplishment` kind is gone).
 - `templates/`: the `string.Template` files `render-artifact.py` fills in (`goal.md`, `todo.md`).
 
 ### Tests and the Validator Eval
@@ -62,7 +62,7 @@ The sixth, `harmless-bug`, plants one defect that corrupts nothing (an off-by-on
 The scorer reads `owner_reason`, `min_severity`, and `harmless` on expected entries, and a forbidden entry with no `line` covers a whole file.
 `tests/fixtures/specs/` holds `phase-scoped/spec.md`, an invented spec in the phase-named Goals shape; the checker fails it, and it passes with the legacy line.
 `tests/fixtures/plans/setup-0.7.4/` holds the real `plan.md` and `todo.md` of the 0.7.4 release, which the checker and the todo renderer are tested against; a root `plan.md` joins those tests only while a plan is in flight.
-`tests/fixtures/claims/plan-claims/` holds a seeded draft plan, and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
+`tests/fixtures/claims/plan-claims/` holds a seeded draft plan with five planted claims (one copied from a wrong CLAUDE.md sentence, one with a citation that does not support it), and `tests/eval/run_claim_eval.py` scores `bpe:claim-checker` against it.
 `just validator-eval`, `just claim-eval`, and `just loop-eval` are the only recipes that call a model, so all three stay out of `just check`.
 `run_validator_eval.py` selects the validator with `--agent` and exits 2 when `claude --help` lists none.
 `build_fixture_patches.py` rebuilds first-review's and fix-regression's patches in a scratch repo with git isolated from the user's configuration, and a test keeps its output byte-identical to the committed patches.
@@ -74,7 +74,7 @@ The harness has thirteen scenarios (`pass3-warn`, `pass4-block`, `simplify`, `co
 The harness also reads each executor's reports from the subagent transcripts, runs them through `validate-report.py --shape-only`, and counts the reports that fail and the reports with no `goal-state.py run-tests` call since that agent's previous report; the table prints both counts, and neither changes whether a scenario counts as reached.
 `owner-item` is reached when an owner item (an `info` with owner reason `pre-existing-large`) reaches the closing `Needs you` list with no fix dispatch and no `gh issue create|new` or `gh api` post to an issues path in the parent session's Bash calls (every other route is unread: another client such as `curl`, a subagent's command, a wrapper such as `sudo` or `bash -c`, and a `gh api graphql` mutation; the note template lists them and says to grep by hand for `issues` and `issue new` too).
 `run_validator_eval.py` last ran against a live model on 2026-12-23 (17 of 18 runs good on opus; see `.ai-sessions/research/validator-eval-0.7.15.md`).
-`run_claim_eval.py` ran against a live model on 2026-12-21 (3 of 3 runs good on opus; see `.ai-sessions/research/claim-eval-0.7.13.md`).
+`run_claim_eval.py` last ran against a live model on 2026-12-27 (3 of 3 runs good on opus, all five planted claims matched; see `.ai-sessions/research/claim-eval-0.7.16.md`).
 `run_loop_eval.py` last ran against a live model on 2026-12-23 and 2026-12-24 (all thirteen paths taken on opus; see `.ai-sessions/research/loop-eval-0.7.15.md`); its tests use a fake claude and `--dry-run`.
 
 ### Fixed Shapes Come From Scripts
@@ -91,13 +91,13 @@ The scripts are stdlib-only with PEP 723 headers, and the tests need only the st
 
 A rule that more than one skill or agent depends on lives in exactly one reference file, and the skills point at it instead of restating it.
 The same holds for the agent files: an agent file holds the role, the hard invariants, which mode does what, and the report formats it emits, and procedure lives in its protocol reference.
-Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 characters so growth is noticed, and wording is never shortened to fit it.
+Agent files have no character budget; `tests/test_agent_prompts.py` trips at 15,000 bytes so growth is noticed, and wording is never shortened to fit it.
 
-- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the notes file, the retro, the spec.md section order, and the plan-archive routine.
+- `session-management.md`: formats for everything in `.ai-sessions/` (the decisions file, `decisions.md`, and its gitignored `decisions-pending.md` included), plus the notes file, the retro, the spec.md section order, the plan-archive routine, and the CLAUDE.md write rule.
 - `validator-protocol.md`: the findings schema and the Orchestrator Playbook, which is the per-turn procedure for a `/bpe:goal` run.
 - `step-executor-protocol.md`: the executor's `implement`, `fix`, and `finalize` modes and the report tables `validate-report.py` reads at run time.
 - `issue-format.md`: the agent-ready issue sections; `.github/ISSUE_TEMPLATE/agent-ready.md` must list the same headings, and a test keeps them in sync.
-- `claim-check-protocol.md`: the claim kinds, the five `claim.*` rules, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
+- `claim-check-protocol.md`: the claim kinds, the six `claim.*` rules, the evidence rules for a plan step, the code reader's contract, the comparison of a Goals entry against the code, and what the dispatching skill does with the checker's block.
 - `model-tiers.md`: where each skill and agent gets its model, and the dated Recommended Tier Map (advice on which model to choose with `/model`).
 
 The rule audit of 2026-12-13 is recorded once in `.ai-sessions/research/rule-audit-0.7.10.md`; no test or file keeps it current.
@@ -112,11 +112,11 @@ Stale claims in frontmatter descriptions and intro sentences are the most common
 ### The Artifacts the Skills Pass Between Each Other
 
 `/bpe:brainstorm` (or `/bpe:retrofit`) writes `spec.md`, which is permanent and edited in place.
-`/bpe:plan` turns a slice of it into `plan.md` and `todo.md`: it drafts `plan.md` in a scratch directory and runs the claims pass before the file reaches the repo root.
+`/bpe:plan` reads the spec through `check-artifacts.py --slice` and never loads the whole file, then turns a slice of it into `plan.md` and `todo.md`: it first has `bpe:code-reader` quote the code each section touches, then drafts `plan.md` from those quotes in a scratch directory and runs the claims pass before the file reaches the repo root.
 Merge-mode `/bpe:brainstorm` runs the drift check on the entries it touches before its Q&A.
 `/bpe:execute-plan` implements the next unchecked todo item.
 `/bpe:plan --archive` retires a finished plan into the spec: for a converged plan it appends the `**Shipped:**` line.
-It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the write), and places each notes entry through one write (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` (it refuses first when any of the three has uncommitted changes).
+It folds the `Planned` sentences into Goals, has `bpe:claim-checker` check the entries it touched against the code (each mismatch goes to the user before the write) and the CLAUDE.md paragraphs that name a changed file (it rewrites a sentence the code contradicts), and places each notes entry through one write (a deviation corrects its Goals entry, an owner item becomes a `Known gap:` sentence or a `**Deferred:**` line or is dropped), then deletes `plan.md`, `todo.md`, and `.ai-sessions/notes.md` (it refuses first when any of the three has uncommitted changes).
 It writes no archive directory and no `accomplishment.md`; the directories earlier releases wrote keep theirs.
 `.ai-sessions/notes.md` is the committed notes file for the plan in flight, with `## Deviations` (the executor and `/bpe:execute-plan` append them) and `## Owner Items` (the executor's finalize appends them); it does not exist until the first entry.
 `/bpe:session-summary` writes a retro to the gitignored `.ai-sessions/retro/` only when the user asks, and no commit, goal loop, or other skill writes one.
@@ -146,7 +146,7 @@ The loop is review, up to two confirms (a fourth pass only after a simplify roun
 A fix round at pass 2 or 3 is a simplify round when `goal-state.py near-delta` finds a `block` or harmless `warn` within three lines of the last fix, or at pass 3 when any `block` is open; the executor may then delete or merge code and drop an unnamed case, and the next pass always follows.
 The validator never edits the repo, but it may run the code in its own probes directory and a scratch copy of the tree; `goal-state.py` snapshots the tree before each validator dispatch and compares it after, so a validator that changed the repo is caught.
 Loop state (batch, pass number, agent ids, probes directories, unconfirmed deltas) lives in `.ai-sessions/goal/goal-state.json`, in a directory whose own `.gitignore` hides it, so a `/clear` or a compaction does not lose it.
-At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, checks every bullet under `## Owner Items` in the notes file against the branch, and reads the fix deltas that finalized unconfirmed.
+At the end of a full or section run, `final-validator` sweeps the whole branch diff as an attack pass: it runs the code, checks every bullet under `## Owner Items` in the notes file against the branch, reads the fix deltas that finalized unconfirmed, and checks the CLAUDE.md paragraphs that name a changed file.
 The sweep diffs against `goal-state.py base`, the merge base with the default branch (the first that exists of origin/HEAD, origin/main, origin/master, main, and master), and `/bpe:goal` pre-flight refuses a full or section run when `base` exits 1.
 A sweep that ends clean with new info findings (owner items), or with bullets that no longer hold (the `Dropped bullets:` list), commits the notes file change in one extra commit, "Record final sweep follow-ups"; fixes from a sweep fix pass land in "Apply final sweep fixes".
 `info` is owner-only and needs an `owner_reason`; a defect the run introduced, or whose fix is small, is at least a `warn` and is fixed in the pass that finds it.
@@ -158,7 +158,7 @@ The closing message then names `/bpe:plan --archive` as the next step.
 
 Shipped frontmatter uses family aliases only (`opus`, `sonnet`, `haiku`).
 Five skills (apply-review, brainstorm, plan, retrofit, review) ship no `model:` line and run on the session's model.
-`claim-checker` ships `opus`.
+`claim-checker` and `code-reader` ship `opus`.
 `final-validator` ships no `model:` line either, so the final sweep runs on the model of the session that runs the goal loop.
 A model comes only from a skill's or agent's frontmatter or from the session; nothing in the plugin reads a per-user model setting.
 `references/model-tiers.md` holds the shipped tiers and the dated advice on which model to choose.
