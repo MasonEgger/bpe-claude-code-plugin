@@ -7,6 +7,106 @@ This repository is a single-plugin marketplace: the plugin is `bpe` and the mark
 
 The `python` plugin formerly hosted here moved to a private marketplace in July 2026 (v2.0.0); the last public version was 0.1.0.
 
+## Trying BPE
+
+BPE is three steps: Brainstorm a spec, Plan it into small steps, Execute the plan.
+Most of your time goes into the first two.
+That is on purpose.
+The loop at the end only builds what the spec and the plan say, so a sloppy spec gets built faithfully.
+
+### What You Need
+
+- Claude Code 2.1.139 or newer.
+- Python 3 on your PATH. The plugin's scripts are standard library only.
+- A git repo. An empty one is fine.
+- `gh`, but only if you want the GitHub issue commands.
+
+### Install
+
+```
+/plugin marketplace add MasonEgger/bpe-claude-code-plugin
+/plugin install bpe@bpe
+```
+
+Type `/bpe:` and you should see the commands.
+"Installation" below has the update and rename steps.
+
+### 1. Brainstorm
+
+```
+/bpe:brainstorm a CLI that sums the amounts in a CSV
+```
+
+It asks one question at a time.
+Answer honestly, and say "you decide" when you don't care.
+When it runs out of questions it writes `spec.md`.
+
+Read the spec.
+If you want to mark it up in a browser, run `/bpe:review spec`, then `/bpe:apply-review`.
+
+### 2. Plan
+
+```
+/bpe:plan
+```
+
+This writes `plan.md` and `todo.md`.
+On a repo with code in it, reader agents quote the code each section touches first, and a separate checker verifies what the plan claims about that code.
+Expect it to take a while.
+Read the plan before you run anything.
+
+### 3. Execute
+
+Two ways.
+
+**One step at a time**, while you watch:
+
+```
+/bpe:execute-plan
+```
+
+Run it again for the next step.
+Start here.
+
+**Unattended**, when you trust the plan:
+
+1. Get on a feature branch. It refuses to run on `main`.
+2. Commit `spec.md`, `plan.md`, and `todo.md`. It refuses a dirty tree.
+3. Run `/bpe:init` once. It fixes the small things the next command checks for.
+4. Put the session in auto mode.
+5. Run `/bpe:goal`, then `/goal @goal.md`.
+
+Then walk away.
+One agent writes each batch, a second one reviews it, fixes go back to the first, and every batch lands as one commit.
+A final pass reviews the whole branch at the end.
+If it stops, it tells you why and how to resume.
+
+### 4. Archive
+
+```
+/bpe:plan --archive
+```
+
+This folds the finished plan into the spec and deletes `plan.md` and `todo.md`.
+The spec is permanent.
+The plan is not.
+
+### Next Time
+
+- A new feature on the same project: `/bpe:brainstorm` again. It edits the existing spec, then you plan and execute as before.
+- An existing project with no spec: start with `/bpe:retrofit`.
+
+### Models
+
+Run the session on Fable or Opus.
+The agent that writes code runs on Sonnet and the reviewer on Opus without you choosing anything.
+
+### What to Expect
+
+A 13-step change to BPE itself ran unattended in about three hours.
+The reviewer will find problems.
+That is the system working.
+
 ## Commands
 
 | Command | Purpose |
