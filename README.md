@@ -107,6 +107,12 @@ A 13-step change to BPE itself ran unattended in about three hours.
 The reviewer will find problems.
 That is the system working.
 
+### Learn More
+
+- [How BPE works](docs/how-it-works.md): the files, the agents, and what the unattended loop does.
+- [A worked example](docs/worked-example.md): one real change from the idea to the merged pull request.
+- [Glossary](docs/glossary.md): every term the docs use.
+
 ## Commands
 
 | Command | Purpose |
