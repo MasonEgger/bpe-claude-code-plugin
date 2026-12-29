@@ -14,6 +14,18 @@ Most of your time goes into the first two.
 That is on purpose.
 The loop at the end only builds what the spec and the plan say, so a sloppy spec gets built faithfully.
 
+```mermaid
+flowchart LR
+    I["Your idea"] --> B["/bpe:brainstorm"]
+    B --> S["spec.md<br/>what the project is"]
+    S --> P["/bpe:plan"]
+    P --> PL["plan.md and todo.md<br/>the steps, as prompts"]
+    PL --> E["/bpe:execute-plan<br/>or /bpe:goal"]
+    E --> C["Commits"]
+    C --> A["/bpe:plan --archive"]
+    A --> S
+```
+
 ### What You Need
 
 - Claude Code 2.1.139 or newer.
@@ -80,6 +92,29 @@ Then walk away.
 One agent writes each batch, a second one reviews it, fixes go back to the first, and every batch lands as one commit.
 A final pass reviews the whole branch at the end.
 If it stops, it tells you why and how to resume.
+
+This is what happens to one batch:
+
+```mermaid
+sequenceDiagram
+    participant O as Orchestrator (your session)
+    participant X as Executor (sonnet)
+    participant V as Validator (opus)
+    O->>X: implement the batch
+    X-->>O: report, work uncommitted, tests green
+    O->>V: review the diff (pass 1)
+    V-->>O: findings: block, warn, or clean
+    alt findings to fix
+        O->>X: fix these findings
+        X-->>O: fix report
+        opt fix was not small and contained
+            O->>V: confirm (pass 2, 3, at most 4)
+            V-->>O: findings
+        end
+    end
+    O->>X: finalize
+    X-->>O: one signed commit, pushed
+```
 
 ### 4. Archive
 
