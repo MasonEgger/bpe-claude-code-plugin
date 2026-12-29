@@ -1,7 +1,6 @@
 # Why BPE Works the Way It Does
 
-A friend asked me how to try this thing.
-The how is easy, and it is in the [README](../README.md).
+The how of BPE is easy, and it is in the [README](../README.md).
 The why takes a little longer, because BPE does some things that look backwards if you have spent the last twenty years being told to move fast.
 
 This page is a first pass.
