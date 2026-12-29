@@ -166,6 +166,7 @@ Each pass leaves the spec describing the project as it is, so the next one start
 
 ## Where the Details Live
 
+- [Why BPE works the way it does](why.md): the reasoning behind all of this.
 - [Glossary](glossary.md): every term used above.
 - [A worked example](worked-example.md): one real change, from the idea to the merged pull request.
 - [The plugin README](../bpe/README.md): each command, agent, script, and hook in reference form.

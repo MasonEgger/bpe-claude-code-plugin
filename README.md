@@ -109,6 +109,7 @@ That is the system working.
 
 ### Learn More
 
+- [Why BPE works the way it does](docs/why.md): the reasoning, the tradeoffs, and when to skip it.
 - [How BPE works](docs/how-it-works.md): the files, the agents, and what the unattended loop does.
 - [A worked example](docs/worked-example.md): one real change from the idea to the merged pull request.
 - [Glossary](docs/glossary.md): every term the docs use.
